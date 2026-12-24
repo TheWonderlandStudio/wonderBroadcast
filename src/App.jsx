@@ -1,0 +1,4192 @@
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
+import AddIcon from '@mui/icons-material/Add'
+import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward'
+import AudiotrackIcon from '@mui/icons-material/Audiotrack'
+import MicIcon from '@mui/icons-material/Mic'
+import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
+import DeleteIcon from '@mui/icons-material/Delete'
+import FormatAlignCenterIcon from '@mui/icons-material/FormatAlignCenter'
+import FormatAlignLeftIcon from '@mui/icons-material/FormatAlignLeft'
+import FormatAlignRightIcon from '@mui/icons-material/FormatAlignRight'
+import FormatBoldIcon from '@mui/icons-material/FormatBold'
+import FormatItalicIcon from '@mui/icons-material/FormatItalic'
+import ImageIcon from '@mui/icons-material/Image'
+import LanguageIcon from '@mui/icons-material/Language'
+import LockIcon from '@mui/icons-material/Lock'
+import LockOpenIcon from '@mui/icons-material/LockOpen'
+import MonitorIcon from '@mui/icons-material/Monitor'
+import MovieIcon from '@mui/icons-material/Movie'
+import SettingsIcon from '@mui/icons-material/Settings'
+import TextFieldsIcon from '@mui/icons-material/TextFields'
+import VideocamIcon from '@mui/icons-material/Videocam'
+import WindowIcon from '@mui/icons-material/Window'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
+import VolumeOffIcon from '@mui/icons-material/VolumeOff'
+import VolumeUpIcon from '@mui/icons-material/VolumeUp'
+import HearingIcon from '@mui/icons-material/Hearing'
+import IconButton from '@mui/material/IconButton'
+import MenuItem from '@mui/material/MenuItem'
+import TextField from '@mui/material/TextField'
+import ToggleButton from '@mui/material/ToggleButton'
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
+import FormControlLabel from '@mui/material/FormControlLabel'
+import Select from '@mui/material/Select'
+import Slider from '@mui/material/Slider'
+import Switch from '@mui/material/Switch'
+import Frame from './components/Frame.jsx'
+import Navbar from './components/Navbar.jsx'
+
+const MIN_HEIGHT = 80
+const DEFAULT_HEIGHT = 300
+const TOP_PANEL_COUNT = 3
+const TOP_PANEL_WEIGHTS = [1, 2, 1]
+const BOTTOM_PANEL_COUNT = 4
+const MIN_PANEL_WIDTH = 48
+const SELECTED_BG = '#3b5875'
+
+const tileSx = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  minHeight: 44,
+  p: 0.25,
+  bgcolor: '#232323',
+  border: 1,
+  borderColor: 'rgba(255, 255, 255, 0.14)',
+  borderRadius: 2,
+  color: 'rgba(255, 255, 255, 0.85)',
+  font: 'inherit',
+  fontSize: 9.5,
+  lineHeight: 1.2,
+  textAlign: 'center',
+  whiteSpace: 'normal',
+  overflow: 'hidden',
+}
+
+const selectedSx = {
+  bgcolor: SELECTED_BG,
+  borderColor: 'rgba(255, 255, 255, 0.14)',
+  color: '#ffffff',
+  fontWeight: 600,
+}
+
+const toolbarBtnSx = {
+  color: 'rgba(255, 255, 255, 0.75)',
+  '&:hover': { color: '#ffffff', bgcolor: 'rgba(255, 255, 255, 0.08)' },
+}
+
+const menuItemSx = {
+  display: 'flex',
+  alignItems: 'center',
+  width: '100%',
+  px: 1.5,
+  py: 0.75,
+  bgcolor: 'transparent',
+  border: 0,
+  color: 'inherit',
+  font: 'inherit',
+  fontSize: 12.5,
+  textAlign: 'left',
+  cursor: 'pointer',
+  '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)' },
+}
+
+function SceneGrid({
+  scenes,
+  selectedId,
+  onSelect,
+  onAdd,
+  onRename,
+  onDelete,
+  active,
+  onActivate,
+}) {
+  const [menu, setMenu] = useState(null)
+  const menuRef = useRef(null)
+  const [editingId, setEditingId] = useState(null)
+  const [draft, setDraft] = useState('')
+
+  useEffect(() => {
+    if (!menu) return
+    const onPointerDown = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenu(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    const onClose = () => setMenu(null)
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('wheel', onClose, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('wheel', onClose)
+    }
+  }, [menu])
+
+  const openRename = (id) => {
+    const scene = scenes.find((s) => s.id === id)
+    if (!scene) return
+    setDraft(scene.name)
+    setEditingId(id)
+    setMenu(null)
+  }
+
+  const saveRename = () => {
+    if (editingId == null) return
+    const scene = scenes.find((s) => s.id === editingId)
+    if (scene) onRename(editingId, draft.trim() || scene.name)
+    setEditingId(null)
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (!active || editingId != null || selectedId == null) return
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        onDelete(selectedId)
+      } else if (e.key === 'F2') {
+        e.preventDefault()
+        openRename(selectedId)
+      } else if (e.key === 'Escape') {
+        onSelect(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
+  const handleContextMenu = (e) => {
+    e.preventDefault()
+    const tile = e.target.closest?.('[data-scene-id]')
+    const sceneId = tile ? Number(tile.dataset.sceneId) : null
+    if (sceneId != null) onSelect(sceneId)
+    setMenu({
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 160)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 110)),
+      sceneId,
+    })
+  }
+
+  return (
+    <>
+      <Box
+        onPointerDown={() => onActivate?.()}
+        onContextMenu={handleContextMenu}
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gridAutoRows: 'minmax(44px, 1fr)',
+          gap: 1,
+          p: 1.5,
+          bgcolor: '#141414',
+          height: '100%',
+          minHeight: 0,
+          overflowY: 'auto',
+        }}
+      >
+        {scenes.map((scene) => (
+          <Box
+            key={scene.id}
+            data-scene-id={scene.id}
+            data-selected={selectedId === scene.id || undefined}
+            onClick={() => onSelect(scene.id)}
+            sx={{
+              ...tileSx,
+              cursor: 'context-menu',
+              ...(selectedId === scene.id && selectedSx),
+            }}
+          >
+            {scene.name}
+          </Box>
+        ))}
+        <Box
+          component="button"
+          type="button"
+          aria-label="Add scene"
+          onClick={onAdd}
+          sx={{
+            ...tileSx,
+            cursor: 'pointer',
+            borderStyle: 'dashed',
+            bgcolor: 'transparent',
+            color: 'rgba(255, 255, 255, 0.7)',
+            '&:hover': {
+              color: '#ffffff',
+              borderColor: 'rgba(255, 255, 255, 0.5)',
+            },
+          }}
+        >
+          <AddIcon aria-hidden sx={{ fontSize: 18 }} />
+        </Box>
+      </Box>
+      {menu && (
+        <Box
+          ref={menuRef}
+          role="menu"
+          sx={{
+            position: 'fixed',
+            top: menu.y,
+            left: menu.x,
+            zIndex: 1300,
+            minWidth: 150,
+            py: 0.5,
+            bgcolor: '#1e1e1e',
+            color: 'rgba(255, 255, 255, 0.92)',
+            borderRadius: 2,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          <Box
+            component="button"
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              onAdd()
+              setMenu(null)
+            }}
+            sx={menuItemSx}
+          >
+            Add scene
+          </Box>
+          {menu.sceneId != null && (
+            <>
+              <Box
+                component="button"
+                type="button"
+                role="menuitem"
+                onClick={() => openRename(menu.sceneId)}
+                sx={menuItemSx}
+              >
+                Rename
+              </Box>
+              <Box
+                component="button"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onDelete(menu.sceneId)
+                  setMenu(null)
+                }}
+                sx={{
+                  ...menuItemSx,
+                  color: '#f44336',
+                  '&:hover': { bgcolor: 'rgba(244, 67, 54, 0.15)' },
+                }}
+              >
+                Delete
+              </Box>
+            </>
+          )}
+        </Box>
+      )}
+      <Dialog open={editingId != null} onClose={() => setEditingId(null)}>
+        <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
+          Rename scene
+        </DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            label="Scene name"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') saveRename()
+              if (e.key === 'Escape') setEditingId(null)
+            }}
+            sx={{ mt: 1 }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" size="small" onClick={() => setEditingId(null)}>
+            Cancel
+          </Button>
+          <Button variant="contained" size="small" onClick={saveRename}>
+            Rename
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </>
+  )
+}
+
+const VIDEO_STREAM_TYPES = ['camera', 'screen', 'window']
+
+const SOURCE_ICONS = {
+  camera: <VideocamIcon fontSize="small" />,
+  screen: <MonitorIcon fontSize="small" />,
+  window: <WindowIcon fontSize="small" />,
+  image: <ImageIcon fontSize="small" />,
+  video: <MovieIcon fontSize="small" />,
+  text: <TextFieldsIcon fontSize="small" />,
+  mic: <MicIcon fontSize="small" />,
+  audio: <AudiotrackIcon fontSize="small" />,
+  browser: <LanguageIcon fontSize="small" />,
+}
+
+const SOURCE_OPTIONS = [
+  { type: 'camera', label: 'Camera' },
+  { type: 'screen', label: 'Screen capture' },
+  { type: 'window', label: 'Window capture' },
+  { type: 'image', label: 'Image' },
+  { type: 'video', label: 'Video' },
+  { type: 'audio', label: 'Audio file' },
+  { type: 'mic', label: 'Microphone' },
+  { type: 'text', label: 'Text' },
+  { type: 'browser', label: 'Browser' },
+]
+
+const sourceRowSx = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 0.75,
+  width: '100%',
+  px: 0.75,
+  py: 0.5,
+  bgcolor: '#232323',
+  border: 1,
+  borderColor: 'rgba(255, 255, 255, 0.14)',
+  borderRadius: 2,
+  color: 'rgba(255, 255, 255, 0.85)',
+  font: 'inherit',
+  fontSize: 10,
+  lineHeight: 1.2,
+  textAlign: 'left',
+  cursor: 'pointer',
+  overflow: 'hidden',
+  '&:hover': { borderColor: 'rgba(255, 255, 255, 0.4)' },
+}
+
+const thumbSx = {
+  width: 40,
+  height: 24,
+  flexShrink: 0,
+  objectFit: 'cover',
+  borderRadius: 1,
+  bgcolor: '#000000',
+  display: 'block',
+}
+
+function SourcePreview({ source }) {
+  const videoRef = useRef(null)
+
+  useEffect(() => {
+    if (videoRef.current && source.stream) {
+      videoRef.current.srcObject = source.stream
+    }
+  }, [source.stream])
+
+  if (source.stream) {
+    return (
+      <Box
+        component="video"
+        ref={videoRef}
+        autoPlay
+        muted
+        playsInline
+        sx={thumbSx}
+      />
+    )
+  }
+  if (source.url && source.type === 'video') {
+    return (
+      <Box component="video" src={source.url} muted playsInline sx={thumbSx} />
+    )
+  }
+  if (source.url && source.type === 'image') {
+    return <Box component="img" src={source.url} alt="" sx={thumbSx} />
+  }
+  return null
+}
+
+const SOURCE_TITLES = {
+  camera: 'Add camera',
+  screen: 'Add screen capture',
+  window: 'Add window capture',
+  image: 'Add image',
+  video: 'Add video',
+  audio: 'Add audio file',
+  mic: 'Add microphone',
+  text: 'Add text',
+  browser: 'Add browser',
+}
+
+const previewBoxSx = {
+  height: 180,
+  bgcolor: '#000000',
+  borderRadius: 1,
+  overflow: 'hidden',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  mt: 1,
+}
+
+const BASE_FONTS = [
+  'Comfortaa',
+  'Arial',
+  'Arial Black',
+  'Bahnschrift',
+  'Calibri',
+  'Cambria',
+  'Cambria Math',
+  'Candara',
+  'Comic Sans MS',
+  'Consolas',
+  'Constantia',
+  'Corbel',
+  'Courier New',
+  'Franklin Gothic Medium',
+  'Gabriola',
+  'Georgia',
+  'Impact',
+  'Ink Free',
+  'Lucida Console',
+  'Lucida Sans Unicode',
+  'Palatino Linotype',
+  'Segoe Print',
+  'Segoe Script',
+  'Segoe UI',
+  'Tahoma',
+  'Times New Roman',
+  'Trebuchet MS',
+  'Verdana',
+].map((name) => ({ label: name, value: `"${name}", sans-serif` }))
+
+const TEXT_FONTS = BASE_FONTS
+
+function fontStack(name) {
+  const escaped = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return `"${escaped}", sans-serif`
+}
+
+const TEXT_SIZES = [12, 16, 20, 24, 32, 40, 48, 64, 96]
+
+const TEXT_COLORS = ['#ffffff', '#000000', '#f44336', '#ff9800', '#ffeb3b', '#4caf50', '#2196f3', '#9c27b0']
+
+const DEFAULT_TEXT_STYLE = {
+  fontFamily: TEXT_FONTS[0].value,
+  fontSize: 24,
+  fontWeight: 400,
+  fontStyle: 'normal',
+  color: '#ffffff',
+  textAlign: 'left',
+}
+
+function measureTextSize(text, style) {
+  const ctx = document.createElement('canvas').getContext('2d')
+  const weight = style.fontWeight >= 600 ? 700 : 400
+  ctx.font = `${style.fontStyle} ${weight} ${style.fontSize}px ${style.fontFamily}`
+  const lines = text.split('\n')
+  let width = 1
+  lines.forEach((line) => {
+    width = Math.max(width, ctx.measureText(line).width)
+  })
+  return {
+    width: Math.max(1, Math.ceil(width)),
+    height: Math.max(1, Math.ceil(lines.length * style.fontSize * 1.25)),
+  }
+}
+
+function TextFormatControls({ value, onChange }) {
+  const [localFonts, setLocalFonts] = useState([])
+
+  useEffect(() => {
+    if (typeof window.queryLocalFonts !== 'function') return
+    let alive = true
+    window
+      .queryLocalFonts()
+      .then((list) => {
+        if (!alive) return
+        const names = [...new Set(list.map((f) => f.family))].sort((a, b) =>
+          a.localeCompare(b),
+        )
+        setLocalFonts(names)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const fontOptions = useMemo(() => {
+    const seen = new Set(BASE_FONTS.map((f) => f.label.toLowerCase()))
+    const list = [...BASE_FONTS]
+    localFonts.forEach((name) => {
+      const key = name.toLowerCase()
+      if (seen.has(key)) return
+      seen.add(key)
+      list.push({ label: name, value: fontStack(name) })
+    })
+    return list
+  }, [localFonts])
+
+  const bold = value.fontWeight >= 600
+  const italic = value.fontStyle === 'italic'
+
+  return (
+    <>
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1, mt: 1.5 }}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box
+            component="label"
+            htmlFor="text-font"
+            sx={{
+              display: 'block',
+              fontSize: 10.5,
+              color: 'rgba(255, 255, 255, 0.6)',
+              mb: 0.5,
+              ml: 0.25,
+            }}
+          >
+            Font ({fontOptions.length})
+          </Box>
+          <Box
+            component="select"
+            id="text-font"
+            value={value.fontFamily}
+            onChange={(e) => onChange({ fontFamily: e.target.value })}
+            sx={{
+              width: '100%',
+              height: 40,
+              px: 1,
+              bgcolor: 'rgba(255, 255, 255, 0.04)',
+              color: '#ffffff',
+              border: 1,
+              borderColor: 'rgba(255, 255, 255, 0.23)',
+              borderRadius: 1,
+              fontFamily: value.fontFamily,
+              fontSize: 12.5,
+              outline: 'none',
+              cursor: 'pointer',
+              '&:focus': { borderColor: '#90caf9' },
+              '& option': { bgcolor: '#1e1e1e', color: '#ffffff' },
+            }}
+          >
+            {fontOptions.map((f) => (
+              <option key={f.value} value={f.value} style={{ fontFamily: f.value }}>
+                {f.label}
+              </option>
+            ))}
+          </Box>
+        </Box>
+        <TextField
+          select
+          size="small"
+          label="Size"
+          value={value.fontSize}
+          onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
+          sx={{ width: 92, flexShrink: 0 }}
+        >
+          {TEXT_SIZES.map((s) => (
+            <MenuItem key={s} value={s}>
+              {s} px
+            </MenuItem>
+          ))}
+        </TextField>
+      </Box>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 1,
+          mt: 1.5,
+        }}
+      >
+        <ToggleButton
+          size="small"
+          value="bold"
+          selected={bold}
+          aria-label="Bold"
+          onChange={(_, v) => onChange({ fontWeight: v ? 700 : 400 })}
+          sx={{ p: 0.5 }}
+        >
+          <FormatBoldIcon fontSize="small" />
+        </ToggleButton>
+        <ToggleButton
+          size="small"
+          value="italic"
+          selected={italic}
+          aria-label="Italic"
+          onChange={(_, v) => onChange({ fontStyle: v ? 'italic' : 'normal' })}
+          sx={{ p: 0.5 }}
+        >
+          <FormatItalicIcon fontSize="small" />
+        </ToggleButton>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={value.textAlign}
+          onChange={(_, v) => {
+            if (v) onChange({ textAlign: v })
+          }}
+        >
+          <ToggleButton value="left" aria-label="Align left" sx={{ p: 0.5 }}>
+            <FormatAlignLeftIcon fontSize="small" />
+          </ToggleButton>
+          <ToggleButton value="center" aria-label="Align center" sx={{ p: 0.5 }}>
+            <FormatAlignCenterIcon fontSize="small" />
+          </ToggleButton>
+          <ToggleButton value="right" aria-label="Align right" sx={{ p: 0.5 }}>
+            <FormatAlignRightIcon fontSize="small" />
+          </ToggleButton>
+        </ToggleButtonGroup>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, ml: 'auto' }}>
+          {TEXT_COLORS.map((c) => (
+            <Box
+              key={c}
+              component="button"
+              type="button"
+              aria-label={`Color ${c}`}
+              onClick={() => onChange({ color: c })}
+              sx={{
+                width: 18,
+                height: 18,
+                p: 0,
+                borderRadius: '50%',
+                bgcolor: c,
+                border: 2,
+                borderColor:
+                  value.color.toLowerCase() === c ? '#ffffff' : 'rgba(255, 255, 255, 0.25)',
+                cursor: 'pointer',
+              }}
+            />
+          ))}
+          <Box
+            component="input"
+            type="color"
+            aria-label="Custom color"
+            value={value.color}
+            onChange={(e) => onChange({ color: e.target.value })}
+            sx={{
+              width: 26,
+              height: 26,
+              p: 0,
+              border: 0,
+              borderRadius: 1,
+              bgcolor: 'transparent',
+              cursor: 'pointer',
+            }}
+          />
+        </Box>
+      </Box>
+    </>
+  )
+}
+
+function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
+  const [stream, setStream] = useState(null)
+  const [error, setError] = useState('')
+  const [file, setFile] = useState(null)
+  const [url, setUrl] = useState('')
+  const [text, setText] = useState('')
+  const [textStyle, setTextStyle] = useState(DEFAULT_TEXT_STYLE)
+  const [naturalSize, setNaturalSize] = useState(null)
+  const [sizeTouched, setSizeTouched] = useState(false)
+  const [width, setWidth] = useState('')
+  const [height, setHeight] = useState('')
+  const [mediaLoop, setMediaLoop] = useState(true)
+  const [mediaMuted, setMediaMuted] = useState(false)
+  const [mediaControls, setMediaControls] = useState(false)
+  const [mediaAutoplay, setMediaAutoplay] = useState(true)
+  const [mediaVolume, setMediaVolume] = useState(1)
+  const [captureAudio, setCaptureAudio] = useState(false)
+  const streamRef = useRef(null)
+  const urlRef = useRef('')
+  const committed = useRef(false)
+
+  useEffect(() => {
+    if (sizeTouched) return
+    if (naturalSize?.width && naturalSize?.height) {
+      setWidth(String(naturalSize.width))
+      setHeight(String(naturalSize.height))
+    } else if (type === 'browser') {
+      setWidth('800')
+      setHeight('600')
+    } else {
+      setWidth('640')
+      setHeight('360')
+    }
+  }, [naturalSize, type, sizeTouched])
+  const videoRef = useRef(null)
+  const fileRef = useRef(null)
+
+  const isStream = VIDEO_STREAM_TYPES.includes(type)
+  const isMic = type === 'mic'
+  const isAudio = type === 'audio'
+
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.srcObject = stream
+  }, [stream])
+
+  const startCapture = async () => {
+    setError('')
+    try {
+      const s =
+        type === 'camera'
+          ? await navigator.mediaDevices.getUserMedia({ video: true })
+          : type === 'mic'
+            ? await navigator.mediaDevices.getUserMedia({ audio: true })
+            : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: captureAudio })
+      streamRef.current = s
+      setStream(s)
+      const settings = s.getVideoTracks()[0]?.getSettings?.() || {}
+      if (settings.width && settings.height) {
+        setNaturalSize({ width: settings.width, height: settings.height })
+      }
+    } catch {
+      setError(
+        type === 'camera'
+          ? 'Camera is not available or permission was denied.'
+          : type === 'mic'
+            ? 'Microphone is not available or permission was denied.'
+            : 'Capture was cancelled or is not supported.',
+      )
+    }
+  }
+
+  useEffect(() => {
+    if (type === 'camera' || type === 'mic') startCapture()
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop())
+      if (urlRef.current && !committed.current) URL.revokeObjectURL(urlRef.current)
+    }
+  }, [])
+
+  const handleFile = (e) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    const u = URL.createObjectURL(f)
+    urlRef.current = u
+    setFile(f)
+    setUrl(u)
+    setNaturalSize(null)
+    if (type === 'image') {
+      const img = new Image()
+      img.onload = () => {
+        if (urlRef.current === u) {
+          setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight })
+        }
+      }
+      img.src = u
+    }
+  }
+
+  const isBrowser = type === 'browser'
+  const sizeOk =
+    width.trim() !== '' &&
+    height.trim() !== '' &&
+    Number.isFinite(Number(width)) &&
+    Number.isFinite(Number(height)) &&
+    Number(width) > 0 &&
+    Number(height) > 0
+  const canAdd =
+    isStream || isMic
+      ? Boolean(stream)
+      : type === 'text'
+        ? text.trim().length > 0
+        : isBrowser
+          ? url.trim().length > 0 && sizeOk
+          : Boolean(file) && sizeOk
+
+  const commit = () => {
+    if (!canAdd) return
+    const size = naturalSize
+      ? { width: naturalSize.width, height: naturalSize.height }
+      : {}
+    if (isStream || isMic) {
+      const name =
+        type === 'camera'
+          ? 'Camera'
+          : type === 'screen'
+            ? 'Screen'
+            : type === 'window'
+              ? 'Window'
+              : 'Microphone'
+      const s = streamRef.current
+      streamRef.current = null
+      committed.current = true
+      onAdd({
+        type,
+        name,
+        stream: s,
+        captureAudio,
+        muted: false,
+        volume: 1,
+        transform: {
+          width: Number(width) || size.width || 640,
+          height: Number(height) || size.height || 360,
+        },
+      })
+    } else if (type === 'browser') {
+      committed.current = true
+      onAdd({
+        type,
+        name: 'Browser',
+        url,
+        transform: {
+          width: Number(width) || 800,
+          height: Number(height) || 600,
+        },
+      })
+    } else if (type === 'text') {
+      onAdd({
+        type,
+        name: defaultTextName,
+        text,
+        style: textStyle,
+        transform: measureTextSize(text, textStyle),
+      })
+    } else {
+      committed.current = true
+      onAdd({
+        type,
+        name: file.name,
+        url,
+        transform: {
+          width: Number(width) || size.width || 640,
+          height: Number(height) || size.height || 360,
+        },
+        ...(type === 'video' || type === 'audio'
+          ? {
+              loop: mediaLoop,
+              muted: mediaMuted,
+              controls: mediaControls,
+              autoplay: mediaAutoplay,
+              volume: mediaVolume,
+            }
+          : {}),
+      })
+    }
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
+        {SOURCE_TITLES[type]}
+      </DialogTitle>
+      <DialogContent>
+        {(isStream || isMic) && (
+          <>
+            <Box sx={previewBoxSx}>
+              {isMic ? (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    color: stream ? '#4caf50' : 'rgba(255, 255, 255, 0.4)',
+                    fontSize: 12,
+                  }}
+                >
+                  <MicIcon />
+                  {stream ? 'Microphone is live.' : 'No audio yet.'}
+                </Box>
+              ) : stream ? (
+                <Box
+                  component="video"
+                  ref={videoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    display: 'block',
+                  }}
+                />
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  No preview yet.
+                </Box>
+              )}
+            </Box>
+            {!stream && (
+              <Button
+                variant="contained"
+                size="small"
+                onClick={startCapture}
+                sx={{ mt: 1.5 }}
+              >
+                {type === 'camera' || type === 'mic' ? 'Try again' : 'Start capture'}
+              </Button>
+            )}
+            {(type === 'screen' || type === 'window') && (
+              <FormControlLabel
+                sx={{ mt: 1 }}
+                control={
+                  <Switch
+                    checked={captureAudio}
+                    onChange={(e) => setCaptureAudio(e.target.checked)}
+                  />
+                }
+                label="Capture audio"
+              />
+            )}
+            {error && (
+              <Box role="alert" sx={{ color: '#f44336', fontSize: 11.5, mt: 1 }}>
+                {error}
+              </Box>
+            )}
+          </>
+        )}
+        {(type === 'image' || type === 'video' || isAudio) && (
+          <>
+            <Box sx={previewBoxSx}>
+              {url ? (
+                type === 'image' ? (
+                  <Box
+                    component="img"
+                    src={url}
+                    alt=""
+                    sx={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      display: 'block',
+                    }}
+                  />
+                ) : type === 'video' ? (
+                  <Box
+                    component="video"
+                    src={url}
+                    controls
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget
+                      if (v.videoWidth && v.videoHeight) {
+                        setNaturalSize({ width: v.videoWidth, height: v.videoHeight })
+                      }
+                    }}
+                    sx={{ maxWidth: '100%', maxHeight: '100%', display: 'block' }}
+                  />
+                ) : (
+                  <Box component="audio" src={url} controls sx={{ maxWidth: '100%' }} />
+                )
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  {type === 'image'
+                    ? 'No image loaded.'
+                    : type === 'video'
+                      ? 'No video loaded.'
+                      : 'No audio loaded.'}
+                </Box>
+              )}
+            </Box>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => fileRef.current?.click()}
+              sx={{ mt: 1.5 }}
+            >
+              {type === 'image'
+                ? 'Choose image'
+                : type === 'video'
+                  ? 'Choose video'
+                  : 'Choose audio file'}
+            </Button>
+            {file && (
+              <Box
+                sx={{
+                  fontSize: 11.5,
+                  mt: 1,
+                  color: 'rgba(255, 255, 255, 0.6)',
+                  wordBreak: 'break-all',
+                }}
+              >
+                {file.name}
+              </Box>
+            )}
+            <Box
+              component="input"
+              ref={fileRef}
+              type="file"
+              accept={
+                type === 'image' ? 'image/*' : type === 'video' ? 'video/*' : 'audio/*'
+              }
+              onChange={handleFile}
+              sx={{ display: 'none' }}
+            />
+            {(type === 'video' || type === 'audio') && (
+              <>
+                <Box sx={{ mt: 1.5 }}>
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={mediaAutoplay}
+                        onChange={(e) => setMediaAutoplay(e.target.checked)}
+                      />
+                    }
+                    label="Autoplay"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Switch checked={mediaLoop} onChange={(e) => setMediaLoop(e.target.checked)} />
+                    }
+                    label="Loop"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Switch checked={mediaMuted} onChange={(e) => setMediaMuted(e.target.checked)} />
+                    }
+                    label="Muted"
+                  />
+                  <FormControlLabel
+                    control={
+                      <Switch
+                        checked={mediaControls}
+                        onChange={(e) => setMediaControls(e.target.checked)}
+                      />
+                    }
+                    label="Show controls"
+                  />
+                </Box>
+                <Box sx={{ mt: 1 }}>
+                  <Box sx={{ fontSize: 11.5, color: 'rgba(255,255,255,0.6)', mb: 0.5 }}>
+                    Volume
+                  </Box>
+                  <Slider
+                    value={mediaVolume}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    onChange={(_, v) => setMediaVolume(v)}
+                  />
+                </Box>
+              </>
+            )}
+          </>
+        )}
+        {type === 'browser' && (
+          <>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label="URL"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              sx={{ mt: 1.5 }}
+            />
+          </>
+        )}
+        {type === 'text' && (
+          <>
+            <Box sx={{ ...previewBoxSx, height: 110, px: 1.5 }}
+            >
+              {text.trim() ? (
+                <Box
+                  component="span"
+                  sx={{
+                    width: '100%',
+                    ...textStyle,
+                    lineHeight: 1.25,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {text}
+                </Box>
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  No text yet.
+                </Box>
+              )}
+            </Box>
+            <TextField
+              autoFocus
+              fullWidth
+              multiline
+              rows={3}
+              label="Text content"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              sx={{ mt: 1.5 }}
+            />
+            <TextFormatControls
+              value={textStyle}
+              onChange={(patch) => setTextStyle((s) => ({ ...s, ...patch }))}
+            />
+          </>
+        )}
+        {type !== 'text' && (
+          <>
+            <Box sx={sectionLabelSx}>Size</Box>
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1 }}>
+              <TextField
+                size="small"
+                type="number"
+                label="Width (px)"
+                value={width}
+                onChange={(e) => {
+                  setSizeTouched(true)
+                  setWidth(e.target.value)
+                }}
+                error={width.trim() === '' || !Number.isFinite(Number(width)) || Number(width) <= 0}
+              />
+              <TextField
+                size="small"
+                type="number"
+                label="Height (px)"
+                value={height}
+                onChange={(e) => {
+                  setSizeTouched(true)
+                  setHeight(e.target.value)
+                }}
+                error={height.trim() === '' || !Number.isFinite(Number(height)) || Number(height) <= 0}
+              />
+            </Box>
+          </>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button color="inherit" size="small" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="contained" size="small" disabled={!canAdd} onClick={commit}>
+          Add
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+const DEFAULT_TRANSFORM = {
+  x: 0,
+  y: 0,
+  width: 640,
+  height: 360,
+  rotation: 0,
+  opacity: 100,
+}
+
+const sectionLabelSx = {
+  mt: 2,
+  fontSize: 11.5,
+  fontWeight: 600,
+  color: 'rgba(255, 255, 255, 0.6)',
+  textTransform: 'uppercase',
+  letterSpacing: 0.4,
+}
+
+function SourceSettingsDialog({ source, onClose, onSave }) {
+  const t = { ...DEFAULT_TRANSFORM, ...(source.transform || {}) }
+  const [name, setName] = useState(source.name)
+  const [values, setValues] = useState({
+    x: String(t.x),
+    y: String(t.y),
+    width: String(t.width),
+    height: String(t.height),
+    rotation: String(t.rotation),
+    opacity: String(t.opacity),
+  })
+  const [text, setText] = useState(source.text || '')
+  const [textStyle, setTextStyle] = useState({
+    ...DEFAULT_TEXT_STYLE,
+    ...(source.style || {}),
+  })
+  const [newStream, setNewStream] = useState(null)
+  const [streamType, setStreamType] = useState(source.type)
+  const [newUrl, setNewUrl] = useState('')
+  const [browserUrl, setBrowserUrl] = useState(source.url || '')
+  const [error, setError] = useState('')
+  const [sizeTouched, setSizeTouched] = useState(false)
+  const [mediaLoop, setMediaLoop] = useState(source.loop !== false)
+  const [mediaMuted, setMediaMuted] = useState(source.muted === true)
+  const [mediaControls, setMediaControls] = useState(source.controls === true)
+  const [mediaAutoplay, setMediaAutoplay] = useState(source.autoplay !== false)
+  const [mediaVolume, setMediaVolume] = useState(
+    typeof source.volume === 'number' ? source.volume : 1,
+  )
+  const [captureAudio, setCaptureAudio] = useState(
+    source.captureAudio === true ||
+      (source.stream && source.stream.getAudioTracks().length > 0),
+  )
+  const newStreamRef = useRef(null)
+  const newUrlRef = useRef('')
+  const savedRef = useRef(false)
+  const fileRef = useRef(null)
+  const streamVideoRef = useRef(null)
+
+  const isStream = VIDEO_STREAM_TYPES.includes(source.type)
+  const isMic = source.type === 'mic'
+  const isFile =
+    source.type === 'image' || source.type === 'video' || source.type === 'audio'
+  const isText = source.type === 'text'
+  const activeStream = newStream || source.stream || null
+  const activeHasVideo = Boolean(
+    activeStream && activeStream.getVideoTracks().length > 0,
+  )
+  const activeUrl = newUrl || source.url || ''
+
+  useEffect(() => {
+    if (streamVideoRef.current) streamVideoRef.current.srcObject = activeStream
+  }, [activeStream])
+
+  useEffect(
+    () => () => {
+      if (savedRef.current) return
+      newStreamRef.current?.getTracks().forEach((track) => track.stop())
+      if (newUrlRef.current) URL.revokeObjectURL(newUrlRef.current)
+    },
+    [],
+  )
+
+  const keys = ['x', 'y', 'width', 'height', 'rotation', 'opacity']
+  const nums = Object.fromEntries(keys.map((k) => [k, Number(values[k])]))
+  const fieldsOk =
+    keys.every((k) => values[k].trim() !== '' && Number.isFinite(nums[k])) &&
+    nums.width > 0 &&
+    nums.height > 0
+  const valid =
+    name.trim().length > 0 && fieldsOk && (!isText || text.trim().length > 0)
+
+  const setField = (key) => (e) => {
+    if (key === 'width' || key === 'height') setSizeTouched(true)
+    setValues((v) => ({ ...v, [key]: e.target.value }))
+  }
+
+  const applyTextSize = (nextText, nextStyle) => {
+    if (sizeTouched || !nextText.trim()) return
+    const m = measureTextSize(nextText, nextStyle)
+    setValues((v) => ({ ...v, width: String(m.width), height: String(m.height) }))
+  }
+
+  const changeCapture = async (nextType) => {
+    setError('')
+    try {
+      const s =
+        nextType === 'camera'
+          ? await navigator.mediaDevices.getUserMedia({ video: true })
+          : nextType === 'mic'
+            ? await navigator.mediaDevices.getUserMedia({ audio: true })
+            : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: captureAudio })
+      if (newStreamRef.current) {
+        newStreamRef.current.getTracks().forEach((track) => track.stop())
+      }
+      newStreamRef.current = s
+      setNewStream(s)
+      setStreamType(nextType)
+      setName((n) => {
+        if (!['Camera', 'Screen', 'Window', 'Microphone'].includes(n)) return n
+        return nextType === 'camera'
+          ? 'Camera'
+          : nextType === 'screen'
+            ? 'Screen'
+            : nextType === 'window'
+              ? 'Window'
+              : 'Microphone'
+      })
+      const settings = s.getVideoTracks()[0]?.getSettings?.() || {}
+      if (settings.width && settings.height) {
+        setValues((v) => ({
+          ...v,
+          width: String(settings.width),
+          height: String(settings.height),
+        }))
+      }
+    } catch {
+      setError(
+        nextType === 'camera'
+          ? 'Camera is not available or permission was denied.'
+          : nextType === 'mic'
+            ? 'Microphone is not available or permission was denied.'
+            : 'Capture was cancelled or is not supported.',
+      )
+    }
+  }
+
+  const handleFile = (e) => {
+    const f = e.target.files?.[0]
+    if (!f) return
+    if (newUrlRef.current) URL.revokeObjectURL(newUrlRef.current)
+    const u = URL.createObjectURL(f)
+    newUrlRef.current = u
+    setNewUrl(u)
+    setName((n) => (n === source.name ? f.name : n))
+    if (source.type === 'image') {
+      const img = new Image()
+      img.onload = () => {
+        if (newUrlRef.current === u && img.naturalWidth && img.naturalHeight) {
+          setValues((v) => ({
+            ...v,
+            width: String(img.naturalWidth),
+            height: String(img.naturalHeight),
+          }))
+        }
+      }
+      img.src = u
+    }
+  }
+
+  const save = () => {
+    if (!valid) return
+    const patch = {
+      name: name.trim(),
+      transform: {
+        x: nums.x,
+        y: nums.y,
+        width: nums.width,
+        height: nums.height,
+        rotation: nums.rotation,
+        opacity: Math.min(100, Math.max(0, nums.opacity)),
+        crop: { left: 0, right: 0, top: 0, bottom: 0, ...(t.crop || {}) },
+      },
+    }
+    if (isText) {
+      patch.text = text
+      patch.style = textStyle
+    }
+    if (source.type === 'video' || source.type === 'audio') {
+      patch.loop = mediaLoop
+      patch.muted = mediaMuted
+      patch.controls = mediaControls
+      patch.autoplay = mediaAutoplay
+      patch.volume = mediaVolume
+    }
+    if (source.type === 'screen' || source.type === 'window') {
+      patch.muted = mediaMuted
+      patch.volume = mediaVolume
+      patch.captureAudio = captureAudio
+    }
+    if (newStream) {
+      source.stream?.getTracks().forEach((track) => track.stop())
+      patch.stream = newStream
+      patch.type = streamType
+      newStreamRef.current = null
+    }
+    if (newUrl) {
+      if (source.url) URL.revokeObjectURL(source.url)
+      patch.url = newUrl
+      newUrlRef.current = ''
+    }
+    if (source.type === 'browser') {
+      patch.url = browserUrl
+    }
+    savedRef.current = true
+    onSave(patch)
+  }
+
+  const numField = (key, label) => (
+    <TextField
+      size="small"
+      type="number"
+      label={label}
+      value={values[key]}
+      onChange={setField(key)}
+      error={values[key].trim() === '' || !Number.isFinite(nums[key])}
+    />
+  )
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>Source settings</DialogTitle>
+      <DialogContent>
+        <TextField
+          autoFocus
+          fullWidth
+          size="small"
+          label="Source name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save()
+          }}
+          sx={{ mt: 1 }}
+        />
+        <Box sx={sectionLabelSx}>Content</Box>
+        {isText && (
+          <>
+            <Box sx={{ ...previewBoxSx, height: 70, px: 1.5, mt: 1 }}>
+              {text.trim() ? (
+                <Box
+                  component="span"
+                  sx={{
+                    width: '100%',
+                    ...textStyle,
+                    lineHeight: 1.25,
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {text}
+                </Box>
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  No text yet.
+                </Box>
+              )}
+            </Box>
+            <TextField
+              fullWidth
+              multiline
+              rows={3}
+              label="Text content"
+              value={text}
+              onChange={(e) => {
+                const next = e.target.value
+                setText(next)
+                applyTextSize(next, textStyle)
+              }}
+              sx={{ mt: 1.5 }}
+            />
+            <TextFormatControls
+              value={textStyle}
+              onChange={(patch) => {
+                const next = { ...textStyle, ...patch }
+                setTextStyle(next)
+                applyTextSize(text, next)
+              }}
+            />
+          </>
+        )}
+        {(isStream || isMic) && (
+          <>
+            <Box sx={{ ...previewBoxSx, height: 120, mt: 1 }}>
+              {activeStream && activeHasVideo ? (
+                <Box
+                  component="video"
+                  ref={streamVideoRef}
+                  autoPlay
+                  muted
+                  playsInline
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget
+                    if (
+                      newStreamRef.current &&
+                      newStreamRef.current === activeStream &&
+                      v.videoWidth &&
+                      v.videoHeight
+                    ) {
+                      setValues((val) => ({
+                        ...val,
+                        width: String(v.videoWidth),
+                        height: String(v.videoHeight),
+                      }))
+                    }
+                  }}
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'contain',
+                    display: 'block',
+                  }}
+                />
+              ) : activeStream ? (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    color: '#4caf50',
+                    fontSize: 12,
+                  }}
+                >
+                  <MicIcon />
+                  Microphone is live.
+                </Box>
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  No preview yet.
+                </Box>
+              )}
+            </Box>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
+              {SOURCE_OPTIONS.filter((o) =>
+                [...VIDEO_STREAM_TYPES, 'mic'].includes(o.type),
+              ).map((o) => (
+                <Button
+                  key={o.type}
+                  size="small"
+                  variant={streamType === o.type ? 'contained' : 'outlined'}
+                  onClick={() => changeCapture(o.type)}
+                >
+                  {o.label}
+                </Button>
+              ))}
+            </Box>
+            {error && (
+              <Box role="alert" sx={{ color: '#f44336', fontSize: 11.5, mt: 1 }}>
+                {error}
+              </Box>
+            )}
+          </>
+        )}
+        {isFile && (
+          <>
+            <Box sx={{ ...previewBoxSx, height: 120, mt: 1 }}>
+              {activeUrl ? (
+                source.type === 'image' ? (
+                  <Box
+                    component="img"
+                    src={activeUrl}
+                    alt=""
+                    sx={{
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      display: 'block',
+                    }}
+                  />
+                ) : source.type === 'video' ? (
+                  <Box
+                    component="video"
+                    src={activeUrl}
+                    controls
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget
+                      if (newUrlRef.current && v.videoWidth && v.videoHeight) {
+                        setValues((val) => ({
+                          ...val,
+                          width: String(v.videoWidth),
+                          height: String(v.videoHeight),
+                        }))
+                      }
+                    }}
+                    sx={{ maxWidth: '100%', maxHeight: '100%', display: 'block' }}
+                  />
+                ) : (
+                  <Box
+                    component="audio"
+                    src={activeUrl}
+                    controls
+                    sx={{ maxWidth: '100%' }}
+                  />
+                )
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  No file loaded.
+                </Box>
+              )}
+            </Box>
+            <Button
+              variant="outlined"
+              size="small"
+              onClick={() => fileRef.current?.click()}
+              sx={{ mt: 1.5 }}
+            >
+              {source.type === 'image'
+                ? 'Choose new image'
+                : source.type === 'video'
+                  ? 'Choose new video'
+                  : 'Choose new audio'}
+            </Button>
+            <Box
+              component="input"
+              ref={fileRef}
+              type="file"
+              accept={
+                source.type === 'image'
+                  ? 'image/*'
+                  : source.type === 'video'
+                    ? 'video/*'
+                    : 'audio/*'
+              }
+              onChange={handleFile}
+              sx={{ display: 'none' }}
+            />
+          </>
+        )}
+        {(source.type === 'video' || source.type === 'audio') && (
+          <>
+            <Box sx={sectionLabelSx}>Playback</Box>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={mediaAutoplay}
+                  onChange={(e) => setMediaAutoplay(e.target.checked)}
+                />
+              }
+              label="Autoplay"
+            />
+            <FormControlLabel
+              control={
+                <Switch checked={mediaLoop} onChange={(e) => setMediaLoop(e.target.checked)} />
+              }
+              label="Loop"
+            />
+            <FormControlLabel
+              control={
+                <Switch checked={mediaMuted} onChange={(e) => setMediaMuted(e.target.checked)} />
+              }
+              label="Muted"
+            />
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={mediaControls}
+                  onChange={(e) => setMediaControls(e.target.checked)}
+                />
+              }
+              label="Show controls"
+            />
+            <Box sx={{ mt: 1.5 }}>
+              <Box sx={{ fontSize: 11.5, color: 'rgba(255,255,255,0.6)', mb: 0.5 }}>
+                Volume
+              </Box>
+              <Slider
+                value={mediaVolume}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(_, v) => setMediaVolume(v)}
+              />
+            </Box>
+          </>
+        )}
+        {(streamType === 'screen' || streamType === 'window') && (
+          <>
+            <Box sx={sectionLabelSx}>Audio</Box>
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={captureAudio}
+                  onChange={(e) => setCaptureAudio(e.target.checked)}
+                />
+              }
+              label="Capture audio"
+            />
+            <FormControlLabel
+              control={
+                <Switch checked={mediaMuted} onChange={(e) => setMediaMuted(e.target.checked)} />
+              }
+              label="Muted"
+            />
+            <Box sx={{ mt: 1.5 }}>
+              <Box sx={{ fontSize: 11.5, color: 'rgba(255,255,255,0.6)', mb: 0.5 }}>
+                Volume
+              </Box>
+              <Slider
+                value={mediaVolume}
+                min={0}
+                max={1}
+                step={0.01}
+                onChange={(_, v) => setMediaVolume(v)}
+              />
+            </Box>
+          </>
+        )}
+        {source.type === 'browser' && (
+          <TextField
+            fullWidth
+            size="small"
+            label="URL"
+            value={browserUrl}
+            onChange={(e) => setBrowserUrl(e.target.value)}
+            sx={{ mt: 1.5 }}
+          />
+        )}
+        <Box sx={sectionLabelSx}>Position</Box>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1 }}>
+          {numField('x', 'X (px)')}
+          {numField('y', 'Y (px)')}
+        </Box>
+        <Box sx={sectionLabelSx}>Size</Box>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1 }}>
+          {numField('width', 'Width (px)')}
+          {numField('height', 'Height (px)')}
+        </Box>
+        <Box sx={sectionLabelSx}>Transform</Box>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1 }}>
+          {numField('rotation', 'Rotation (deg)')}
+          {numField('opacity', 'Opacity (%)')}
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button color="inherit" size="small" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="contained" size="small" disabled={!valid} onClick={save}>
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function AppSettingsDialog({ canvas, onClose, onSave }) {
+  const [width, setWidth] = useState(String(canvas.width))
+  const [height, setHeight] = useState(String(canvas.height))
+  const [bg, setBg] = useState(canvas.bg || '#000000')
+  const presetIndex = CANVAS_PRESETS.findIndex(
+    (p) => String(p.width) === width.trim() && String(p.height) === height.trim(),
+  )
+  const presetValue = presetIndex >= 0 ? presetIndex : 'custom'
+  const w = Number(width)
+  const h = Number(height)
+  const widthOk = width.trim() !== '' && Number.isInteger(w) && w > 0
+  const heightOk = height.trim() !== '' && Number.isInteger(h) && h > 0
+  const valid = widthOk && heightOk
+
+  const save = () => {
+    if (!valid) return
+    onSave({ width: w, height: h, bg })
+  }
+
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="xs">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>Settings</DialogTitle>
+      <DialogContent>
+        <Box sx={sectionLabelSx}>Canvas</Box>
+        <TextField
+          select
+          fullWidth
+          size="small"
+          label="Preset"
+          value={presetValue}
+          onChange={(e) => {
+            const p = CANVAS_PRESETS[Number(e.target.value)]
+            if (!p) return
+            setWidth(String(p.width))
+            setHeight(String(p.height))
+          }}
+          sx={{ mt: 1 }}
+        >
+          {CANVAS_PRESETS.map((p, i) => (
+            <MenuItem key={p.label} value={i}>
+              {p.label}
+            </MenuItem>
+          ))}
+          <MenuItem value="custom">Custom</MenuItem>
+        </TextField>
+        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1.5 }}>
+          <TextField
+            size="small"
+            type="number"
+            label="Width (px)"
+            value={width}
+            onChange={(e) => setWidth(e.target.value)}
+            error={!widthOk}
+          />
+          <TextField
+            size="small"
+            type="number"
+            label="Height (px)"
+            value={height}
+            onChange={(e) => setHeight(e.target.value)}
+            error={!heightOk}
+          />
+        </Box>
+        <Box sx={{ mt: 1.5 }}>
+          <Box sx={sectionLabelSx}>Background</Box>
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 1 }}>
+            <input
+              type="color"
+              value={bg}
+              onChange={(e) => setBg(e.target.value)}
+              style={{ width: 40, height: 32, border: 'none', background: 'none', cursor: 'pointer' }}
+            />
+            <TextField
+              size="small"
+              label="Color"
+              value={bg}
+              onChange={(e) => setBg(e.target.value)}
+              sx={{ flex: 1 }}
+            />
+          </Box>
+        </Box>
+        <Box sx={{ fontSize: 11.5, color: 'rgba(255, 255, 255, 0.55)', mt: 1.5 }}>
+          The preview canvas uses this size. All sources are placed on it.
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button color="inherit" size="small" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button variant="contained" size="small" disabled={!valid} onClick={save}>
+          Save
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function PanelToolbar({
+  sceneId,
+  sources,
+  onAddSource,
+  onRemoveSource,
+  onMoveSource,
+  onReorderSource,
+  onUpdateSource,
+  active,
+  onActivate,
+  selectedId,
+  onSelect,
+}) {
+  const [drag, setDrag] = useState(null)
+  const listRef = useRef(null)
+  const [error, setError] = useState('')
+  const [addMenu, setAddMenu] = useState(null)
+  const [ctxMenu, setCtxMenu] = useState(null)
+  const [dialogType, setDialogType] = useState(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [renameId, setRenameId] = useState(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const addMenuRef = useRef(null)
+  const ctxMenuRef = useRef(null)
+
+  useEffect(() => {
+    if (!addMenu) return
+    const onPointerDown = (e) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target)) {
+        setAddMenu(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setAddMenu(null)
+    }
+    const onClose = () => setAddMenu(null)
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('wheel', onClose, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('wheel', onClose)
+    }
+  }, [addMenu])
+
+  useEffect(() => {
+    if (!ctxMenu) return
+    const onPointerDown = (e) => {
+      if (ctxMenuRef.current && !ctxMenuRef.current.contains(e.target)) {
+        setCtxMenu(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setCtxMenu(null)
+    }
+    const onClose = () => setCtxMenu(null)
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('wheel', onClose, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('wheel', onClose)
+    }
+  }, [ctxMenu])
+
+  const addSource = (source) => {
+    if (sceneId == null) return
+    onAddSource(sceneId, source)
+    setError('')
+  }
+
+  const handleOption = (type) => {
+    setAddMenu(null)
+    if (sceneId == null) return
+    setError('')
+    setDialogType(type)
+  }
+
+  const handleRemove = () => {
+    if (selectedId == null) return
+    onRemoveSource(sceneId, selectedId)
+    onSelect(null)
+  }
+
+  const selectedIndex = sources.findIndex((x) => x.id === selectedId)
+  const selectedSource = selectedIndex >= 0 ? sources[selectedIndex] : null
+
+  const openSourceRename = (sourceId) => {
+    const source = sources.find((x) => x.id === sourceId)
+    if (!source) return
+    setRenameDraft(source.name)
+    setRenameId(sourceId)
+    setCtxMenu(null)
+  }
+
+  const saveSourceRename = () => {
+    if (renameId == null) return
+    const source = sources.find((x) => x.id === renameId)
+    if (source) onUpdateSource(sceneId, renameId, { name: renameDraft.trim() || source.name })
+    setRenameId(null)
+  }
+
+  useEffect(() => {
+    if (!active || selectedId == null) return
+    if (renameId != null || settingsOpen || dialogType || ctxMenu || addMenu) return
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) return
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault()
+        handleRemove()
+      } else if (e.key === 'F2') {
+        e.preventDefault()
+        openSourceRename(selectedId)
+      } else if (e.key === 'Escape') {
+        onSelect(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
+
+  const handleSourceContextMenu = (e) => {
+    e.preventDefault()
+    if (sceneId == null) return
+    const row = e.target.closest?.('[data-source-id]')
+    const sourceId = row ? Number(row.dataset.sourceId) : null
+    if (sourceId != null) onSelect(sourceId)
+    setAddMenu(null)
+    setCtxMenu({
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 160)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 190)),
+      sourceId,
+    })
+  }
+
+  const startRowDrag = (e, sourceId) => {
+    if (e.button !== 0 || sceneId == null) return
+    const dragged = sources.find((x) => x.id === sourceId)
+    if (dragged?.locked) return
+    const startY = e.clientY
+    let started = false
+    let dropIndex = null
+    const rowEls = () => [
+      ...(listRef.current?.querySelectorAll('[data-source-id]') || []),
+    ]
+    const computeIndex = (y) => {
+      const els = rowEls()
+      for (let i = 0; i < els.length; i += 1) {
+        const r = els[i].getBoundingClientRect()
+        if (y < r.top + r.height / 2) return i
+      }
+      return els.length
+    }
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+    }
+    const onMove = (ev) => {
+      if (!started) {
+        if (Math.abs(ev.clientY - startY) < 4) return
+        started = true
+      }
+      dropIndex = computeIndex(ev.clientY)
+      setDrag({ id: sourceId, dropIndex })
+    }
+    const onUp = () => {
+      cleanup()
+      setDrag(null)
+      if (started && dropIndex != null) {
+        onReorderSource(sceneId, sourceId, dropIndex)
+        const swallow = (ev) => {
+          ev.stopPropagation()
+          ev.preventDefault()
+        }
+        window.addEventListener('click', swallow, true)
+        setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+      }
+    }
+    const onCancel = () => {
+      cleanup()
+      setDrag(null)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+  }
+
+  const ctxSourceIndex = ctxMenu ? sources.findIndex((x) => x.id === ctxMenu.sourceId) : -1
+
+  const openAddMenu = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const menuHeight = SOURCE_OPTIONS.length * 34 + 8
+    setAddMenu({
+      x: Math.max(8, Math.min(r.left, window.innerWidth - 170)),
+      y: Math.max(8, r.top - menuHeight - 4),
+    })
+  }
+
+  return (
+    <>
+      <Box
+        onPointerDown={() => onActivate?.()}
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          height: '100%',
+          minHeight: 0,
+        }}
+      >
+        <Box
+          ref={listRef}
+          aria-label="Sources"
+          onContextMenu={handleSourceContextMenu}
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.75,
+            p: 0.75,
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+          }}
+        >
+          {sceneId == null && (
+            <Box
+              sx={{
+                color: 'rgba(255, 255, 255, 0.35)',
+                fontSize: 10,
+                textAlign: 'center',
+                mt: 1,
+                lineHeight: 1.3,
+              }}
+            >
+              Select a scene to use sources.
+            </Box>
+          )}
+          {sceneId != null && sources.length === 0 && (
+            <Box
+              sx={{
+                color: 'rgba(255, 255, 255, 0.35)',
+                fontSize: 10,
+                textAlign: 'center',
+                mt: 1,
+              }}
+            >
+              No sources yet. Click + to add one.
+            </Box>
+          )}
+          {sceneId != null &&
+            sources.map((source, index) => {
+              const hasThumb =
+                (source.stream && source.type !== 'mic') ||
+                (source.url && (source.type === 'image' || source.type === 'video'))
+              const dragging = drag?.id === source.id
+              const showTop =
+                drag && !dragging && drag.dropIndex === index
+              const showBottom =
+                drag &&
+                !dragging &&
+                index === sources.length - 1 &&
+                drag.dropIndex === sources.length
+              return (
+                <Box
+                  key={source.id}
+                  component="button"
+                  type="button"
+                  data-source-id={source.id}
+                  data-selected={selectedId === source.id || undefined}
+                  data-dragging={dragging || undefined}
+                  onPointerDown={(e) => startRowDrag(e, source.id)}
+                  onClick={() => onSelect(source.id)}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation()
+                    onSelect(source.id)
+                    setSettingsOpen(true)
+                  }}
+                  sx={{
+                    ...sourceRowSx,
+                    ...(selectedId === source.id && selectedSx),
+                    ...(dragging && { opacity: 0.5 }),
+                    ...(showTop && { boxShadow: '0 -2px 0 0 #90caf9' }),
+                    ...(showBottom && { boxShadow: '0 2px 0 0 #90caf9' }),
+                  }}
+                >
+                  {hasThumb ? (
+                    <SourcePreview source={source} />
+                  ) : (
+                    SOURCE_ICONS[source.type]
+                  )}
+                  <Box
+                    component="span"
+                    sx={{
+                      flex: 1,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {source.name}
+                  </Box>
+                  <Box
+                    component="span"
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={source.visible === false ? 'Show source' : 'Hide source'}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      e.preventDefault()
+                      onUpdateSource(sceneId, source.id, { visible: source.visible === false })
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      color: 'inherit',
+                      opacity: 0.7,
+                      cursor: 'pointer',
+                      '&:hover': { opacity: 1 },
+                    }}
+                  >
+                    {source.visible === false ? (
+                      <VisibilityOffIcon sx={{ fontSize: 14 }} />
+                    ) : (
+                      <VisibilityIcon sx={{ fontSize: 14 }} />
+                    )}
+                  </Box>
+                  <Box
+                    component="span"
+                    role="button"
+                    tabIndex={-1}
+                    aria-label={source.locked ? 'Unlock source' : 'Lock source'}
+                    onPointerDown={(e) => {
+                      e.stopPropagation()
+                      e.preventDefault()
+                      onUpdateSource(sceneId, source.id, { locked: !source.locked })
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    sx={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      color: 'inherit',
+                      opacity: 0.7,
+                      cursor: 'pointer',
+                      '&:hover': { opacity: 1 },
+                    }}
+                  >
+                    {source.locked ? (
+                      <LockIcon sx={{ fontSize: 14 }} />
+                    ) : (
+                      <LockOpenIcon sx={{ fontSize: 14 }} />
+                    )}
+                  </Box>
+                </Box>
+              )
+            })}
+        </Box>
+        {error && (
+          <Box
+            role="alert"
+            sx={{
+              color: '#f44336',
+              fontSize: 9.5,
+              lineHeight: 1.2,
+              px: 1,
+              pb: 0.5,
+            }}
+          >
+            {error}
+          </Box>
+        )}
+        <Box
+          role="toolbar"
+          aria-label="Panel toolbar"
+          sx={{
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'flex-start',
+            gap: 0,
+            p: 0.75,
+          }}
+        >
+          <IconButton
+            size="small"
+            aria-label="Add"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(addMenu)}
+            disabled={sceneId == null}
+            onClick={openAddMenu}
+            sx={{ ...toolbarBtnSx, p: 0.25 }}
+          >
+            <AddIcon fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            aria-label="Delete"
+            disabled={selectedId == null}
+            onClick={handleRemove}
+            sx={{ ...toolbarBtnSx, p: 0.25 }}
+          >
+            <DeleteIcon fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            aria-label="Settings"
+            disabled={selectedSource == null}
+            onClick={() => setSettingsOpen(true)}
+            sx={{ ...toolbarBtnSx, p: 0.25 }}
+          >
+            <SettingsIcon fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            aria-label="Move up"
+            disabled={selectedIndex <= 0 || selectedSource?.locked}
+            onClick={() => onMoveSource(sceneId, selectedId, -1)}
+            sx={{ ...toolbarBtnSx, p: 0.25 }}
+          >
+            <ArrowUpwardIcon fontSize="small" />
+          </IconButton>
+          <IconButton
+            size="small"
+            aria-label="Move down"
+            disabled={selectedIndex < 0 || selectedIndex >= sources.length - 1 || selectedSource?.locked}
+            onClick={() => onMoveSource(sceneId, selectedId, 1)}
+            sx={{ ...toolbarBtnSx, p: 0.25 }}
+          >
+            <ArrowDownwardIcon fontSize="small" />
+          </IconButton>
+        </Box>
+      </Box>
+      {dialogType && (
+        <SourceSetupDialog
+          key={`${dialogType}-${sceneId}`}
+          type={dialogType}
+          defaultTextName={`Text ${sources.filter((s) => s.type === 'text').length + 1}`}
+          onClose={() => setDialogType(null)}
+          onAdd={(source) => {
+            addSource(source)
+            setDialogType(null)
+          }}
+        />
+      )}
+      {settingsOpen && selectedSource && (
+        <SourceSettingsDialog
+          key={selectedSource.id}
+          source={selectedSource}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(patch) => {
+            onUpdateSource(sceneId, selectedSource.id, patch)
+            setSettingsOpen(false)
+          }}
+        />
+      )}
+      {renameId != null && (
+        <Dialog open onClose={() => setRenameId(null)}>
+          <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>Rename source</DialogTitle>
+          <DialogContent>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label="Source name"
+              value={renameDraft}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') saveSourceRename()
+                if (e.key === 'Escape') setRenameId(null)
+              }}
+              sx={{ mt: 1 }}
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button color="inherit" size="small" onClick={() => setRenameId(null)}>
+              Cancel
+            </Button>
+            <Button variant="contained" size="small" onClick={saveSourceRename}>
+              Rename
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {addMenu && (
+        <Box
+          ref={addMenuRef}
+          role="menu"
+          aria-label="Add source"
+          sx={{
+            position: 'fixed',
+            top: addMenu.y,
+            left: addMenu.x,
+            zIndex: 1300,
+            minWidth: 160,
+            py: 0.5,
+            bgcolor: '#1e1e1e',
+            color: 'rgba(255, 255, 255, 0.92)',
+            borderRadius: 2,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          {SOURCE_OPTIONS.map((o) => (
+            <Box
+              key={o.type}
+              component="button"
+              type="button"
+              role="menuitem"
+              onClick={() => handleOption(o.type)}
+              sx={{ ...menuItemSx, gap: 1 }}
+            >
+              {SOURCE_ICONS[o.type]}
+              {o.label}
+            </Box>
+          ))}
+        </Box>
+      )}
+      {ctxMenu && (
+        <Box
+          ref={ctxMenuRef}
+          role="menu"
+          aria-label="Source actions"
+          sx={{
+            position: 'fixed',
+            top: ctxMenu.y,
+            left: ctxMenu.x,
+            zIndex: 1300,
+            minWidth: 150,
+            py: 0.5,
+            bgcolor: '#1e1e1e',
+            color: 'rgba(255, 255, 255, 0.92)',
+            borderRadius: 2,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+          }}
+        >
+          <Box
+            component="button"
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const m = ctxMenu
+              setCtxMenu(null)
+              setAddMenu({ x: m.x, y: m.y })
+            }}
+            sx={menuItemSx}
+          >
+            Add source
+          </Box>
+          {ctxMenu.sourceId != null && (
+            <>
+              <Box
+                component="button"
+                type="button"
+                role="menuitem"
+                onClick={() => openSourceRename(ctxMenu.sourceId)}
+                sx={menuItemSx}
+              >
+                Rename
+              </Box>
+              <Box
+                component="button"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  if (sources[ctxSourceIndex]?.locked) { setCtxMenu(null); return }
+                  if (ctxSourceIndex > 0) onMoveSource(sceneId, ctxMenu.sourceId, -1)
+                  setCtxMenu(null)
+                }}
+                sx={{
+                  ...menuItemSx,
+                  ...((ctxSourceIndex <= 0 || sources[ctxSourceIndex]?.locked) && { opacity: 0.4, cursor: 'default' }),
+                }}
+              >
+                Move up
+              </Box>
+              <Box
+                component="button"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  if (sources[ctxSourceIndex]?.locked) { setCtxMenu(null); return }
+                  if (ctxSourceIndex >= 0 && ctxSourceIndex < sources.length - 1) {
+                    onMoveSource(sceneId, ctxMenu.sourceId, 1)
+                  }
+                  setCtxMenu(null)
+                }}
+                sx={{
+                  ...menuItemSx,
+                  ...((ctxSourceIndex < 0 || ctxSourceIndex >= sources.length - 1 || sources[ctxSourceIndex]?.locked) && {
+                    opacity: 0.4,
+                    cursor: 'default',
+                  }),
+                }}
+              >
+                Move down
+              </Box>
+              <Box
+                component="button"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onRemoveSource(sceneId, ctxMenu.sourceId)
+                  if (selectedId === ctxMenu.sourceId) onSelect(null)
+                  setCtxMenu(null)
+                }}
+                sx={{
+                  ...menuItemSx,
+                  color: '#f44336',
+                  '&:hover': { bgcolor: 'rgba(244, 67, 54, 0.15)' },
+                }}
+              >
+                Delete
+              </Box>
+            </>
+          )}
+        </Box>
+      )}
+    </>
+  )
+}
+
+const DEFAULT_CANVAS = { width: 1920, height: 1080, bg: '#000000' }
+
+const CANVAS_PRESETS = [
+  { label: 'Landscape 16:9 - 1920 x 1080', width: 1920, height: 1080 },
+  { label: 'HD 16:9 - 1280 x 720', width: 1280, height: 720 },
+  { label: '4K Landscape 16:9 - 3840 x 2160', width: 3840, height: 2160 },
+  { label: '4K Portrait 9:16 - 2160 x 3840', width: 2160, height: 3840 },
+  { label: '4K Square 1:1 - 2160 x 2160', width: 2160, height: 2160 },
+  { label: 'Portrait 9:16 - 1080 x 1920', width: 1080, height: 1920 },
+  { label: 'Square 1:1 - 1080 x 1080', width: 1080, height: 1080 },
+]
+
+const MIN_SOURCE_SIZE = 10
+
+const PREVIEW_HANDLES = [
+  { id: 'nw', sx: -1, sy: -1, hx: 0, hy: 0, cursor: 'nwse-resize' },
+  { id: 'n', sx: 0, sy: -1, hx: 0.5, hy: 0, cursor: 'ns-resize' },
+  { id: 'ne', sx: 1, sy: -1, hx: 1, hy: 0, cursor: 'nesw-resize' },
+  { id: 'e', sx: 1, sy: 0, hx: 1, hy: 0.5, cursor: 'ew-resize' },
+  { id: 'se', sx: 1, sy: 1, hx: 1, hy: 1, cursor: 'nwse-resize' },
+  { id: 's', sx: 0, sy: 1, hx: 0.5, hy: 1, cursor: 'ns-resize' },
+  { id: 'sw', sx: -1, sy: 1, hx: 0, hy: 1, cursor: 'nesw-resize' },
+  { id: 'w', sx: -1, sy: 0, hx: 0, hy: 0.5, cursor: 'ew-resize' },
+]
+
+function PreviewSource({
+  source,
+  scale,
+  selected,
+  zIndex,
+  onPointerDown,
+  onResizeStart,
+  onRotateStart,
+  onContextMenu,
+  editing,
+  onStartEdit,
+  onCommitText,
+}) {
+  const videoRef = useRef(null)
+
+  useEffect(() => {
+    if (videoRef.current && source.stream) {
+      videoRef.current.srcObject = source.stream
+    }
+  }, [source.stream])
+
+  const t = { ...DEFAULT_TRANSFORM, ...(source.transform || {}) }
+  const crop = t.crop || { left: 0, right: 0, top: 0, bottom: 0 }
+  const contentW = t.width + crop.left + crop.right
+  const contentH = t.height + crop.top + crop.bottom
+  const textStyle = { ...DEFAULT_TEXT_STYLE, ...(source.style || {}) }
+  const natural = useMemo(
+    () => (source.type === 'text' ? measureTextSize(source.text || '', textStyle) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [source.type, source.text, source.style],
+  )
+  const textScaleX = natural ? Math.max(0.01, contentW / natural.width) : 1
+  const textScaleY = natural ? Math.max(0.01, contentH / natural.height) : 1
+  const handleSize = 10 / scale
+  const borderW = 2 / scale
+  const rotateOffset = 24 / scale
+
+  const mediaLoop = source.loop !== false
+  const mediaMuted = source.muted === true
+  const mediaControls = source.controls === true
+  const mediaAutoplay = source.autoplay !== false
+  const mediaVolume = typeof source.volume === 'number' ? source.volume : 1
+
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.volume = mediaVolume
+      videoRef.current.muted = mediaMuted
+    }
+  }, [mediaVolume, mediaMuted])
+
+  const mediaRef = useRef(null)
+  useEffect(() => {
+    if (mediaRef.current) {
+      mediaRef.current.volume = mediaVolume
+      mediaRef.current.muted = mediaMuted
+    }
+  }, [mediaVolume, source.url, mediaMuted])
+
+  const audioBadge = (
+    <Box
+      sx={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 0.5,
+        width: '100%',
+        height: '100%',
+        px: 1,
+        bgcolor: 'rgba(30, 30, 30, 0.85)',
+        borderRadius: 1,
+        color: '#ffffff',
+        fontSize: 12,
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+      }}
+    >
+      {SOURCE_ICONS[source.type]}
+      <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {source.name}
+      </Box>
+    </Box>
+  )
+
+  let content = null
+  if (source.type === 'text' && editing) {
+    content = (
+      <Box
+        component="textarea"
+        data-preview-text-edit
+        autoFocus
+        defaultValue={source.text || ''}
+        onFocus={(e) => {
+          const len = e.target.value.length
+          e.target.setSelectionRange(len, len)
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+        onBlur={(e) => onCommitText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            e.target.blur()
+          }
+        }}
+        sx={{
+          width: natural.width,
+          height: natural.height,
+          transform: `scale(${textScaleX}, ${textScaleY})`,
+          transformOrigin: 'top left',
+          ...textStyle,
+          lineHeight: 1.25,
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+          p: 0,
+          m: 0,
+          border: 'none',
+          outline: '2px solid #90caf9',
+          outlineOffset: 2,
+          bgcolor: 'rgba(0, 0, 0, 0.25)',
+          caretColor: '#ffffff',
+          resize: 'none',
+          overflow: 'hidden',
+          display: 'block',
+          pointerEvents: 'auto',
+        }}
+      />
+    )
+  } else if (source.type === 'text') {
+    content = (
+      <Box
+        data-preview-text
+        sx={{
+          width: natural.width,
+          height: natural.height,
+          transform: `scale(${textScaleX}, ${textScaleY})`,
+          transformOrigin: 'top left',
+          ...textStyle,
+          lineHeight: 1.25,
+          whiteSpace: 'pre-wrap',
+          wordBreak: 'break-word',
+        }}
+      >
+        {source.text}
+      </Box>
+    )
+  } else if (source.stream && source.type !== 'mic') {
+    content = (
+      <Box
+        component="video"
+        ref={videoRef}
+        autoPlay
+        muted
+        playsInline
+        sx={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'fill',
+          display: 'block',
+          bgcolor: '#000000',
+        }}
+      />
+    )
+  } else if (source.type === 'mic') {
+    content = audioBadge
+  } else if (source.url && source.type === 'image') {
+    content = (
+      <Box
+        component="img"
+        src={source.url}
+        alt=""
+        sx={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+      />
+    )
+  } else if (source.url && source.type === 'video') {
+    content = (
+      <Box
+        component="video"
+        ref={mediaRef}
+        src={source.url}
+        autoPlay={mediaAutoplay}
+        loop={mediaLoop}
+        muted={mediaMuted}
+        controls={mediaControls}
+        playsInline
+        sx={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'fill',
+          display: 'block',
+          bgcolor: '#000000',
+        }}
+      />
+    )
+  } else if (source.url && source.type === 'audio') {
+    if (mediaControls) {
+      content = (
+        <Box
+          component="audio"
+          ref={mediaRef}
+          src={source.url}
+          autoPlay={mediaAutoplay}
+          loop={mediaLoop}
+          muted={mediaMuted}
+          controls
+          sx={{ width: '100%', height: '100%' }}
+        />
+      )
+    } else {
+      content = (
+        <>
+          <Box
+            component="audio"
+            ref={mediaRef}
+            src={source.url}
+            autoPlay={mediaAutoplay}
+            loop={mediaLoop}
+            muted={mediaMuted}
+            sx={{ display: 'none' }}
+          />
+          {audioBadge}
+        </>
+      )
+    }
+  } else if (source.type === 'browser' && source.url) {
+    content = (
+      <Box
+        component="iframe"
+        src={source.url}
+        title={source.name}
+        sx={{
+          width: '100%',
+          height: '100%',
+          border: 'none',
+          bgcolor: '#ffffff',
+        }}
+      />
+    )
+  }
+
+  return (
+    <Box
+      data-preview-source={source.id}
+      data-selected={selected || undefined}
+      onPointerDown={onPointerDown}
+      onDoubleClick={(e) => {
+        if (source.type === 'text' && !source.locked) {
+          e.stopPropagation()
+          onStartEdit(source.id)
+        }
+      }}
+      onContextMenu={onContextMenu}
+      sx={{
+        position: 'absolute',
+        left: t.x,
+        top: t.y,
+        width: t.width,
+        height: t.height,
+        zIndex,
+        opacity: Math.min(1, Math.max(0, t.opacity / 100)),
+        transform: `rotate(${t.rotation}deg)`,
+        transformOrigin: 'center',
+        cursor: source.locked ? 'default' : 'move',
+        touchAction: 'none',
+      }}
+    >
+      <Box
+        sx={{
+          position: 'absolute',
+          inset: 0,
+          overflow: 'hidden',
+          pointerEvents: 'none',
+        }}
+      >
+        <Box
+          sx={{
+            position: 'absolute',
+            left: -crop.left,
+            top: -crop.top,
+            width: contentW,
+            height: contentH,
+            overflow: 'hidden',
+            pointerEvents: 'none',
+          }}
+        >
+          {content}
+        </Box>
+      </Box>
+      {selected && (
+        <>
+          <Box
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              border: `${borderW}px solid #90caf9`,
+              pointerEvents: 'none',
+            }}
+          />
+          {(() => {
+            const edge = (id, sx) => {
+              const h = PREVIEW_HANDLES.find((x) => x.id === id)
+              const isVert = id === 'n' || id === 's'
+              return (
+                <Box
+                  key={`edge-${id}`}
+                  onPointerDown={(e) => onResizeStart(e, source, h)}
+                  sx={{
+                    position: 'absolute',
+                    ...(id === 'n' && { top: -handleSize / 2, left: handleSize, right: handleSize, height: handleSize }),
+                    ...(id === 's' && { bottom: -handleSize / 2, left: handleSize, right: handleSize, height: handleSize }),
+                    ...(id === 'w' && { left: -handleSize / 2, top: handleSize, bottom: handleSize, width: handleSize }),
+                    ...(id === 'e' && { right: -handleSize / 2, top: handleSize, bottom: handleSize, width: handleSize }),
+                    cursor: isVert ? 'ns-resize' : 'ew-resize',
+                    touchAction: 'none',
+                    zIndex: 2,
+                  }}
+                />
+              )
+            }
+            return (
+              <>
+                {edge('n')}
+                {edge('s')}
+                {edge('w')}
+                {edge('e')}
+              </>
+            )
+          })()}
+          <Box
+            sx={{
+              position: 'absolute',
+              left: '50%',
+              top: -rotateOffset,
+              width: borderW,
+              height: rotateOffset,
+              bgcolor: '#90caf9',
+              transform: 'translateX(-50%)',
+              pointerEvents: 'none',
+            }}
+          />
+          <Box
+            data-handle="rotate"
+            onPointerDown={(e) => onRotateStart(e, source)}
+            sx={{
+              position: 'absolute',
+              left: '50%',
+              top: -rotateOffset,
+              width: handleSize * 1.3,
+              height: handleSize * 1.3,
+              bgcolor: '#90caf9',
+              border: `${1 / scale}px solid #0d1b2a`,
+              borderRadius: '50%',
+              transform: 'translate(-50%, -50%)',
+              cursor: 'grab',
+              touchAction: 'none',
+              '&:hover': { bgcolor: '#ffffff' },
+            }}
+          />
+          {PREVIEW_HANDLES.map((h) => (
+            <Box
+              key={h.id}
+              data-handle={h.id}
+              onPointerDown={(e) => onResizeStart(e, source, h)}
+              sx={{
+                position: 'absolute',
+                left: `${h.hx * 100}%`,
+                top: `${h.hy * 100}%`,
+                width: handleSize,
+                height: handleSize,
+                bgcolor: '#90caf9',
+                border: `${1 / scale}px solid #0d1b2a`,
+                borderRadius: '50%',
+                transform: 'translate(-50%, -50%)',
+                cursor: h.cursor,
+                touchAction: 'none',
+                '&:hover': { bgcolor: '#ffffff' },
+              }}
+            />
+          ))}
+        </>
+      )}
+    </Box>
+  )
+}
+
+function Preview({
+  scene,
+  canvas,
+  selectedId,
+  onSelect,
+  onUpdateSource,
+  onMoveSource,
+  onRemoveSource,
+}) {
+  const ref = useRef(null)
+  const canvasRef = useRef(null)
+  const dragRef = useRef(null)
+  const menuRef = useRef(null)
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  const [menu, setMenu] = useState(null)
+  const [renameId, setRenameId] = useState(null)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [editingTextId, setEditingTextId] = useState(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const r = el.getBoundingClientRect()
+      setSize({ width: r.width, height: r.height })
+    }
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const scale =
+    size.width > 0 && size.height > 0
+      ? Math.min(size.width / canvas.width, size.height / canvas.height)
+      : 0
+  const sources = scene ? scene.sources : []
+
+  useEffect(() => {
+    if (!menu) return
+    const onPointerDown = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenu(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMenu(null)
+    }
+    const onClose = () => setMenu(null)
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onClose)
+    window.addEventListener('wheel', onClose, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onClose)
+      window.removeEventListener('wheel', onClose)
+    }
+  }, [menu])
+
+  const openMenu = (e, source) => {
+    if (!scene) return
+    e.preventDefault()
+    e.stopPropagation()
+    onSelect(source.id)
+    setMenu({
+      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 190)),
+      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 210)),
+      sourceId: source.id,
+    })
+  }
+
+  const menuSource =
+    menu && scene ? scene.sources.find((s) => s.id === menu.sourceId) : null
+  const menuIndex =
+    menu && scene ? scene.sources.findIndex((s) => s.id === menu.sourceId) : -1
+
+  const saveRename = () => {
+    if (renameId == null || !scene) return
+    const source = scene.sources.find((s) => s.id === renameId)
+    if (source) onUpdateSource(scene.id, renameId, { name: renameDraft.trim() || source.name })
+    setRenameId(null)
+  }
+
+  const applyTransform = (id, transform) => {
+    if (!scene) return
+    onUpdateSource(scene.id, id, {
+      transform: {
+        x: Math.round(transform.x),
+        y: Math.round(transform.y),
+        width: Math.round(transform.width),
+        height: Math.round(transform.height),
+        rotation: Math.round(transform.rotation * 10) / 10,
+        opacity: transform.opacity,
+        crop: transform.crop
+          ? {
+              left: Math.round(transform.crop.left),
+              right: Math.round(transform.crop.right),
+              top: Math.round(transform.crop.top),
+              bottom: Math.round(transform.crop.bottom),
+            }
+          : { left: 0, right: 0, top: 0, bottom: 0 },
+      },
+    })
+  }
+
+  const startDrag = (drag) => {
+    dragRef.current = drag
+    const onMove = (ev) => {
+      const d = dragRef.current
+      if (!d) return
+      if (d.mode === 'move') {
+        const factor = ev.shiftKey ? 0.2 : 1
+        applyTransform(d.id, {
+          ...d.start,
+          x: d.start.x + ((ev.clientX - d.startX) * factor) / d.scale,
+          y: d.start.y + ((ev.clientY - d.startY) * factor) / d.scale,
+        })
+      } else if (d.mode === 'resize') {
+        const rad = (d.start.rotation * Math.PI) / 180
+        const cos = Math.cos(rad)
+        const sin = Math.sin(rad)
+        const dxc = (ev.clientX - d.startX) / d.scale
+        const dyc = (ev.clientY - d.startY) / d.scale
+        const du = dxc * cos + dyc * sin
+        const dv = -dxc * sin + dyc * cos
+        const w0 = d.start.width
+        const h0 = d.start.height
+        if (ev.altKey) {
+          const base = d.start.crop || { left: 0, right: 0, top: 0, bottom: 0 }
+          let { left, right, top, bottom } = base
+          if (d.handle.sx !== 0) {
+            const delta = -d.handle.sx * du
+            if (d.handle.sx < 0) {
+              left = Math.max(0, Math.min(base.left + delta, base.left + w0 - MIN_SOURCE_SIZE))
+            } else {
+              right = Math.max(0, Math.min(base.right + delta, base.right + w0 - MIN_SOURCE_SIZE))
+            }
+          }
+          if (d.handle.sy !== 0) {
+            const delta = -d.handle.sy * dv
+            if (d.handle.sy < 0) {
+              top = Math.max(0, Math.min(base.top + delta, base.top + h0 - MIN_SOURCE_SIZE))
+            } else {
+              bottom = Math.max(0, Math.min(base.bottom + delta, base.bottom + h0 - MIN_SOURCE_SIZE))
+            }
+          }
+          const dL = left - base.left
+          const dR = right - base.right
+          const dT = top - base.top
+          const dB = bottom - base.bottom
+          const cw = w0 - dL - dR
+          const ch = h0 - dT - dB
+          const su = (dL - dR) / 2
+          const sv = (dT - dB) / 2
+          const cx = d.start.x + w0 / 2 + cos * su - sin * sv
+          const cy = d.start.y + h0 / 2 + sin * su + cos * sv
+          applyTransform(d.id, {
+            ...d.start,
+            x: cx - cw / 2,
+            y: cy - ch / 2,
+            width: cw,
+            height: ch,
+            crop: { left, right, top, bottom },
+          })
+          return
+        }
+        let sx = d.handle.sx
+        let sy = d.handle.sy
+        let w
+        let h
+        if (d.uniform && !ev.shiftKey) {
+          let s
+          if (sx !== 0 && sy !== 0) {
+            const relU = (sx * du) / w0
+            const relV = (sy * dv) / h0
+            s = 1 + (Math.abs(relU) >= Math.abs(relV) ? relU : relV)
+          } else if (sx !== 0) {
+            s = 1 + (sx * du) / w0
+          } else {
+            s = 1 + (sy * dv) / h0
+          }
+          s = Math.max(MIN_SOURCE_SIZE / Math.min(w0, h0), s)
+          w = w0 * s
+          h = h0 * s
+        } else {
+          if (!ev.shiftKey && sx !== 0 && sy !== 0) {
+            if (Math.abs(du) >= Math.abs(dv)) sy = 0
+            else sx = 0
+          }
+          w = Math.max(MIN_SOURCE_SIZE, w0 + sx * du)
+          h = Math.max(MIN_SOURCE_SIZE, h0 + sy * dv)
+        }
+        const dw = w - w0
+        const dh = h - h0
+        const cx =
+          d.start.x +
+          w0 / 2 +
+          (cos * sx * dw) / 2 -
+          (sin * sy * dh) / 2
+        const cy =
+          d.start.y +
+          h0 / 2 +
+          (sin * sx * dw) / 2 +
+          (cos * sy * dh) / 2
+        applyTransform(d.id, {
+          ...d.start,
+          x: cx - w / 2,
+          y: cy - h / 2,
+          width: w,
+          height: h,
+        })
+      } else if (d.mode === 'rotate') {
+        const rect = canvasRef.current?.getBoundingClientRect()
+        if (!rect) return
+        const px = (ev.clientX - rect.left) / d.scale - d.cx
+        const py = (ev.clientY - rect.top) / d.scale - d.cy
+        const angle = Math.atan2(py, px)
+        let deg = d.start.rotation + ((angle - d.startAngle) * 180) / Math.PI
+        deg = (((deg + 180) % 360) + 360) % 360 - 180
+        applyTransform(d.id, { ...d.start, rotation: deg })
+      }
+    }
+    const onUp = () => {
+      dragRef.current = null
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const beginMove = (e, source) => {
+    if (e.button !== 0 || !scene) return
+    if (source?.locked) {
+      e.stopPropagation()
+      onSelect(source.id)
+      return
+    }
+    e.stopPropagation()
+    onSelect(source.id)
+    const start = { ...DEFAULT_TRANSFORM, ...(source.transform || {}) }
+    startDrag({
+      mode: 'move',
+      id: source.id,
+      start,
+      startX: e.clientX,
+      startY: e.clientY,
+      scale,
+    })
+  }
+
+  const beginResize = (e, source, handle) => {
+    if (e.button !== 0 || !scene) return
+    if (source?.locked) {
+      e.stopPropagation()
+      onSelect(source.id)
+      return
+    }
+    e.stopPropagation()
+    onSelect(source.id)
+    const start = { ...DEFAULT_TRANSFORM, ...(source.transform || {}) }
+    startDrag({
+      mode: 'resize',
+      id: source.id,
+      start,
+      handle,
+      uniform: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      scale,
+    })
+  }
+
+  const beginRotate = (e, source) => {
+    if (e.button !== 0 || !scene) return
+    if (source?.locked) {
+      e.stopPropagation()
+      onSelect(source.id)
+      return
+    }
+    e.stopPropagation()
+    onSelect(source.id)
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const start = { ...DEFAULT_TRANSFORM, ...(source.transform || {}) }
+    const cx = start.x + start.width / 2
+    const cy = start.y + start.height / 2
+    const px = (e.clientX - rect.left) / scale - cx
+    const py = (e.clientY - rect.top) / scale - cy
+    startDrag({
+      mode: 'rotate',
+      id: source.id,
+      start,
+      startX: e.clientX,
+      startY: e.clientY,
+      scale,
+      cx,
+      cy,
+      startAngle: Math.atan2(py, px),
+    })
+  }
+
+  return (
+    <>
+    <Box
+      ref={ref}
+      data-preview=""
+      sx={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        bgcolor: '#141414',
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {!scene && (
+        <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+          Select a scene to see the preview.
+        </Box>
+      )}
+      {scene && scale > 0 && (
+        <Box
+          ref={canvasRef}
+          data-preview-canvas=""
+          onPointerDown={(e) => {
+            if (e.button === 0) onSelect(null)
+          }}
+          sx={{
+            position: 'relative',
+            width: canvas.width * scale,
+            height: canvas.height * scale,
+            bgcolor: canvas?.bg || '#000000',
+            overflow: 'hidden',
+            flexShrink: 0,
+            touchAction: 'none',
+            boxShadow: '0 0 0 1px rgba(255, 255, 255, 0.12)',
+          }}
+        >
+          <Box
+            sx={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              width: canvas.width,
+              height: canvas.height,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+            }}
+          >
+            {sources.map((source, index) => {
+              if (source.visible === false) return null
+              const selected = selectedId === source.id
+              return (
+                <PreviewSource
+                  key={source.id}
+                  source={source}
+                  scale={scale}
+                  selected={selected}
+                  zIndex={sources.length - index}
+                  onPointerDown={(e) => beginMove(e, source)}
+                  onResizeStart={beginResize}
+                  onRotateStart={beginRotate}
+                  onContextMenu={(e) => openMenu(e, source)}
+                  editing={editingTextId === source.id}
+                  onStartEdit={(id) => {
+                    onSelect(id)
+                    setEditingTextId(id)
+                  }}
+                  onCommitText={(text) => {
+                    onUpdateSource(scene.id, source.id, { text })
+                    setEditingTextId(null)
+                  }}
+                />
+              )
+            })}
+          </Box>
+          {sources.length === 0 && (
+            <Box
+              sx={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'rgba(255, 255, 255, 0.35)',
+                fontSize: 12,
+              }}
+            >
+              This scene has no sources yet.
+            </Box>
+          )}
+        </Box>
+      )}
+    </Box>
+    {menu && scene && menuSource && (
+      <Box
+        ref={menuRef}
+        role="menu"
+        aria-label="Preview object actions"
+        sx={{
+          position: 'fixed',
+          top: menu.y,
+          left: menu.x,
+          zIndex: 1300,
+          minWidth: 180,
+          py: 0.5,
+          bgcolor: '#1e1e1e',
+          color: 'rgba(255, 255, 255, 0.92)',
+          borderRadius: 2,
+          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+        }}
+      >
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            if (menuIndex > 0) onMoveSource(scene.id, menu.sourceId, -1)
+            setMenu(null)
+          }}
+          sx={{
+            ...menuItemSx,
+            ...((menuIndex <= 0 || menuSource?.locked) && { opacity: 0.4, cursor: 'default' }),
+          }}
+        >
+          Move up
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            if (menuIndex >= 0 && menuIndex < scene.sources.length - 1) {
+              onMoveSource(scene.id, menu.sourceId, 1)
+            }
+            setMenu(null)
+          }}
+          sx={{
+            ...menuItemSx,
+            ...((menuIndex < 0 || menuIndex >= scene.sources.length - 1 || menuSource?.locked) && {
+              opacity: 0.4,
+              cursor: 'default',
+            }),
+          }}
+        >
+          Move down
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            const t = { ...DEFAULT_TRANSFORM, ...(menuSource.transform || {}) }
+            applyTransform(menu.sourceId, {
+              ...t,
+              x: 0,
+              y: 0,
+              rotation: 0,
+              opacity: 100,
+              crop: { left: 0, right: 0, top: 0, bottom: 0 },
+            })
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Reset position & rotation
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            const t = { ...DEFAULT_TRANSFORM, ...(menuSource.transform || {}) }
+            const cw = canvas.width
+            const ch = canvas.height
+            const s = Math.min(cw / Math.max(1, t.width), ch / Math.max(1, t.height))
+            const nw = t.width * s
+            const nh = t.height * s
+            applyTransform(menu.sourceId, {
+              ...t,
+              x: (cw - nw) / 2,
+              y: (ch - nh) / 2,
+              width: nw,
+              height: nh,
+              rotation: 0,
+              crop: { left: 0, right: 0, top: 0, bottom: 0 },
+            })
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Fit to screen
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            const t = { ...DEFAULT_TRANSFORM, ...(menuSource.transform || {}) }
+            applyTransform(menu.sourceId, {
+              ...t,
+              x: 0,
+              y: 0,
+              width: canvas.width,
+              height: canvas.height,
+              rotation: 0,
+              crop: { left: 0, right: 0, top: 0, bottom: 0 },
+            })
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Stretch to screen
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            const t = { ...DEFAULT_TRANSFORM, ...(menuSource.transform || {}) }
+            applyTransform(menu.sourceId, {
+              ...t,
+              x: (canvas.width - t.width) / 2,
+              y: (canvas.height - t.height) / 2,
+            })
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Center to screen
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setRenameDraft(menuSource.name)
+            setRenameId(menu.sourceId)
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Rename
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onRemoveSource(scene.id, menu.sourceId)
+            onSelect(null)
+            setMenu(null)
+          }}
+          sx={{
+            ...menuItemSx,
+            color: '#f44336',
+            '&:hover': { bgcolor: 'rgba(244, 67, 54, 0.15)' },
+          }}
+        >
+          Delete
+        </Box>
+      </Box>
+    )}
+    {renameId != null && (
+      <Dialog open onClose={() => setRenameId(null)}>
+        <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>Rename source</DialogTitle>
+        <DialogContent>
+          <TextField
+            autoFocus
+            fullWidth
+            size="small"
+            label="Source name"
+            value={renameDraft}
+            onChange={(e) => setRenameDraft(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') saveRename()
+              if (e.key === 'Escape') setRenameId(null)
+            }}
+            sx={{ mt: 1 }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button color="inherit" size="small" onClick={() => setRenameId(null)}>
+            Cancel
+          </Button>
+          <Button variant="contained" size="small" onClick={saveRename}>
+            Rename
+          </Button>
+        </DialogActions>
+      </Dialog>
+    )}
+    </>
+  )
+}
+
+function Parts({
+  count,
+  label,
+  names,
+  weights,
+  firstPanel,
+  secondPanel,
+  thirdPanel,
+  fourthPanel,
+  panelBg = '#000000',
+  activeIndex = null,
+}) {
+  const panelName = (i) => names?.[i] || `${label} ${i + 1}`
+  const [widths, setWidths] = useState(() => {
+    const w = weights || Array(count).fill(1)
+    const sum = w.reduce((a, b) => a + b, 0)
+    return w.map((x) => x / sum)
+  })
+  const drag = useRef(null)
+  const ref = useRef(null)
+
+  const handlePointerDown = (index) => (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = {
+      index,
+      startX: e.clientX,
+      startWidths: widths,
+      containerWidth: ref.current?.getBoundingClientRect().width || 1,
+    }
+  }
+
+  const handlePointerMove = (e) => {
+    const d = drag.current
+    if (!d) return
+    const delta = (e.clientX - d.startX) / d.containerWidth
+    const min = Math.max(0.04, MIN_PANEL_WIDTH / d.containerWidth)
+    const pairSum = d.startWidths[d.index] + d.startWidths[d.index + 1]
+    const left = Math.min(pairSum - min, Math.max(min, d.startWidths[d.index] + delta))
+    const right = pairSum - left
+    setWidths(
+      d.startWidths.map((w, i) => {
+        if (i === d.index) return left
+        if (i === d.index + 1) return right
+        return w
+      }),
+    )
+  }
+
+  const handlePointerUp = (e) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    drag.current = null
+  }
+
+  return (
+    <Box
+      ref={ref}
+      sx={{
+        display: 'flex',
+        width: '100%',
+        height: '100%',
+        flex: 1,
+        minHeight: 0,
+        alignItems: 'stretch',
+      }}
+    >
+      {widths.map((w, i) => (
+        <Fragment key={i}>
+          <Box
+            aria-label={panelName(i)}
+            data-active={activeIndex === i || undefined}
+            sx={{
+              flex: `${w} 1 0`,
+              minWidth: 0,
+              my: 1,
+              ml: i === 0 ? 1 : 0.25,
+              mr: i === count - 1 ? 1 : 0.25,
+              bgcolor: panelBg,
+              border: 1,
+              borderColor:
+                activeIndex === i ? 'rgba(144, 202, 249, 0.55)' : 'rgba(255, 255, 255, 0.08)',
+              borderRadius: 4,
+              overflow: 'hidden',
+            }}
+          >
+            {i === 0 && firstPanel}
+            {i === 1 && secondPanel}
+            {i === 2 && thirdPanel}
+            {i === 3 && fourthPanel}
+          </Box>
+          {i < count - 1 && (
+            <Box
+              role="separator"
+              aria-orientation="vertical"
+              aria-label={`Resize ${panelName(i)} and ${panelName(i + 1)}`}
+              onPointerDown={handlePointerDown(i)}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              sx={{
+                width: 6,
+                flexShrink: 0,
+                cursor: 'ew-resize',
+                touchAction: 'none',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                '&::before': {
+                  content: '""',
+                  width: 3,
+                  height: 32,
+                  borderRadius: 2,
+                  bgcolor: 'rgba(255, 255, 255, 0.2)',
+                },
+                '&:hover::before': {
+                  bgcolor: 'rgba(255, 255, 255, 0.45)',
+                },
+              }}
+            />
+          )}
+        </Fragment>
+      ))}
+    </Box>
+  )
+}
+
+function releaseSource(source) {
+  source.stream?.getTracks().forEach((t) => t.stop())
+  if (source.url) URL.revokeObjectURL(source.url)
+}
+
+function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} }) {
+  const [tracks, setTracks] = useState([
+    { id: 'main', name: 'Main Audio', volume: 80, muted: false },
+    { id: 'mic', name: 'Mic/Aux', volume: 60, muted: false },
+  ])
+  const [levels, setLevels] = useState({ main: 0, mic: 0 })
+  const [monitor, setMonitor] = useState(false)
+  const monitorRef = useRef(false)
+  useEffect(() => { monitorRef.current = monitor }, [monitor])
+  const [micDevices, setMicDevices] = useState([])
+  const [selectedMic, setSelectedMic] = useState('')
+  const micStreamRef = useRef(null)
+  const tracksRef = useRef(tracks)
+  const micAnalyserRef = useRef(null)
+  const mainAnalyserRef = useRef(null)
+  const micGainRef = useRef(null)
+  const mainGainRef = useRef(null)
+  const audioContextRef = useRef(null)
+  const rafRef = useRef(null)
+  const streamsRef = useRef([])
+  const connectedMediaRef = useRef(new Set())
+  const connectedStreamsRef = useRef(new Set())
+  const sourcesRef = useRef(sources)
+  useEffect(() => { sourcesRef.current = sources }, [sources])
+  useEffect(() => {
+    tracksRef.current = tracks
+  }, [tracks])
+  useEffect(() => {
+    const mainTrack = tracks.find((t) => t.id === 'main')
+    const micTrack = tracks.find((t) => t.id === 'mic')
+    if (mainGainRef.current) {
+      mainGainRef.current.gain.value = mainTrack?.muted ? 0 : (mainTrack?.volume ?? 80) / 100
+    }
+    if (micGainRef.current) {
+      micGainRef.current.gain.value = micTrack?.muted ? 0 : (micTrack?.volume ?? 60) / 100
+    }
+  }, [tracks])
+  useEffect(() => {
+    const ctx = audioContextRef.current
+    const gain = mainGainRef.current
+    if (!ctx || !gain) return
+    if (monitor) {
+      try { gain.connect(ctx.destination) } catch (e) {}
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    } else {
+      try { gain.disconnect(ctx.destination) } catch (e) {}
+    }
+  }, [monitor])
+  useEffect(() => {
+    if (!selectedMic) return
+    const ctx = audioContextRef.current
+    if (!ctx) return
+    const currentTrack = micStreamRef.current?.getAudioTracks?.()[0]
+    if (currentTrack && currentTrack.getSettings().deviceId === selectedMic) return
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop())
+      micStreamRef.current = null
+    }
+    navigator.mediaDevices
+      .getUserMedia({ audio: { deviceId: { exact: selectedMic } } })
+      .then((stream) => {
+        micStreamRef.current = stream
+        streamsRef.current.push(stream)
+        const src = ctx.createMediaStreamSource(stream)
+        const gain = ctx.createGain()
+        const mt = tracksRef.current.find((t) => t.id === 'mic')
+        gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 60) / 100
+        micGainRef.current = gain
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 256
+        src.connect(gain)
+        gain.connect(analyser)
+        micAnalyserRef.current = analyser
+      })
+      .catch(() => {})
+  }, [selectedMic])
+  const computeLevel = (analyser) => {
+    if (!analyser) return 0
+    const data = new Uint8Array(analyser.frequencyBinCount)
+    analyser.getByteFrequencyData(data)
+    let sum = 0
+    for (let i = 0; i < data.length; i += 1) sum += data[i] * data[i]
+    const rms = Math.sqrt(sum / data.length)
+    return Math.min(100, (rms / 255) * 100 * 1.8)
+  }
+  const connectMediaElements = () => {
+    const ctx = audioContextRef.current
+    if (!ctx) return
+    if (!mainAnalyserRef.current) {
+      const gain = ctx.createGain()
+      const mt = tracksRef.current.find((t) => t.id === 'main')
+      gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 80) / 100
+      mainGainRef.current = gain
+      const analyser = ctx.createAnalyser()
+      analyser.fftSize = 256
+      gain.connect(analyser)
+      mainAnalyserRef.current = analyser
+      if (monitorRef.current) {
+        try { gain.connect(ctx.destination) } catch (e) {}
+      }
+    }
+    const analyser = mainAnalyserRef.current
+    const mainGain = mainGainRef.current || analyser
+    const mediaEls = Array.from(document.querySelectorAll('[data-preview] video, [data-preview] audio'))
+    mediaEls.forEach((el) => {
+      if (connectedMediaRef.current.has(el)) return
+      try {
+        const node = ctx.createMediaElementSource(el)
+        node.connect(mainGain)
+        // Detach from speakers: createMediaElementSource already routes audio
+        // into the graph instead of the device. Do not override `muted`: it is
+        // controlled by React from source.muted, and capture respects it.
+        try { if (!el.volume) el.volume = 1 } catch (e) {}
+        connectedMediaRef.current.add(el)
+      } catch (e) {
+        // Element already connected or blocked by CORS; leave it as-is.
+      }
+    })
+    // Capture audio from live media streams (screen/window/camera/mic capture)
+    // directly from their MediaStream, independent of element mute state.
+    const currentSources = sourcesRef.current || []
+    currentSources.forEach((s) => {
+      const stream = s?.stream
+      if (!stream || connectedStreamsRef.current.has(stream)) return
+      const audioTracks = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : []
+      if (!audioTracks || audioTracks.length === 0) {
+        connectedStreamsRef.current.add(stream)
+        return
+      }
+      try {
+        const src = ctx.createMediaStreamSource(stream)
+        src.connect(mainGain)
+        connectedStreamsRef.current.add(stream)
+      } catch (e) {
+        connectedStreamsRef.current.add(stream)
+      }
+    })
+  }
+  useEffect(() => {
+    let cancelled = false
+    const ctx = new (window.AudioContext || window.webkitAudioContext)()
+    audioContextRef.current = ctx
+    const resume = () => { if (ctx.state === 'suspended') ctx.resume().catch(() => {}) }
+    resume()
+    window.addEventListener('pointerdown', resume)
+    window.addEventListener('keydown', resume)
+    // Mic input (default device).
+    navigator.mediaDevices
+      .getUserMedia({ audio: true })
+      .then((stream) => {
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        streamsRef.current.push(stream)
+        micStreamRef.current = stream
+        const src = ctx.createMediaStreamSource(stream)
+        const gain = ctx.createGain()
+        const mt = tracksRef.current.find((t) => t.id === 'mic')
+        gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 60) / 100
+        micGainRef.current = gain
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 256
+        src.connect(gain)
+        gain.connect(analyser)
+        micAnalyserRef.current = analyser
+        navigator.mediaDevices.enumerateDevices().then((devices) => {
+          const inputs = devices.filter((d) => d.kind === 'audioinput')
+          setMicDevices(inputs)
+          const track = stream.getAudioTracks()[0]
+          const settings = track ? track.getSettings() : {}
+          if (settings.deviceId) setSelectedMic(settings.deviceId)
+        }).catch(() => {})
+      })
+      .catch(() => {
+        // Mic permission denied; leave mic meter at zero.
+      })
+    const connectInterval = setInterval(connectMediaElements, 100)
+    connectMediaElements()
+    const mutationObserver = new MutationObserver(() => connectMediaElements())
+    mutationObserver.observe(document, { childList: true, subtree: true })
+    const levelInterval = setInterval(() => {
+      const current = tracksRef.current
+      if (!current) return
+      setLevels({
+        mic: current.find((t) => t.id === 'mic')?.muted ? 0 : computeLevel(micAnalyserRef.current),
+        main: current.find((t) => t.id === 'main')?.muted ? 0 : computeLevel(mainAnalyserRef.current),
+      })
+    }, 50)
+    rafRef.current = levelInterval
+    return () => {
+      cancelled = true
+      clearInterval(connectInterval)
+      try { mutationObserver.disconnect() } catch (e) {}
+      window.removeEventListener('pointerdown', resume)
+      window.removeEventListener('keydown', resume)
+      if (rafRef.current) clearInterval(rafRef.current)
+      rafRef.current = null
+      streamsRef.current.forEach((s) => s.getTracks().forEach((t) => t.stop()))
+      streamsRef.current = []
+      connectedMediaRef.current.clear()
+      if (audioContextRef.current) {
+        audioContextRef.current.close()
+        audioContextRef.current = null
+      }
+      micAnalyserRef.current = null
+      mainAnalyserRef.current = null
+      micGainRef.current = null
+      mainGainRef.current = null
+    }
+  }, [])
+  const updateTrack = (id, patch) =>
+    setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
+  const mainTrack = tracks.find((t) => t.id === 'main')
+  const micTrack = tracks.find((t) => t.id === 'mic')
+  const rows = [
+    {
+      key: 'main',
+      name: 'Master Audio',
+      volume: mainTrack?.volume ?? 80,
+      muted: mainTrack?.muted === true,
+      level: levels.main ?? 0,
+      icon: AudiotrackIcon,
+      onVolume: (v) => updateTrack('main', { volume: v }),
+      onMute: () => updateTrack('main', { muted: !(mainTrack?.muted === true) }),
+    },
+    ...sources.map((s) => ({
+      key: s.id,
+      name: s.name,
+      volume: Math.round((typeof s.volume === 'number' ? s.volume : 1) * 100),
+      muted: s.muted === true,
+      level: levels.main ?? 0,
+      icon: AudiotrackIcon,
+      onVolume: (v) => onUpdateSource(sceneId, s.id, { volume: v / 100 }),
+      onMute: () => onUpdateSource(sceneId, s.id, { muted: !(s.muted === true) }),
+    })),
+    {
+      key: 'mic',
+      name: 'Mic/Aux',
+      volume: micTrack?.volume ?? 60,
+      muted: micTrack?.muted === true,
+      level: levels.mic ?? 0,
+      icon: MicIcon,
+      onVolume: (v) => updateTrack('mic', { volume: v }),
+      onMute: () => updateTrack('mic', { muted: !(micTrack?.muted === true) }),
+    },
+  ]
+  return (
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        p: 1,
+        pb: 5,
+        gap: 1,
+        color: '#ffffff',
+        overflow: 'auto',
+        position: 'relative',
+      }}
+    >
+
+      {rows.map((row) => (
+        <Box
+          key={row.key}
+          sx={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.5,
+            bgcolor: '#232323',
+            border: '1px solid rgba(255,255,255,0.08)',
+            borderRadius: 2,
+            p: 1,
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+            <row.icon fontSize="small" />
+            <Box sx={{ fontSize: 10, lineHeight: 1.2, flex: 1, whiteSpace: 'normal', wordBreak: 'break-word' }}>{row.name}</Box>
+            {row.key === 'mic' && (
+              <Select
+                size="small"
+                value={selectedMic}
+                onChange={(e) => setSelectedMic(e.target.value)}
+                sx={{ fontSize: 10, color: '#fff', width: 110, mr: 0.5 }}
+              >
+                {micDevices.map((d) => (
+                  <MenuItem key={d.deviceId} value={d.deviceId} sx={{ fontSize: 10 }}>
+                    {d.label || 'Microphone'}
+                  </MenuItem>
+                ))}
+              </Select>
+            )}
+            <Box sx={{ fontSize: 11, opacity: 0.8, mr: 0.5 }}>{row.volume}%</Box>
+            <IconButton
+              size="small"
+              onClick={row.onMute}
+              sx={{ color: row.muted ? '#f44336' : 'rgba(255,255,255,0.75)', p: 0.25 }}
+            >
+              {row.muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
+            </IconButton>
+          </Box>
+          <Box sx={{ height: 4, bgcolor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
+            <Box
+              sx={{
+                height: '100%',
+                width: `${row.level}%`,
+                bgcolor: row.muted ? 'rgba(255,255,255,0.2)' : '#4caf50',
+                transition: 'none',
+              }}
+            />
+          </Box>
+          <Slider
+            size="small"
+            value={row.volume}
+            onChange={(_, v) => row.onVolume(v)}
+            sx={{ color: row.muted ? 'rgba(255,255,255,0.3)' : '#90caf9' }}
+          />
+        </Box>
+      ))}
+      <IconButton
+        size="small"
+        onClick={() => setMonitor((m) => !m)}
+        sx={{ color: monitor ? '#4caf50' : 'rgba(255,255,255,0.75)', position: 'absolute', bottom: 8, left: 8, p: 0.5 }}
+      >
+        <HearingIcon fontSize="small" />
+      </IconButton>
+    </Box>
+  )
+}
+
+export default function App() {
+  const [height, setHeight] = useState(DEFAULT_HEIGHT)
+  const drag = useRef(null)
+  const [scenes, setScenes] = useState([
+    { id: 1, name: 'Scene 1', sources: [] },
+    { id: 2, name: 'Scene 2', sources: [] },
+  ])
+  const nextSceneId = useRef(3)
+  const nextSourceId = useRef(1)
+  const [selectedSceneId, setSelectedSceneId] = useState(1)
+  const [canvas, setCanvas] = useState(DEFAULT_CANVAS)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [activePanel, setActivePanel] = useState('scenes')
+  const [selectedSourceId, setSelectedSourceId] = useState(null)
+
+  useEffect(() => {
+    setSelectedSourceId(null)
+  }, [selectedSceneId])
+
+  const addScene = () => {
+    const id = nextSceneId.current
+    nextSceneId.current += 1
+    setScenes((s) => [...s, { id, name: `Scene ${id}`, sources: [] }])
+    setSelectedSceneId(id)
+  }
+
+  const renameScene = (id, name) => {
+    setScenes((s) => s.map((scene) => (scene.id === id ? { ...scene, name } : scene)))
+  }
+
+  const deleteScene = (id) => {
+    const target = scenes.find((scene) => scene.id === id)
+    target?.sources.forEach(releaseSource)
+    setScenes((s) => s.filter((scene) => scene.id !== id))
+    setSelectedSceneId((cur) => (cur === id ? null : cur))
+  }
+
+  const updateSources = (sceneId, updater) => {
+    setScenes((s) =>
+      s.map((scene) =>
+        scene.id === sceneId ? { ...scene, sources: updater(scene.sources) } : scene,
+      ),
+    )
+  }
+
+  const addSource = (sceneId, source) => {
+    const id = nextSourceId.current
+    nextSourceId.current += 1
+    updateSources(sceneId, (list) => [
+      { ...source, id, visible: source.visible !== false, locked: source.locked === true, transform: { ...DEFAULT_TRANSFORM, ...(source.transform || {}) } },
+      ...list,
+    ])
+  }
+
+  const updateSource = (sceneId, sourceId, patch) => {
+    updateSources(sceneId, (list) =>
+      list.map((x) =>
+        x.id === sourceId
+          ? {
+              ...x,
+              ...patch,
+              transform: { ...x.transform, ...(patch.transform || {}) },
+            }
+          : x,
+      ),
+    )
+  }
+
+  const removeSource = (sceneId, sourceId) => {
+    const scene = scenes.find((s) => s.id === sceneId)
+    const target = scene?.sources.find((x) => x.id === sourceId)
+    if (target) releaseSource(target)
+    updateSources(sceneId, (list) => list.filter((x) => x.id !== sourceId))
+    if (selectedSourceId === sourceId) setSelectedSourceId(null)
+  }
+
+  const moveSource = (sceneId, sourceId, dir) => {
+    updateSources(sceneId, (list) => {
+      const i = list.findIndex((x) => x.id === sourceId)
+      const j = i + dir
+      if (i < 0 || j < 0 || j >= list.length) return list
+      const next = [...list]
+      ;[next[i], next[j]] = [next[j], next[i]]
+      return next
+    })
+  }
+
+  const moveSourceTo = (sceneId, sourceId, slot) => {
+    updateSources(sceneId, (list) => {
+      const from = list.findIndex((x) => x.id === sourceId)
+      if (from < 0) return list
+      const next = [...list]
+      const [item] = next.splice(from, 1)
+      const target = slot > from ? slot - 1 : slot
+      next.splice(Math.min(next.length, Math.max(0, target)), 0, item)
+      return next
+    })
+  }
+
+  const selectedScene = scenes.find((s) => s.id === selectedSceneId) || null
+
+  const handlePointerDown = (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    drag.current = { startY: e.clientY, startHeight: height }
+  }
+
+  const handlePointerMove = (e) => {
+    if (!drag.current) return
+    const maxHeight = Math.max(MIN_HEIGHT, Math.round(window.innerHeight * 0.6))
+    const next = drag.current.startHeight + (drag.current.startY - e.clientY)
+    setHeight(Math.min(maxHeight, Math.max(MIN_HEIGHT, next)))
+  }
+
+  const handlePointerUp = (e) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    drag.current = null
+  }
+
+  return (
+    <Frame>
+      <Navbar onOpenSettings={() => setSettingsOpen(true)} />
+      <Box
+        component="section"
+        aria-label="Top section"
+        sx={{
+          m: 2,
+          mb: 0,
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          bgcolor: '#333333',
+          border: 1,
+          borderColor: 'rgba(255, 255, 255, 0.08)',
+          borderRadius: 4,
+          overflow: 'hidden',
+        }}
+      >
+        <Parts
+          count={TOP_PANEL_COUNT}
+          label="Top part"
+          names={[null, 'Preview']}
+          weights={TOP_PANEL_WEIGHTS}
+          secondPanel={
+            <Preview
+              scene={selectedScene}
+              canvas={canvas}
+              selectedId={selectedSourceId}
+              onSelect={(id) => {
+                setSelectedSourceId(id)
+                if (id != null) setActivePanel('sources')
+              }}
+              onUpdateSource={updateSource}
+              onMoveSource={moveSource}
+              onRemoveSource={removeSource}
+            />
+          }
+        />
+      </Box>
+      <Box
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize bottom section"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        sx={{
+          height: 16,
+          mx: 2,
+          flexShrink: 0,
+          cursor: 'ns-resize',
+          touchAction: 'none',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          '&::before': {
+            content: '""',
+            width: 40,
+            height: 4,
+            borderRadius: 2,
+            bgcolor: 'rgba(255, 255, 255, 0.25)',
+          },
+          '&:hover::before': {
+            bgcolor: 'rgba(255, 255, 255, 0.45)',
+          },
+        }}
+      />
+      <Box
+        component="section"
+        aria-label="Bottom section"
+        sx={{
+          m: 2,
+          mt: 0,
+          height,
+          flexShrink: 0,
+          bgcolor: '#333333',
+          border: 1,
+          borderColor: 'rgba(255, 255, 255, 0.08)',
+          borderRadius: 4,
+          overflow: 'hidden',
+        }}
+      >
+        <Parts
+          count={BOTTOM_PANEL_COUNT}
+          label="Part"
+          weights={[1, 1, 1, 1]}
+          names={[null, 'Source panel']}
+          panelBg="#141414"
+          activeIndex={activePanel === 'scenes' ? 0 : 1}
+          firstPanel={
+            <SceneGrid
+              scenes={scenes}
+              selectedId={selectedSceneId}
+              onSelect={setSelectedSceneId}
+              onAdd={addScene}
+              onRename={renameScene}
+              onDelete={deleteScene}
+              active={activePanel === 'scenes'}
+              onActivate={() => setActivePanel('scenes')}
+            />
+          }
+          thirdPanel={
+            <AudioMixer
+              sources={selectedScene?.sources || []}
+              sceneId={selectedSceneId}
+              onUpdateSource={updateSource}
+            />
+          }
+          secondPanel={
+            <PanelToolbar
+              key={selectedSceneId ?? 'none'}
+              sceneId={selectedSceneId}
+              sources={selectedScene?.sources || []}
+              onAddSource={addSource}
+              onRemoveSource={removeSource}
+              onMoveSource={moveSource}
+              onReorderSource={moveSourceTo}
+              onUpdateSource={updateSource}
+              active={activePanel === 'sources'}
+              onActivate={() => setActivePanel('sources')}
+              selectedId={selectedSourceId}
+              onSelect={setSelectedSourceId}
+            />
+          }
+        />
+      </Box>
+      {settingsOpen && (
+        <AppSettingsDialog
+          canvas={canvas}
+          onClose={() => setSettingsOpen(false)}
+          onSave={(next) => {
+            setCanvas(next)
+            setSettingsOpen(false)
+          }}
+        />
+      )}
+    </Frame>
+  )
+}

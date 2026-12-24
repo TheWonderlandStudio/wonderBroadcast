@@ -3851,29 +3851,28 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        p: 1,
-        pb: 5,
+                p: 1,
         gap: 1,
         color: '#ffffff',
-        overflow: 'auto',
+        overflow: 'hidden',
         position: 'relative',
       }}
     >
-
+      <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', display: 'flex', flexDirection: 'column', gap: 1, pr: 0.5, pb: 5 }}>
       {rows.map((row) => (
         <Box
           key={row.key}
           sx={{
             display: 'flex',
             flexDirection: 'column',
-            gap: 0.5,
+            gap: 0.75,
             bgcolor: '#232323',
             border: '1px solid rgba(255,255,255,0.08)',
             borderRadius: 2,
-            p: 1,
+            p: 1.25,
           }}
         >
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <row.icon fontSize="small" />
             <Box sx={{ fontSize: 10, lineHeight: 1.2, flex: 1, whiteSpace: 'normal', wordBreak: 'break-word' }}>{row.name}</Box>
             {row.key === 'mic' && (
@@ -3881,7 +3880,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
                 size="small"
                 value={selectedMic}
                 onChange={(e) => setSelectedMic(e.target.value)}
-                sx={{ fontSize: 10, color: '#fff', width: 110, mr: 0.5 }}
+                sx={{ fontSize: 10, color: '#fff', width: 90, minWidth: 0, mr: 0.5 }}
               >
                 {micDevices.map((d) => (
                   <MenuItem key={d.deviceId} value={d.deviceId} sx={{ fontSize: 10 }}>
@@ -3898,8 +3897,28 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
             >
               {row.muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
             </IconButton>
+            {row.key === 'main' && (
+              <IconButton
+                size="small"
+                onClick={() => setMonitor((m) => !m)}
+                sx={{
+                  position: 'absolute',
+                  bottom: 8,
+                  left: 8,
+                  zIndex: 5,
+                  color: monitor ? '#4caf50' : 'rgba(255,255,255,0.75)',
+                  p: 0.5,
+                  bgcolor: '#232323',
+                  borderRadius: '50%',
+                  boxShadow: 'none',
+                  '&:hover': { bgcolor: '#2d2d2d' },
+                }}
+              >
+                <HearingIcon fontSize="small" />
+              </IconButton>
+            )}
           </Box>
-          <Box sx={{ height: 4, bgcolor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
+          <Box sx={{ height: 4, mt: 0.5, bgcolor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
             <Box
               sx={{
                 height: '100%',
@@ -3913,17 +3932,40 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
             size="small"
             value={row.volume}
             onChange={(_, v) => row.onVolume(v)}
-            sx={{ color: row.muted ? 'rgba(255,255,255,0.3)' : '#90caf9' }}
+            sx={{ color: row.muted ? 'rgba(255,255,255,0.3)' : '#90caf9', mt: 0.5 }}
           />
         </Box>
       ))}
-      <IconButton
-        size="small"
-        onClick={() => setMonitor((m) => !m)}
-        sx={{ color: monitor ? '#4caf50' : 'rgba(255,255,255,0.75)', position: 'absolute', bottom: 8, left: 8, p: 0.5 }}
+      </Box>
+    </Box>
+  )
+}
+
+function ControlsPanel() {
+  const [streaming, setStreaming] = useState(false)
+  const [recording, setRecording] = useState(false)
+  return (
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: '#141414', color: '#fff' }}>
+      <Box sx={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>Controls</Box>
+      <Button
+        variant={streaming ? 'contained' : 'outlined'}
+        color={streaming ? 'error' : 'primary'}
+        onClick={() => setStreaming((s) => !s)}
+        sx={{ textTransform: 'none' }}
       >
-        <HearingIcon fontSize="small" />
-      </IconButton>
+        {streaming ? 'Stop Streaming' : 'Start Streaming'}
+      </Button>
+      <Button
+        variant={recording ? 'contained' : 'outlined'}
+        color={recording ? 'error' : 'primary'}
+        onClick={() => setRecording((r) => !r)}
+        sx={{ textTransform: 'none' }}
+      >
+        {recording ? 'Stop Recording' : 'Start Recording'}
+      </Button>
+      <Box sx={{ fontSize: 10, opacity: 0.7, mt: 1 }}>
+        Status: {streaming ? 'Streaming' : 'Idle'}{recording ? ' · Recording' : ''}
+      </Box>
     </Box>
   )
 }
@@ -4159,6 +4201,7 @@ export default function App() {
               onUpdateSource={updateSource}
             />
           }
+          fourthPanel={<ControlsPanel />}
           secondPanel={
             <PanelToolbar
               key={selectedSceneId ?? 'none'}

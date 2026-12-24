@@ -4078,9 +4078,10 @@ export default function App() {
 
   const handlePointerMove = (e) => {
     if (!drag.current) return
-    const maxHeight = Math.max(MIN_HEIGHT, Math.round(window.innerHeight * 0.6))
+    const minTop = 400
+    const maxBottom = Math.max(MIN_HEIGHT, Math.round(window.innerHeight - minTop - 120))
     const next = drag.current.startHeight + (drag.current.startY - e.clientY)
-    setHeight(Math.min(maxHeight, Math.max(MIN_HEIGHT, next)))
+    setHeight(Math.min(maxBottom, Math.max(MIN_HEIGHT, next)))
   }
 
   const handlePointerUp = (e) => {

@@ -19,7 +19,7 @@ export default function Frame({ children }) {
         sx={{
           display: 'flex',
           flexDirection: 'column',
-          minHeight: 'calc(100vh - 12px)',
+          height: 'calc(100vh - 12px)',
           bgcolor: 'background.default',
           borderRadius: 4,
           overflow: 'hidden',

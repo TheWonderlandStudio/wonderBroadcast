@@ -68,6 +68,8 @@ export default function LiveChatPanel() {
   const [selectedId, setSelectedId] = useState(() => loadConnections()[0]?.id || '')
   const [chatUrl, setChatUrl] = useState('')
   const [draft, setDraft] = useState('')
+  const [streamInput, setStreamInput] = useState('')
+  const [detectMessage, setDetectMessage] = useState('')
 
   useEffect(() => {
     const refresh = () => {
@@ -97,6 +99,47 @@ export default function LiveChatPanel() {
     saveConnections(list)
     setConnections(list)
     setChatUrl(draft.trim())
+  }
+
+  const detectChatUrl = (input) => {
+    const value = String(input || '').trim()
+    if (!value) return null
+    let url
+    try {
+      url = new URL(value.startsWith('http') ? value : `https://${value}`)
+    } catch (e) {
+      return null
+    }
+    const host = url.hostname.toLowerCase()
+    const domain = window.location.hostname
+    if (host.includes('youtube.com') || host.includes('youtu.be')) {
+      let videoId = url.searchParams.get('v')
+      if (!videoId && host.includes('youtu.be')) videoId = url.pathname.replace(/^\/+/, '').split('/')[0]
+      if (!videoId) {
+        const m = url.pathname.match(/\/live\/([^/?]+)/)
+        if (m) videoId = m[1]
+      }
+      if (videoId) return `https://www.youtube.com/live_chat?v=${videoId}&embed_domain=${domain}`
+    }
+    if (host.includes('twitch.tv')) {
+      const channel = url.pathname.replace(/^\/+/, '').split('/')[0]
+      if (channel) return `https://www.twitch.tv/embed/${channel}/chat?parent=${domain}`
+    }
+    if (host.includes('kick.com')) {
+      const channel = url.pathname.replace(/^\/+/, '').split('/')[0]
+      if (channel) return `https://kick.com/popout/${channel}/chat`
+    }
+    return null
+  }
+
+  const handleDetect = () => {
+    const detected = detectChatUrl(streamInput)
+    if (!detected) {
+      setDetectMessage('Could not detect chat from this URL.')
+      return
+    }
+    setDraft(detected)
+    setDetectMessage('Chat URL detected. Click Load to show it.')
   }
 
   if (connections.length === 0) {
@@ -169,6 +212,32 @@ export default function LiveChatPanel() {
           </Typography>
         </Box>
       </Box>
+      <Box
+        sx={{
+          display: 'flex',
+          gap: 1,
+          p: 1,
+          alignItems: 'center',
+          flexShrink: 0,
+          flexWrap: 'wrap',
+        }}
+      >
+        <TextField
+          size="small"
+          placeholder="Stream or channel URL"
+          value={streamInput}
+          onChange={(e) => setStreamInput(e.target.value)}
+          sx={{ flex: 1, minWidth: 160, fontSize: 12 }}
+        />
+        <Button size="small" variant="outlined" onClick={handleDetect} sx={{ textTransform: 'none' }}>
+          Detect chat
+        </Button>
+      </Box>
+      {detectMessage && (
+        <Typography sx={{ px: 1, fontSize: 9.5, opacity: 0.7, flexShrink: 0 }}>
+          {detectMessage}
+        </Typography>
+      )}
       <Box
         sx={{
           display: 'flex',

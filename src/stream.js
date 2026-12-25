@@ -72,6 +72,7 @@ function drawSource(ctx, source, previewEl) {
   ctx.globalAlpha = Math.min(1, Math.max(0, t.opacity / 100))
   ctx.translate(t.x + t.width / 2, t.y + t.height / 2)
   ctx.rotate((t.rotation * Math.PI) / 180)
+  ctx.scale(t.flipH ? -1 : 1, t.flipV ? -1 : 1)
   ctx.translate(-t.width / 2, -t.height / 2)
   ctx.beginPath()
   ctx.rect(0, 0, t.width, t.height)

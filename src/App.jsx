@@ -1311,6 +1311,8 @@ const DEFAULT_TRANSFORM = {
   height: 360,
   rotation: 0,
   opacity: 100,
+  flipH: false,
+  flipV: false,
 }
 
 const sectionLabelSx = {
@@ -1496,6 +1498,8 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
         height: nums.height,
         rotation: nums.rotation,
         opacity: Math.min(100, Math.max(0, nums.opacity)),
+        flipH: Boolean(t.flipH),
+        flipV: Boolean(t.flipV),
         crop: { left: 0, right: 0, top: 0, bottom: 0, ...(t.crop || {}) },
       },
     }
@@ -2994,7 +2998,7 @@ function PreviewSource({
         height: t.height,
         zIndex,
         opacity: Math.min(1, Math.max(0, t.opacity / 100)),
-        transform: `rotate(${t.rotation}deg)`,
+        transform: `rotate(${t.rotation}deg) scale(${t.flipH ? -1 : 1}, ${t.flipV ? -1 : 1})`,
         transformOrigin: 'center',
         cursor: source.locked ? 'default' : 'move',
         touchAction: 'none',
@@ -3217,6 +3221,8 @@ function Preview({
         height: Math.round(transform.height),
         rotation: Math.round(transform.rotation * 10) / 10,
         opacity: transform.opacity,
+        flipH: Boolean(transform.flipH),
+        flipV: Boolean(transform.flipV),
         crop: transform.crop
           ? {
               left: Math.round(transform.crop.left),
@@ -3693,6 +3699,34 @@ function Preview({
           sx={menuItemSx}
         >
           Center to screen
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            const t = { ...DEFAULT_TRANSFORM, ...(menuSource.transform || {}) }
+            applyTransform(menu.sourceId, { ...t, flipH: !t.flipH })
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Flip horizontal
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            if (menuSource?.locked) { setMenu(null); return }
+            const t = { ...DEFAULT_TRANSFORM, ...(menuSource.transform || {}) }
+            applyTransform(menu.sourceId, { ...t, flipV: !t.flipV })
+            setMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Flip vertical
         </Box>
         <Box
           component="button"

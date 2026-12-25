@@ -28,7 +28,7 @@ export const SARVAM_LANGUAGES = [
 function toBase64(buffer) {
   let binary = ''
   const bytes = new Uint8Array(buffer)
-  const chunkSize = 0x8000
+  const chunkSize = 0x1000
   for (let i = 0; i < bytes.length; i += chunkSize) {
     const chunk = bytes.subarray(i, i + chunkSize)
     binary += String.fromCharCode.apply(null, chunk)
@@ -96,14 +96,18 @@ export function startSarvamCaptions({ apiKey, language, onText, onError }) {
       audioContext = new AudioContext({ sampleRate: 16000 })
       await audioContext.resume()
       sourceNode = audioContext.createMediaStreamSource(stream)
-      processor = audioContext.createScriptProcessor(4096, 1, 1)
+      processor = audioContext.createScriptProcessor(2048, 1, 1)
+
+      const gain = audioContext.createGain()
+      gain.gain.value = 0
+      gain.connect(audioContext.destination)
 
       ws = new WebSocket(url, [`api-subscription-key.${apiKey}`])
 
       ws.onopen = () => {
         if (stopped) return
         sourceNode.connect(processor)
-        processor.connect(audioContext.destination)
+        processor.connect(gain)
       }
 
       processor.onaudioprocess = (e) => {
@@ -161,4 +165,3 @@ export function startSarvamCaptions({ apiKey, language, onText, onError }) {
 
   return { stop }
 }
-

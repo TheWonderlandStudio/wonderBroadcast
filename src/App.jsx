@@ -909,7 +909,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       : type === 'text'
         ? text.trim().length > 0
         : type === 'captions'
-          ? true
+          ? apiKey.trim().length > 0
           : isBrowser
             ? url.trim().length > 0 && sizeOk
             : Boolean(file) && sizeOk

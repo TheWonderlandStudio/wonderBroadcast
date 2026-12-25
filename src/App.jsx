@@ -763,6 +763,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [removeBg, setRemoveBg] = useState(false)
   const [apiKey, setApiKey] = useState('')
   const [captionLanguage, setCaptionLanguage] = useState('auto')
+  const [captionWindow, setCaptionWindow] = useState('5')
   const streamRef = useRef(null)
   const urlRef = useRef('')
   const committed = useRef(false)
@@ -972,6 +973,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         style: textStyle,
         apiKey: apiKey.trim(),
         language: captionLanguage,
+        captionWindow: Number(captionWindow) || 5,
         transform: {
           width: Number(width) || 480,
           height: Number(height) || 120,
@@ -1324,6 +1326,14 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                 ))}
               </Select>
             </FormControl>
+            <TextField
+              size="small"
+              type="number"
+              label="Caption window (seconds)"
+              value={captionWindow}
+              onChange={(e) => setCaptionWindow(e.target.value)}
+              sx={{ mt: 1.5, width: 220 }}
+            />
             <TextFormatControls
               value={textStyle}
               onChange={(patch) => setTextStyle((s) => ({ ...s, ...patch }))}
@@ -1430,6 +1440,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [removeBg, setRemoveBg] = useState(source.removeBg === true)
   const [apiKey, setApiKey] = useState(source.apiKey || '')
   const [captionLanguage, setCaptionLanguage] = useState(source.language || 'auto')
+  const [captionWindow, setCaptionWindow] = useState(String(source.captionWindow || 5))
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -1583,6 +1594,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     if (isCaption) {
       patch.apiKey = apiKey.trim()
       patch.language = captionLanguage
+      patch.captionWindow = Number(captionWindow) || 5
     }
     if (source.type === 'video' || source.type === 'audio') {
       patch.loop = mediaLoop
@@ -1708,6 +1720,14 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                     ))}
                   </Select>
                 </FormControl>
+                <TextField
+                  size="small"
+                  type="number"
+                  label="Caption window (seconds)"
+                  value={captionWindow}
+                  onChange={(e) => setCaptionWindow(e.target.value)}
+                  sx={{ mt: 1.5, width: 220 }}
+                />
               </>
             ) : (
               <TextField
@@ -2871,6 +2891,7 @@ function PreviewSource({
     const controller = startSarvamCaptions({
       apiKey: source.apiKey,
       language: source.language || 'auto',
+      windowSeconds: source.captionWindow,
       onText: (text) => {
         onUpdateSourceRef.current?.({ text })
       },
@@ -2882,7 +2903,7 @@ function PreviewSource({
     return () => {
       controller.stop()
     }
-  }, [source.type, source.apiKey, source.language])
+  }, [source.type, source.apiKey, source.language, source.captionWindow])
   const videoRef = useRef(null)
 
   useEffect(() => {

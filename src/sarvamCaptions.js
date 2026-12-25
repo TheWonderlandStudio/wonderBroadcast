@@ -36,7 +36,7 @@ function toBase64(buffer) {
   return btoa(binary)
 }
 
-export function startSarvamCaptions({ apiKey, language, onText, onError }) {
+export function startSarvamCaptions({ apiKey, language, onText, onError, windowSeconds = 5 }) {
   let stopped = false
   let ws = null
   let audioContext = null
@@ -45,18 +45,27 @@ export function startSarvamCaptions({ apiKey, language, onText, onError }) {
   let processor = null
   const finals = []
   let partial = ''
+  const windowMs = Math.max(1, Number(windowSeconds) || 5) * 1000
 
   const emit = () => {
-    const lines = [...finals]
+    const now = Date.now()
+    const recent = finals.filter((f) => now - f.time < windowMs)
+    const lines = recent.map((f) => f.text).filter(Boolean)
     if (partial) lines.push(partial)
     onText?.(lines.join('\n'))
   }
+
+  const ticker = setInterval(() => {
+    if (stopped) return
+    emit()
+  }, 1000)
 
   const url = `wss://api.sarvam.ai/speech-to-text-realtime/ws?language_code=${encodeURIComponent(
     language || 'auto',
   )}&model=saaras:v4&encoding=linear16&sample_rate=16000`
 
   const cleanupAudio = () => {
+    clearInterval(ticker)
     try {
       processor?.disconnect()
     } catch (e) {}
@@ -77,6 +86,7 @@ export function startSarvamCaptions({ apiKey, language, onText, onError }) {
 
   const stop = () => {
     stopped = true
+    clearInterval(ticker)
     try {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ event: 'end' }))
@@ -138,8 +148,7 @@ export function startSarvamCaptions({ apiKey, language, onText, onError }) {
           partial = msg.text || ''
           emit()
         } else if (msg.event === 'transcript.final') {
-          finals.push(msg.text || '')
-          if (finals.length > 3) finals.shift()
+          finals.push({ text: msg.text || '', time: Date.now() })
           partial = ''
           emit()
         } else if (msg.event === 'error') {

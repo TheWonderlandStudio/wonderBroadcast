@@ -1,40 +1,52 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
 
-let segmenterPromise = null
+const MODELS = {
+  landscape:
+    'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite',
+  square:
+    'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
+}
 
-async function createSegmenter(delegate) {
+const segmenterPromises = {}
+
+async function createSegmenter(modelUrl, delegate) {
   const fileset = await FilesetResolver.forVisionTasks(
     'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
   )
   return ImageSegmenter.createFromOptions(fileset, {
     baseOptions: {
-      modelAssetPath:
-        'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
+      modelAssetPath: modelUrl,
       delegate,
     },
     runningMode: 'VIDEO',
-    outputCategoryMask: true,
-    outputConfidenceMasks: false,
+    outputCategoryMask: false,
+    outputConfidenceMasks: true,
   })
 }
 
-async function getSegmenter() {
-  if (!segmenterPromise) {
-    segmenterPromise = (async () => {
+function getSegmenter(key) {
+  if (!segmenterPromises[key]) {
+    const modelUrl = MODELS[key] || MODELS.landscape
+    segmenterPromises[key] = (async () => {
       try {
         return await Promise.race([
-          createSegmenter('GPU'),
+          createSegmenter(modelUrl, 'GPU'),
           new Promise((_, reject) => setTimeout(() => reject(new Error('gpu-timeout')), 8000)),
         ])
       } catch (e) {
-        return await createSegmenter('CPU')
+        return await createSegmenter(modelUrl, 'CPU')
       }
     })().catch((err) => {
-      segmenterPromise = null
+      delete segmenterPromises[key]
       throw err
     })
   }
-  return segmenterPromise
+  return segmenterPromises[key]
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)))
+  return t * t * (3 - 2 * t)
 }
 
 export async function removeCameraBackground(rawStream) {
@@ -62,7 +74,10 @@ export async function removeCameraBackground(rawStream) {
       setTimeout(resolve, 1500)
     })
     await onLoaded
-    segmenter = await getSegmenter()
+    const probeW = video.videoWidth || 0
+    const probeH = video.videoHeight || 0
+    const isLandscape = probeW > 0 && probeH > 0 && probeW / probeH >= 1.2
+    segmenter = await getSegmenter(isLandscape ? 'landscape' : 'square')
   } catch (err) {
     stopRaw()
     throw err
@@ -85,6 +100,11 @@ export async function removeCameraBackground(rawStream) {
   let raf = null
   let lastTs = 0
 
+  let smooth = null
+  let maskW = 0
+  let maskH = 0
+  let lastData = null
+
   const draw = () => {
     if (stopped) return
     if (video.readyState >= 2 && video.videoWidth > 0) {
@@ -103,31 +123,54 @@ export async function removeCameraBackground(rawStream) {
         result = null
       }
 
-      const mask = result?.categoryMask
-      if (mask) {
+      const confMask = result?.confidenceMasks?.[0]
+      if (confMask) {
         try {
-          const mw = mask.width
-          const mh = mask.height
-          const data = mask.getAsUint8Array()
-          if (maskCanvas.width !== mw || maskCanvas.height !== mh) {
-            maskCanvas.width = mw
-            maskCanvas.height = mh
+          const mw = confMask.width
+          const mh = confMask.height
+          const conf = confMask.getAsFloat32Array()
+
+          if (mw !== maskW || mh !== maskH || !smooth || smooth.length !== conf.length) {
+            maskW = mw
+            maskH = mh
+            smooth = new Float32Array(conf.length)
+            smooth.set(conf)
+            if (maskCanvas.width !== mw || maskCanvas.height !== mh) {
+              maskCanvas.width = mw
+              maskCanvas.height = mh
+            }
+            lastData = maskCtx.createImageData(mw, mh)
           }
-          const image = maskCtx.createImageData(mw, mh)
+
+          // Temporal smoothing: follow the person quickly, fade out slowly to reduce edge flicker.
+          const data = smooth
+          for (let i = 0; i < conf.length; i += 1) {
+            const v = conf[i]
+            data[i] = v > data[i] ? data[i] + (v - data[i]) * 0.65 : data[i] + (v - data[i]) * 0.22
+          }
+
+          const image = lastData
           for (let i = 0; i < data.length; i += 1) {
+            // Soft edge threshold from the confidence value for cleaner, anti-aliased edges.
+            const a = smoothstep(0.35, 0.72, data[i])
             image.data[i * 4] = 255
             image.data[i * 4 + 1] = 255
             image.data[i * 4 + 2] = 255
-            image.data[i * 4 + 3] = data[i] === 0 ? 255 : 0
+            image.data[i * 4 + 3] = Math.round(a * 255)
           }
           maskCtx.putImageData(image, 0, 0)
+
           ctx.globalCompositeOperation = 'destination-in'
+          ctx.imageSmoothingEnabled = true
+          ctx.imageSmoothingQuality = 'high'
+          ctx.filter = 'blur(1.2px)'
           ctx.drawImage(maskCanvas, 0, 0, width, height)
+          ctx.filter = 'none'
           ctx.globalCompositeOperation = 'source-over'
         } catch (e) {
         } finally {
           try {
-            mask.close()
+            confMask.close()
           } catch (e) {}
         }
       }

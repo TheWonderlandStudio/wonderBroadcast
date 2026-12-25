@@ -50,6 +50,7 @@ import Select from '@mui/material/Select'
 import Slider from '@mui/material/Slider'
 import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
+import LiveChatPanel from './components/LiveChatPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
@@ -5327,6 +5328,7 @@ function BroadcastApp({ session, onSignOut }) {
               onRemoveSource={removeSource}
             />
           }
+          thirdPanel={<LiveChatPanel />}
         />
       </Box>
       <Hint title="Drag to resize top and bottom sections">

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import Frame from './Frame.jsx'
 import { isAuthConfigured, mountGoogleButton } from '../auth.js'
 
 export default function LoginGate({ onSignIn }) {
+  const handleGuest = () => {
+    onSignIn({ name: 'Guest', email: 'guest@local', picture: '', guest: true })
+  }
   const buttonRef = useRef(null)
   const [error, setError] = useState('')
   const configured = isAuthConfigured()
@@ -109,6 +113,14 @@ export default function LoginGate({ onSignIn }) {
               {error}
             </Typography>
           )}
+
+          <Button
+            variant="outlined"
+            onClick={handleGuest}
+            sx={{ mt: 2, textTransform: 'none' }}
+          >
+            Continue as guest
+          </Button>
 
           <Typography sx={{ mt: 3, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.38)' }}>
             Access is limited to approved Google accounts.

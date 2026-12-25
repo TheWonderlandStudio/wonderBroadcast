@@ -13,6 +13,13 @@ import {
   verifySessionToken,
 } from './auth.js'
 import { findUserByEmail, initDatabase, isDatabaseConfigured, upsertUser } from './db.js'
+import {
+  avatarExists,
+  avatarHash,
+  getAvatarObjectByHash,
+  isAvatarStorageConfigured,
+  uploadAvatar,
+} from './avatar.js'
 
 const PORT = Number(process.env.PORT || 8080)
 const HOST = process.env.HOST || '0.0.0.0'
@@ -276,8 +283,66 @@ function readJsonBody(req) {
   })
 }
 
+function getAvatarPublicUrl(req, email) {
+  const override = (process.env.AUTH_PUBLIC_URL || '').trim().replace(/\/+$/, '')
+  if (override) return `${override}/auth/avatar/${avatarHash(email)}`
+  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+  const proto = forwardedProto || (req.socket.encrypted ? 'https' : 'http')
+  const forwardedHost = String(req.headers['x-forwarded-host'] || '')
+    .split(',')[0]
+    .trim()
+  const host = forwardedHost || req.headers.host || `localhost:${PORT}`
+  return `${proto}://${host}/auth/avatar/${avatarHash(email)}`
+}
+
+async function resolveUserPicture(req, email, fallbackPicture) {
+  if (isAvatarStorageConfigured() && (await avatarExists(email))) {
+    return getAvatarPublicUrl(req, email)
+  }
+  return fallbackPicture || ''
+}
+
+async function handleAvatarRequest(req, res, hash) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD' })
+    res.end()
+    return
+  }
+  const avatar = await getAvatarObjectByHash(hash)
+  if (!avatar) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' })
+    res.end('not found')
+    return
+  }
+  const headers = {
+    'Content-Type': avatar.contentType,
+    'Cache-Control': 'public, max-age=3600',
+  }
+  if (avatar.contentLength) headers['Content-Length'] = String(avatar.contentLength)
+  res.writeHead(200, headers)
+  if (req.method === 'HEAD') {
+    try {
+      avatar.body?.destroy?.()
+    } catch (e) {}
+    res.end()
+    return
+  }
+  avatar.body.on('error', () => {
+    try {
+      res.destroy()
+    } catch (e) {}
+  })
+  avatar.body.pipe(res)
+}
+
 async function handleAuthRequest(req, res, pathname) {
   applyCors(req, res)
+  if (pathname.startsWith('/auth/avatar/')) {
+    await handleAvatarRequest(req, res, pathname.slice('/auth/avatar/'.length))
+    return
+  }
   if (req.method === 'OPTIONS') {
     res.writeHead(204)
     res.end()
@@ -289,8 +354,10 @@ async function handleAuthRequest(req, res, pathname) {
       const body = await readJsonBody(req)
       const verified = await verifyGoogleCredential(body.credential)
       const user = await upsertUser(verified)
-      const picture = verified.picture || ''
-      const session = createSessionToken({ ...user, picture })
+      const stored = await uploadAvatar(user.email, verified.picture)
+      const fallbackPicture = verified.picture || ''
+      const session = createSessionToken({ ...user, picture: fallbackPicture })
+      const picture = stored ? getAvatarPublicUrl(req, user.email) : fallbackPicture
       sendJson(res, 200, {
         token: session.token,
         user: { ...user, picture },
@@ -307,8 +374,9 @@ async function handleAuthRequest(req, res, pathname) {
       const session = verifySessionToken(header.slice(7).trim())
       const user = await findUserByEmail(session.email)
       if (!user) throw new AuthError('Session is no longer valid. Sign in again.', 401)
+      const picture = await resolveUserPicture(req, user.email, session.picture)
       sendJson(res, 200, {
-        user: { ...user, picture: session.picture || '' },
+        user: { ...user, picture },
         expiresAt: session.exp,
       })
       return

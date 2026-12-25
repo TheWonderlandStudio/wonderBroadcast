@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" class="home-html">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Team XY Combinator | We make apps we would actually use.</title>
+  <meta name="description" content="Team XY Combinator, a small studio from India building browser-first software. Makers of Wonder Broadcast, the live streaming studio that runs in a browser tab." />
+  <meta name="theme-color" content="#0a0b0e" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="home-body">
+  <div class="page home-page" id="page">
+    <header class="top">
+      <a class="brand-box" href="index.html">Team XY Combinator</a>
+      <nav class="nav-box" aria-label="Primary">
+        <a class="nav-link" href="features.html" data-features>Features</a>
+        <button class="nav-link" id="aboutBtn" type="button">About</button>
+        <a class="nav-link login" href="https://thewonderlandstudio.github.io/wonderBroadcast/" target="_blank" rel="noopener">
+          Login
+          <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+      </nav>
+    </header>
+
+    <main class="hero">
+      <h1 class="hero-title" id="heroTitle">wonder Broadcast</h1>
+    </main>
+
+    <a class="side-tab" href="features.html" data-features aria-label="Explore Wonder Broadcast features">Features</a>
+
+    <section class="intro-card" aria-label="About the studio">
+      <span class="intro-kicker">Since 2026</span>
+      <h2>We make apps we would actually use.</h2>
+      <p>A small studio from India. Software that opens fast, stays simple and does not get in the way. Makers of Wonder Broadcast.</p>
+      <div class="intro-actions">
+        <button class="btn btn-light" id="aboutStudioBtn" type="button">About the studio</button>
+      </div>
+      <div class="intro-socials" aria-label="Social links">
+        <a href="https://github.com/TheWonderlandStudio/wonderBroadcast" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </section>
+
+    <nav class="social-rail" aria-label="Social links">
+      <a class="social-pill" href="https://github.com/TheWonderlandStudio/wonderBroadcast" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+
+  <div class="about-overlay" id="aboutOverlay" aria-hidden="true">
+    <div class="about-backdrop" data-close-about></div>
+    <div class="about-panel" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+      <button class="about-close" type="button" data-close-about aria-label="Close about panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+      <span class="intro-kicker">Since 2026</span>
+      <h2 id="aboutTitle">A small studio with big ideas.</h2>
+      <p>We're a small studio from India building software that opens fast, stays simple and never gets in the way. Wonder Broadcast is our browser-based live streaming studio: link a camera, let Sarvam AI read your chat, have Bulbul reply out loud, and let AI switch your scenes.</p>
+      <div class="about-grid">
+        <div class="about-tile">
+          <span>01</span>
+          <strong>Browser-first</strong>
+          <p>No installs, no drivers. Open a tab and your studio is already there.</p>
+        </div>
+        <div class="about-tile">
+          <span>02</span>
+          <strong>AI on air</strong>
+          <p>Sarvam reads live chat and Bulbul answers in a natural, multilingual voice.</p>
+        </div>
+        <div class="about-tile">
+          <span>03</span>
+          <strong>Made in India</strong>
+          <p>A tiny team that ships fast and sweats the details.</p>
+        </div>
+      </div>
+      <div class="about-links">
+        <a class="btn btn-light" href="https://thewonderlandstudio.github.io/wonderBroadcast/" target="_blank" rel="noopener">
+          Open Wonder Broadcast
+          <svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>
+        </a>
+        <a class="btn btn-dark" href="features.html" data-features>Explore features</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <div class="page-loader" id="loader" aria-hidden="true">
+    <div class="mark">Team XY Combinator</div>
+    <div class="bar"><i></i></div>
+  </div>
+
+  <script src="landing.js"></script>
+</body>
+</html>

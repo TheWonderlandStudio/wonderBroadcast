@@ -1,9 +1,13 @@
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import MenuItem from '@mui/material/MenuItem'
-import Select from '@mui/material/Select'
+import FacebookIcon from '@mui/icons-material/Facebook'
+import InstagramIcon from '@mui/icons-material/Instagram'
+import LanguageIcon from '@mui/icons-material/Language'
+import LinkedInIcon from '@mui/icons-material/LinkedIn'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import XIcon from '@mui/icons-material/X'
+import YouTubeIcon from '@mui/icons-material/YouTube'
 import { useEffect, useState } from 'react'
 
 const STORAGE_KEY = 'broadcast.connections'
@@ -23,6 +27,40 @@ const saveConnections = (list) => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
   } catch (e) {}
+}
+
+const TwitchPlatformIcon = () => (
+  <Box
+    component="svg"
+    viewBox="0 0 24 24"
+    sx={{ width: 20, height: 20, fill: 'currentColor' }}
+    aria-hidden
+  >
+    <path d="M11.571 4.819h2.22v6.66h-2.22zm-6.23 0h2.22v6.66h-2.22zM0 0v16.55l4.44 4.44h3.33L11.1 24h3.33l3.33-3.01H23.1L24 13.35V0zm21.33 12.46l-2.22 2.22h-5.55l-3.33 3.33v-3.33H4.44V2.22h16.89z" />
+  </Box>
+)
+
+const TikTokPlatformIcon = () => (
+  <Box
+    component="svg"
+    viewBox="0 0 24 24"
+    sx={{ width: 20, height: 20, fill: 'currentColor' }}
+    aria-hidden
+  >
+    <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z" />
+  </Box>
+)
+
+const PLATFORM_META = {
+  youtube: { name: 'YouTube', color: '#ff4d4d', Icon: YouTubeIcon },
+  twitch: { name: 'Twitch', color: '#a970ff', Icon: TwitchPlatformIcon },
+  facebook: { name: 'Facebook', color: '#4a90ff', Icon: FacebookIcon },
+  instagram: { name: 'Instagram', color: '#ff5a8a', Icon: InstagramIcon },
+  x: { name: 'X', color: '#ffffff', Icon: XIcon },
+  tiktok: { name: 'TikTok', color: '#25f4ee', Icon: TikTokPlatformIcon },
+  kick: { name: 'Kick', color: '#53fc18', Icon: () => <Box component="span" sx={{ fontSize: 16, fontWeight: 800, lineHeight: 1 }}>K</Box> },
+  linkedin: { name: 'LinkedIn', color: '#5aa9ff', Icon: LinkedInIcon },
+  custom: { name: 'Custom RTMP', color: '#b0bec5', Icon: LanguageIcon },
 }
 
 export default function LiveChatPanel() {
@@ -80,8 +118,57 @@ export default function LiveChatPanel() {
     )
   }
 
+  const selectedMeta = PLATFORM_META[selectedId] || PLATFORM_META.custom
+  const SelectedIcon = selectedMeta.Icon
+
   return (
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          gap: 0.75,
+          p: 1,
+          alignItems: 'center',
+          flexShrink: 0,
+          flexWrap: 'wrap',
+          borderBottom: '1px solid rgba(255,255,255,0.08)',
+        }}
+      >
+        {connections.map((c) => {
+          const meta = PLATFORM_META[c.id] || PLATFORM_META.custom
+          const Icon = meta.Icon
+          const active = c.id === selectedId
+          return (
+            <Box
+              key={c.id}
+              component="button"
+              onClick={() => setSelectedId(c.id)}
+              title={meta.name}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                width: 34,
+                height: 34,
+                borderRadius: 2,
+                border: active ? `2px solid ${meta.color}` : '1px solid rgba(255,255,255,0.12)',
+                bgcolor: active ? 'rgba(255,255,255,0.08)' : 'transparent',
+                color: meta.color,
+                cursor: 'pointer',
+                p: 0,
+              }}
+            >
+              <Icon />
+            </Box>
+          )
+        })}
+        <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.75, color: selectedMeta.color }}>
+          <SelectedIcon />
+          <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
+            {selectedMeta.name}
+          </Typography>
+        </Box>
+      </Box>
       <Box
         sx={{
           display: 'flex',
@@ -92,18 +179,6 @@ export default function LiveChatPanel() {
           flexWrap: 'wrap',
         }}
       >
-        <Select
-          size="small"
-          value={selectedId}
-          onChange={(e) => setSelectedId(e.target.value)}
-          sx={{ minWidth: 120, fontSize: 12 }}
-        >
-          {connections.map((c) => (
-            <MenuItem key={c.id} value={c.id}>
-              {c.id}
-            </MenuItem>
-          ))}
-        </Select>
         <TextField
           size="small"
           placeholder="Chat embed URL"

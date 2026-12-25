@@ -56,6 +56,7 @@ import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
 import { loadSession, signOut } from './auth.js'
+import { removeCameraBackground } from './backgroundRemoval.js'
 import {
   checkServerReachable,
   createPreviewStream,
@@ -751,6 +752,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [captureAudio, setCaptureAudio] = useState(false)
   const [videoDevices, setVideoDevices] = useState([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
+  const [removeBg, setRemoveBg] = useState(false)
   const streamRef = useRef(null)
   const urlRef = useRef('')
   const committed = useRef(false)
@@ -779,15 +781,16 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     if (videoRef.current) videoRef.current.srcObject = stream
   }, [stream])
 
-  const startCapture = async (deviceId) => {
+  const startCapture = async (deviceId, removeBackground = removeBg) => {
     setError('')
     if (streamRef.current) {
+      streamRef.current._stopBg?.()
       streamRef.current.getTracks().forEach((t) => t.stop())
       streamRef.current = null
       setStream(null)
     }
     try {
-      const s =
+      const raw =
         type === 'camera'
           ? await navigator.mediaDevices.getUserMedia({
               video: deviceId ? { deviceId: { exact: deviceId } } : true,
@@ -795,11 +798,17 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           : type === 'mic'
             ? await navigator.mediaDevices.getUserMedia({ audio: true })
             : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: captureAudio })
-      streamRef.current = s
-      setStream(s)
-      const settings = s.getVideoTracks()[0]?.getSettings?.() || {}
+      const settings = raw.getVideoTracks()[0]?.getSettings?.() || {}
       if (settings.width && settings.height) {
         setNaturalSize({ width: settings.width, height: settings.height })
+      }
+      if (type === 'camera' && removeBackground) {
+        const { stream: processed } = await removeCameraBackground(raw)
+        streamRef.current = processed
+        setStream(processed)
+      } else {
+        streamRef.current = raw
+        setStream(raw)
       }
       if (type === 'camera') {
         const devices = await navigator.mediaDevices.enumerateDevices()
@@ -885,6 +894,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         type,
         name,
         stream: s,
+        removeBg: type === 'camera' ? removeBg : false,
         captureAudio,
         muted: false,
         volume: 1,
@@ -988,15 +998,31 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                 {type === 'camera' || type === 'mic' ? 'Try again' : 'Start capture'}
               </Button>
             )}
+            {type === 'camera' && (
+              <FormControlLabel
+                sx={{ mt: 1, display: 'block' }}
+                control={
+                  <Switch
+                    checked={removeBg}
+                    onChange={(e) => {
+                      const next = e.target.checked
+                      setRemoveBg(next)
+                      startCapture(selectedCameraId || undefined, next)
+                    }}
+                  />
+                }
+                label="Remove background (client-side)"
+              />
+            )}
             {type === 'camera' && videoDevices.length > 1 && (
               <FormControl size="small" sx={{ mt: 1.5, minWidth: 220 }}>
                 <InputLabel>Camera</InputLabel>
                 <Select
                   value={selectedCameraId}
                   label="Camera"
-                  onChange={(e) => {
+                                      onChange={(e) => {
                     setSelectedCameraId(e.target.value)
-                    startCapture(e.target.value)
+                    startCapture(e.target.value, removeBg)
                   }}
                 >
                   {videoDevices.map((d) => (
@@ -1299,6 +1325,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   )
   const [videoDevices, setVideoDevices] = useState([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
+  const [removeBg, setRemoveBg] = useState(source.removeBg === true)
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -1426,7 +1453,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     }
   }
 
-  const save = () => {
+  const save = async () => {
     if (!valid) return
     const patch = {
       name: name.trim(),
@@ -1461,6 +1488,23 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       patch.stream = newStream
       patch.type = streamType
       newStreamRef.current = null
+    }
+    if (source.type === 'camera') {
+      patch.removeBg = removeBg
+      const baseStream = newStream || source.stream
+      const rawStream = baseStream?._rawStream || baseStream
+      if (removeBg) {
+        if (!baseStream?._stopBg) {
+          const { stream: processed } = await removeCameraBackground(rawStream)
+          if (baseStream && baseStream !== rawStream) {
+            baseStream._stopBgProcessed?.()
+          }
+          patch.stream = processed
+        }
+      } else if (baseStream?._stopBg) {
+        baseStream._stopBgProcessed?.()
+        patch.stream = rawStream
+      }
     }
     if (newUrl) {
       if (source.url) URL.revokeObjectURL(source.url)
@@ -1614,6 +1658,18 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                 </Button>
               ))}
             </Box>
+            {streamType === 'camera' && (
+              <FormControlLabel
+                sx={{ mt: 1, display: 'block' }}
+                control={
+                  <Switch
+                    checked={removeBg}
+                    onChange={(e) => setRemoveBg(e.target.checked)}
+                  />
+                }
+                label="Remove background (client-side)"
+              />
+            )}
             {streamType === 'camera' && videoDevices.length > 1 && (
               <FormControl size="small" sx={{ mt: 1.5, minWidth: 220 }}>
                 <InputLabel>Camera</InputLabel>
@@ -3800,7 +3856,9 @@ function Parts({
 }
 
 function releaseSource(source) {
+  source.stream?._stopBg?.()
   source.stream?.getTracks().forEach((t) => t.stop())
+  source.stream?._rawStream?.getTracks().forEach((t) => t.stop())
   if (source.url) URL.revokeObjectURL(source.url)
 }
 

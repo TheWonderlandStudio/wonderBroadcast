@@ -20,7 +20,7 @@ const READY_MADE = [
         stream: null,
         muted: false,
         volume: 1,
-        transform: { x: 0, y: 0, width: 320, height: 180, rotation: 0, opacity: 100 },
+        transform: { x: 1580, y: 880, width: 320, height: 180, rotation: 0, opacity: 100 },
       },
       {
         type: 'screen',

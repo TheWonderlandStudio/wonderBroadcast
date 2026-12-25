@@ -1,5 +1,5 @@
-const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
-const AUTH_API_URL = (import.meta.env.VITE_AUTH_API_URL || '').trim().replace(/\/+$/, '')
+const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '562161419621-adjmqn6avl3rno8518i09cre1t3eriu7.apps.googleusercontent.com').trim()
+const AUTH_API_URL = (import.meta.env.VITE_AUTH_API_URL || 'https://wonderbroadcast-q77w.onrender.com').trim().replace(/\/+$/, '')
 
 const STORAGE_KEY = 'broadcast.auth'
 const GSI_SRC = 'https://accounts.google.com/gsi/client'

@@ -783,16 +783,29 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     if (videoRef.current) videoRef.current.srcObject = stream
   }, [stream])
 
+  const stopStream = (s) => {
+    if (!s) return
+    try {
+      s._stopBg?.()
+    } catch (e) {}
+    try {
+      s.getTracks().forEach((t) => t.stop())
+    } catch (e) {}
+  }
+
+  const captureIdRef = useRef(0)
+
   const startCapture = async (deviceId, removeBackground = removeBg) => {
+    const id = ++captureIdRef.current
     setError('')
     if (streamRef.current) {
-      streamRef.current._stopBg?.()
-      streamRef.current.getTracks().forEach((t) => t.stop())
+      stopStream(streamRef.current)
       streamRef.current = null
       setStream(null)
     }
+    let raw = null
     try {
-      const raw =
+      raw =
         type === 'camera'
           ? await navigator.mediaDevices.getUserMedia({
               video: deviceId ? { deviceId: { exact: deviceId } } : true,
@@ -800,26 +813,40 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           : type === 'mic'
             ? await navigator.mediaDevices.getUserMedia({ audio: true })
             : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: captureAudio })
+      if (id !== captureIdRef.current) {
+        stopStream(raw)
+        return
+      }
       const settings = raw.getVideoTracks()[0]?.getSettings?.() || {}
       if (settings.width && settings.height) {
         setNaturalSize({ width: settings.width, height: settings.height })
       }
+      let nextStream = raw
       if (type === 'camera' && removeBackground) {
         const { stream: processed } = await removeCameraBackground(raw)
-        streamRef.current = processed
-        setStream(processed)
-      } else {
-        streamRef.current = raw
-        setStream(raw)
+        if (id !== captureIdRef.current) {
+          stopStream(processed)
+          return
+        }
+        nextStream = processed
       }
+      if (id !== captureIdRef.current) {
+        stopStream(nextStream)
+        return
+      }
+      streamRef.current = nextStream
+      setStream(nextStream)
       if (type === 'camera') {
         const devices = await navigator.mediaDevices.enumerateDevices()
+        if (id !== captureIdRef.current) return
         const cams = devices.filter((d) => d.kind === 'videoinput')
         setVideoDevices(cams)
         if (settings.deviceId) setSelectedCameraId(settings.deviceId)
         else if (deviceId) setSelectedCameraId(deviceId)
       }
-    } catch {
+    } catch (e) {
+      if (raw) stopStream(raw)
+      if (id !== captureIdRef.current) return
       setError(
         type === 'camera'
           ? 'Camera is not available or permission was denied.'
@@ -833,7 +860,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   useEffect(() => {
     if (type === 'camera' || type === 'mic') startCapture()
     return () => {
-      streamRef.current?.getTracks().forEach((t) => t.stop())
+      captureIdRef.current += 1
+      stopStream(streamRef.current)
+      streamRef.current = null
       if (urlRef.current && !committed.current) URL.revokeObjectURL(urlRef.current)
     }
   }, [])
@@ -1486,7 +1515,8 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       patch.captureAudio = captureAudio
     }
     if (newStream) {
-      source.stream?.getTracks().forEach((track) => track.stop())
+      if (source.stream?._stopBg) source.stream._stopBg()
+      else source.stream?.getTracks().forEach((track) => track.stop())
       patch.stream = newStream
       patch.type = streamType
       newStreamRef.current = null

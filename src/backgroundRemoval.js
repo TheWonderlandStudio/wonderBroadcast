@@ -18,7 +18,10 @@ async function getSegmenter() {
         outputCategoryMask: true,
         outputConfidenceMasks: false,
       })
-    })()
+    })().catch((err) => {
+      segmenterPromise = null
+      throw err
+    })
   }
   return segmenterPromise
 }
@@ -28,19 +31,35 @@ export async function removeCameraBackground(rawStream) {
   video.srcObject = rawStream
   video.muted = true
   video.playsInline = true
-  await video.play()
+
+  const stopRaw = () => {
+    try {
+      rawStream.getTracks().forEach((t) => t.stop())
+    } catch (e) {}
+    video.srcObject = null
+  }
+
+  let segmenter
+  try {
+    await video.play()
+    segmenter = await getSegmenter()
+  } catch (err) {
+    stopRaw()
+    throw err
+  }
 
   const track = rawStream.getVideoTracks()[0]
   const settings = track?.getSettings?.() || {}
-  const width = settings.width || video.videoWidth || 640
-  const height = settings.height || video.videoHeight || 480
+  const width = video.videoWidth || settings.width || 640
+  const height = video.videoHeight || settings.height || 480
 
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
   const ctx = canvas.getContext('2d', { alpha: true })
 
-  const segmenter = await getSegmenter()
+  const maskCanvas = document.createElement('canvas')
+  const maskCtx = maskCanvas.getContext('2d')
 
   let stopped = false
   let raf = null
@@ -49,6 +68,7 @@ export async function removeCameraBackground(rawStream) {
   const draw = () => {
     if (stopped) return
     if (video.readyState >= 2 && video.videoWidth > 0) {
+      ctx.globalCompositeOperation = 'source-over'
       ctx.clearRect(0, 0, width, height)
       ctx.drawImage(video, 0, 0, width, height)
 
@@ -64,18 +84,32 @@ export async function removeCameraBackground(rawStream) {
       }
 
       const mask = result?.categoryMask
-      if (mask && mask.width === width && mask.height === height) {
-        const data = mask.getAsUint8Array()
-        const image = ctx.getImageData(0, 0, width, height)
-        for (let i = 0; i < data.length; i += 1) {
-          if (data[i] === 0) {
-            image.data[i * 4 + 3] = 0
-          }
-        }
-        ctx.putImageData(image, 0, 0)
+      if (mask) {
         try {
-          mask.close()
-        } catch (e) {}
+          const mw = mask.width
+          const mh = mask.height
+          const data = mask.getAsUint8Array()
+          if (maskCanvas.width !== mw || maskCanvas.height !== mh) {
+            maskCanvas.width = mw
+            maskCanvas.height = mh
+          }
+          const image = maskCtx.createImageData(mw, mh)
+          for (let i = 0; i < data.length; i += 1) {
+            image.data[i * 4] = 255
+            image.data[i * 4 + 1] = 255
+            image.data[i * 4 + 2] = 255
+            image.data[i * 4 + 3] = data[i] === 0 ? 0 : 255
+          }
+          maskCtx.putImageData(image, 0, 0)
+          ctx.globalCompositeOperation = 'destination-in'
+          ctx.drawImage(maskCanvas, 0, 0, width, height)
+          ctx.globalCompositeOperation = 'source-over'
+        } catch (e) {
+        } finally {
+          try {
+            mask.close()
+          } catch (e) {}
+        }
       }
     }
     raf = requestAnimationFrame(draw)

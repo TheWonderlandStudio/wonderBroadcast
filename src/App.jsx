@@ -52,7 +52,14 @@ import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
-import { checkServerReachable, createPreviewStream, startRelayStream } from './stream.js'
+import LoginGate from './components/LoginGate.jsx'
+import { loadSession, signOut } from './auth.js'
+import {
+  checkServerReachable,
+  createPreviewStream,
+  startRelayStream,
+  startWhipStream,
+} from './stream.js'
 
 const MIN_HEIGHT = 80
 const DEFAULT_HEIGHT = 300
@@ -4328,7 +4335,7 @@ const KickPlatformIcon = () => (
 
 const BROADCAST_PLATFORMS = [
   { id: 'youtube', name: 'YouTube', color: '#ff4d4d', server: 'rtmp://a.rtmp.youtube.com/live2', Icon: YouTubeIcon },
-  { id: 'twitch', name: 'Twitch', color: '#a970ff', server: 'rtmp://live.twitch.tv/app', Icon: TwitchPlatformIcon },
+  { id: 'twitch', name: 'Twitch', color: '#a970ff', server: 'https://g.webrtc.live-video.net:4443/v2/offer', Icon: TwitchPlatformIcon },
   { id: 'facebook', name: 'Facebook', color: '#4a90ff', server: 'rtmps://live-api-s.facebook.com:443/rtmp', Icon: FacebookIcon },
   { id: 'instagram', name: 'Instagram', color: '#ff5a8a', server: 'rtmps://live-upload.instagram.com:443/rtmp', Icon: InstagramIcon },
   { id: 'x', name: 'X', color: '#ffffff', server: 'rtmps://upload.x.com:443/rtmp', Icon: XIcon },
@@ -4674,23 +4681,34 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
       previewStreamRef.current = preview
       setStreamStatus('Starting...')
       setStreaming(true)
-      relayRef.current = startRelayStream({
-        server: conn.server,
-        key: conn.key,
-        stream: preview.stream,
-        onEvent: (ev) => {
-          if (ev.type === 'recording') setStreamStatus('Starting...')
-          if (ev.type === 'started') setStreamStatus('Live')
-          if (ev.type === 'ended') {
-            teardownStream()
-            setStreaming(false)
-            setStreamStatus('')
-            if (ev.code && ev.code !== 0) {
-              setStreamError(ev.message || 'Stream stopped with an error.')
-            }
+      const handleStreamEvent = (ev) => {
+        if (ev.type === 'recording') setStreamStatus('Starting...')
+        if (ev.type === 'started') setStreamStatus('Live')
+        if (ev.type === 'ended') {
+          teardownStream()
+          setStreaming(false)
+          setStreamStatus('')
+          if (ev.code && ev.code !== 0) {
+            setStreamError(ev.message || 'Stream stopped with an error.')
           }
-        },
-      })
+        }
+      }
+      const server = conn.server.trim()
+      if (/^https?:\/\//i.test(server)) {
+        relayRef.current = startWhipStream({
+          endpoint: server,
+          key: conn.key,
+          stream: preview.stream,
+          onEvent: handleStreamEvent,
+        })
+      } else {
+        relayRef.current = startRelayStream({
+          server,
+          key: conn.key,
+          stream: preview.stream,
+          onEvent: handleStreamEvent,
+        })
+      }
     } catch (e) {
       teardownStream()
       setStreaming(false)
@@ -4911,10 +4929,15 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
               fullWidth
               size="small"
               label="Server"
-              placeholder="rtmp://..."
+              placeholder="rtmp://... or https://... (WHIP)"
               value={serverDraft}
               onChange={(e) => setServerDraft(e.target.value)}
             />
+            {(platformId === 'twitch' || /^https?:\/\//i.test(serverDraft.trim())) && (
+              <Box sx={{ gridColumn: '1 / -1', fontSize: 11, lineHeight: 1.5, opacity: 0.65 }}>
+                Direct browser streaming (WHIP). No relay server needed.
+              </Box>
+            )}
             <TextField
               fullWidth
               size="small"
@@ -5094,6 +5117,16 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
 }
 
 export default function App() {
+  const [session, setSession] = useState(() => loadSession())
+  const handleSignOut = () => {
+    signOut()
+    setSession(null)
+  }
+  if (!session) return <LoginGate onSignIn={setSession} />
+  return <BroadcastApp session={session} onSignOut={handleSignOut} />
+}
+
+function BroadcastApp({ session, onSignOut }) {
   const [height, setHeight] = useState(DEFAULT_HEIGHT)
   const drag = useRef(null)
   const [scenes, setScenes] = useState([
@@ -5217,7 +5250,11 @@ export default function App() {
 
   return (
     <Frame>
-      <Navbar onOpenSettings={() => setSettingsOpen(true)} />
+      <Navbar
+        onOpenSettings={() => setSettingsOpen(true)}
+        session={session}
+        onSignOut={onSignOut}
+      />
       <Box
         component="section"
         aria-label="Top section"

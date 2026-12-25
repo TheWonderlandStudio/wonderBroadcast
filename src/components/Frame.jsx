@@ -7,7 +7,7 @@ export default function Frame({ children }) {
         minHeight: '100vh',
         p: '6px',
         backgroundColor: '#000000',
-        backgroundImage: 'url(/border.jpg)',
+        backgroundImage: `url(${import.meta.env.BASE_URL}border.jpg)`,
         backgroundSize: '100% 100%',
         backgroundRepeat: 'no-repeat',
         backgroundPosition: 'center',

@@ -159,12 +159,26 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   }
 }
 
+const isWhipUrl = (server) => /^https?:\/\//i.test(String(server || '').trim())
+
 function relayUrl() {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
   return `${proto}//${window.location.host}/rtmp-relay`
 }
 
 export function checkServerReachable(server) {
+  if (isWhipUrl(server)) {
+    try {
+      const url = new URL(String(server).trim())
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('bad')
+      return Promise.resolve({
+        ok: true,
+        message: `Direct WHIP endpoint: ${url.host}`,
+      })
+    } catch (e) {
+      return Promise.resolve({ ok: false, message: 'Enter a valid WHIP endpoint URL.' })
+    }
+  }
   return new Promise((resolve) => {
     let ws
     try {
@@ -197,8 +211,159 @@ export function checkServerReachable(server) {
       } catch (err) {}
     }
     ws.onerror = () =>
-      finish({ ok: false, message: 'Relay server is not running. Start the app with npm run dev.' })
+      finish({
+        ok: false,
+        message:
+          'RTMP needs the local relay. Run npm run dev, or use Twitch / a WHIP endpoint for direct browser streaming.',
+      })
   })
+}
+
+function waitForIceGathering(pc, timeoutMs = 3000) {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve()
+  return new Promise((resolve) => {
+    const timer = setTimeout(finish, timeoutMs)
+    function finish() {
+      clearTimeout(timer)
+      pc.removeEventListener('icegatheringstatechange', onChange)
+      resolve()
+    }
+    function onChange() {
+      if (pc.iceGatheringState === 'complete') finish()
+    }
+    pc.addEventListener('icegatheringstatechange', onChange)
+  })
+}
+
+function preferCodecs(transceivers) {
+  try {
+    const videoCaps = RTCRtpSender.getCapabilities?.('video')
+    if (videoCaps && transceivers.video) {
+      const h264 = videoCaps.codecs.filter((c) => /h264/i.test(c.mimeType))
+      const others = videoCaps.codecs.filter((c) => !/h264/i.test(c.mimeType))
+      if (h264.length) transceivers.video.sender.setCodecPreferences([...h264, ...others])
+    }
+  } catch (e) {}
+  try {
+    const audioCaps = RTCRtpSender.getCapabilities?.('audio')
+    if (audioCaps && transceivers.audio) {
+      const opus = audioCaps.codecs.filter((c) => /opus/i.test(c.mimeType))
+      const others = audioCaps.codecs.filter((c) => !/opus/i.test(c.mimeType))
+      if (opus.length) transceivers.audio.sender.setCodecPreferences([...opus, ...others])
+    }
+  } catch (e) {}
+}
+
+export function startWhipStream({ endpoint, key, stream, onEvent }) {
+  const url = String(endpoint || '').trim()
+  const token = String(key || '').trim()
+  let pc = null
+  let resourceUrl = null
+  let stopped = false
+
+  const cleanup = () => {
+    if (pc) {
+      try {
+        pc.close()
+      } catch (e) {}
+      pc = null
+    }
+  }
+
+  const endWithError = (message) => {
+    if (stopped) return
+    stopped = true
+    cleanup()
+    onEvent && onEvent({ type: 'ended', code: 1, message })
+  }
+
+  const run = async () => {
+    if (typeof RTCPeerConnection === 'undefined') {
+      endWithError('This browser does not support WebRTC streaming.')
+      return
+    }
+    try {
+      pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      })
+      const videoTrack = stream.getVideoTracks()[0]
+      const audioTrack = stream.getAudioTracks()[0]
+      const transceivers = {}
+      if (videoTrack) {
+        transceivers.video = pc.addTransceiver(videoTrack, {
+          direction: 'sendonly',
+          streams: [stream],
+        })
+      }
+      if (audioTrack) {
+        transceivers.audio = pc.addTransceiver(audioTrack, {
+          direction: 'sendonly',
+          streams: [stream],
+        })
+      }
+      preferCodecs(transceivers)
+
+      pc.onconnectionstatechange = () => {
+        if (stopped || !pc) return
+        const state = pc.connectionState
+        if (state === 'connected') {
+          onEvent && onEvent({ type: 'started' })
+        } else if (state === 'failed' || state === 'closed') {
+          endWithError('Stream connection closed.')
+        }
+      }
+
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+      await waitForIceGathering(pc)
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/sdp',
+          Authorization: `Bearer ${token}`,
+        },
+        body: pc.localDescription.sdp,
+      })
+      if (!res.ok) {
+        let detail = ''
+        try {
+          detail = (await res.text()).trim().slice(0, 180)
+        } catch (e) {}
+        endWithError(
+          `WHIP server rejected the stream (${res.status}). Check the stream key and endpoint.${detail ? ` ${detail}` : ''}`,
+        )
+        return
+      }
+      const answer = await res.text()
+      const location = res.headers.get('Location')
+      if (location) {
+        try {
+          resourceUrl = new URL(location, res.url).toString()
+        } catch (e) {}
+      }
+      if (stopped) return
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer })
+    } catch (err) {
+      endWithError(err?.message || 'Could not connect to the WHIP server.')
+    }
+  }
+
+  run()
+
+  return {
+    stop: () => {
+      if (stopped) return
+      stopped = true
+      if (resourceUrl) {
+        fetch(resourceUrl, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => {})
+      }
+      cleanup()
+    },
+  }
 }
 
 export function startRelayStream({ server, key, stream, onEvent }) {
@@ -258,7 +423,13 @@ export function startRelayStream({ server, key, stream, onEvent }) {
 
   ws.onerror = () => {
     if (closed) return
-    onEvent && onEvent({ type: 'ended', code: 1, message: 'Relay connection failed.' })
+    onEvent &&
+      onEvent({
+        type: 'ended',
+        code: 1,
+        message:
+          'RTMP relay is not running. Use Twitch or a WHIP endpoint for direct streaming, or start the app with npm run dev.',
+      })
   }
 
   ws.onclose = () => {

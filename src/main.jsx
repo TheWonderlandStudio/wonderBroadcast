@@ -8,7 +8,10 @@ import '@fontsource/comfortaa/600.css'
 import '@fontsource/comfortaa/700.css'
 import App from './App.jsx'
 import theme from './theme.js'
+import { initOverlayScrollbar } from './overlayScrollbar.js'
 import './index.css'
+
+initOverlayScrollbar()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

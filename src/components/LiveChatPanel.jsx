@@ -1,5 +1,7 @@
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import IconButton from '@mui/material/IconButton'
+import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import FacebookIcon from '@mui/icons-material/Facebook'
 import InstagramIcon from '@mui/icons-material/Instagram'
 import LanguageIcon from '@mui/icons-material/Language'
@@ -9,6 +11,7 @@ import Typography from '@mui/material/Typography'
 import XIcon from '@mui/icons-material/X'
 import YouTubeIcon from '@mui/icons-material/YouTube'
 import { useEffect, useRef, useState } from 'react'
+import Hint from './Hint.jsx'
 
 const STORAGE_KEY = 'broadcast.connections'
 
@@ -145,6 +148,15 @@ export default function LiveChatPanel() {
     setMessage('')
   }
 
+  const handlePopout = () => {
+    if (!chatUrl) {
+      setMessage('Load a chat first.')
+      setControlsVisible(true)
+      return
+    }
+    window.open(chatUrl, 'live-chat-popout', 'width=420,height=720,menubar=no,toolbar=no,location=no,status=no')
+  }
+
   if (connections.length === 0) {
     return (
       <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2, textAlign: 'center', color: 'rgba(255,255,255,0.6)', fontSize: 12 }}>
@@ -157,7 +169,7 @@ export default function LiveChatPanel() {
   const SelectedIcon = selectedMeta.Icon
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: '#141414' }}>
       <Box sx={{ display: 'flex', gap: 0.75, p: 1, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
         {connections.map((c) => {
           const meta = PLATFORM_META[c.id] || PLATFORM_META.custom
@@ -190,6 +202,11 @@ export default function LiveChatPanel() {
         <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.75, color: selectedMeta.color }}>
           <SelectedIcon />
           <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>{selectedMeta.name}</Typography>
+          <Hint title="Pop out chat">
+            <IconButton size="small" onClick={handlePopout} aria-label="Pop out chat" sx={{ color: 'rgba(255,255,255,0.75)' }}>
+              <OpenInNewIcon fontSize="small" />
+            </IconButton>
+          </Hint>
         </Box>
       </Box>
 
@@ -216,7 +233,7 @@ export default function LiveChatPanel() {
         </>
       )}
 
-      <Box sx={{ flex: 1, minHeight: 0, bgcolor: '#000' }}>
+      <Box sx={{ flex: 1, minHeight: 0, bgcolor: '#141414' }}>
         {chatUrl && !controlsVisible ? (
           <iframe title="Live chat" src={chatUrl} style={{ width: '100%', height: '100%', border: 0 }} allow="autoplay; clipboard-write" />
         ) : (

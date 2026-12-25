@@ -51,6 +51,7 @@ import Slider from '@mui/material/Slider'
 import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
+import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
@@ -748,6 +749,8 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [mediaAutoplay, setMediaAutoplay] = useState(true)
   const [mediaVolume, setMediaVolume] = useState(1)
   const [captureAudio, setCaptureAudio] = useState(false)
+  const [videoDevices, setVideoDevices] = useState([])
+  const [selectedCameraId, setSelectedCameraId] = useState('')
   const streamRef = useRef(null)
   const urlRef = useRef('')
   const committed = useRef(false)
@@ -776,12 +779,19 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     if (videoRef.current) videoRef.current.srcObject = stream
   }, [stream])
 
-  const startCapture = async () => {
+  const startCapture = async (deviceId) => {
     setError('')
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop())
+      streamRef.current = null
+      setStream(null)
+    }
     try {
       const s =
         type === 'camera'
-          ? await navigator.mediaDevices.getUserMedia({ video: true })
+          ? await navigator.mediaDevices.getUserMedia({
+              video: deviceId ? { deviceId: { exact: deviceId } } : true,
+            })
           : type === 'mic'
             ? await navigator.mediaDevices.getUserMedia({ audio: true })
             : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: captureAudio })
@@ -790,6 +800,13 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       const settings = s.getVideoTracks()[0]?.getSettings?.() || {}
       if (settings.width && settings.height) {
         setNaturalSize({ width: settings.width, height: settings.height })
+      }
+      if (type === 'camera') {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const cams = devices.filter((d) => d.kind === 'videoinput')
+        setVideoDevices(cams)
+        if (settings.deviceId) setSelectedCameraId(settings.deviceId)
+        else if (deviceId) setSelectedCameraId(deviceId)
       }
     } catch {
       setError(
@@ -965,11 +982,30 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
               <Button
                 variant="contained"
                 size="small"
-                onClick={startCapture}
+                onClick={() => startCapture()}
                 sx={{ mt: 1.5 }}
               >
                 {type === 'camera' || type === 'mic' ? 'Try again' : 'Start capture'}
               </Button>
+            )}
+            {type === 'camera' && videoDevices.length > 1 && (
+              <FormControl size="small" sx={{ mt: 1.5, minWidth: 220 }}>
+                <InputLabel>Camera</InputLabel>
+                <Select
+                  value={selectedCameraId}
+                  label="Camera"
+                  onChange={(e) => {
+                    setSelectedCameraId(e.target.value)
+                    startCapture(e.target.value)
+                  }}
+                >
+                  {videoDevices.map((d) => (
+                    <MenuItem key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Camera'}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
             )}
             {(type === 'screen' || type === 'window') && (
               <FormControlLabel
@@ -1261,6 +1297,8 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     source.captureAudio === true ||
       (source.stream && source.stream.getAudioTracks().length > 0),
   )
+  const [videoDevices, setVideoDevices] = useState([])
+  const [selectedCameraId, setSelectedCameraId] = useState('')
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -1311,12 +1349,14 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     setValues((v) => ({ ...v, width: String(m.width), height: String(m.height) }))
   }
 
-  const changeCapture = async (nextType) => {
+  const changeCapture = async (nextType, deviceId = null) => {
     setError('')
     try {
       const s =
         nextType === 'camera'
-          ? await navigator.mediaDevices.getUserMedia({ video: true })
+          ? await navigator.mediaDevices.getUserMedia({
+              video: deviceId ? { deviceId: { exact: deviceId } } : true,
+            })
           : nextType === 'mic'
             ? await navigator.mediaDevices.getUserMedia({ audio: true })
             : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: captureAudio })
@@ -1326,6 +1366,14 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       newStreamRef.current = s
       setNewStream(s)
       setStreamType(nextType)
+      if (nextType === 'camera') {
+        const devices = await navigator.mediaDevices.enumerateDevices()
+        const cams = devices.filter((d) => d.kind === 'videoinput')
+        setVideoDevices(cams)
+        const settings = s.getVideoTracks()[0]?.getSettings?.() || {}
+        if (settings.deviceId) setSelectedCameraId(settings.deviceId)
+        else if (deviceId) setSelectedCameraId(deviceId)
+      }
       setName((n) => {
         if (!['Camera', 'Screen', 'Window', 'Microphone'].includes(n)) return n
         return nextType === 'camera'
@@ -1566,6 +1614,25 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                 </Button>
               ))}
             </Box>
+            {streamType === 'camera' && videoDevices.length > 1 && (
+              <FormControl size="small" sx={{ mt: 1.5, minWidth: 220 }}>
+                <InputLabel>Camera</InputLabel>
+                <Select
+                  value={selectedCameraId}
+                  label="Camera"
+                  onChange={(e) => {
+                    setSelectedCameraId(e.target.value)
+                    changeCapture('camera', e.target.value)
+                  }}
+                >
+                  {videoDevices.map((d) => (
+                    <MenuItem key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Camera'}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
             {error && (
               <Box role="alert" sx={{ color: '#f44336', fontSize: 11.5, mt: 1 }}>
                 {error}
@@ -5175,6 +5242,8 @@ function BroadcastApp({ session, onSignOut }) {
   const [selectedSceneId, setSelectedSceneId] = useState(1)
   const [canvas, setCanvas] = useState(DEFAULT_CANVAS)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [presetSetup, setPresetSetup] = useState(null)
+  const presetPanelRef = useRef(null)
   const [activePanel, setActivePanel] = useState('scenes')
   const [selectedSourceId, setSelectedSourceId] = useState(null)
   const [audioStream, setAudioStream] = useState(null)
@@ -5200,6 +5269,25 @@ function BroadcastApp({ session, onSignOut }) {
     setScenes((s) => s.filter((scene) => scene.id !== id))
     setSelectedSceneId((cur) => (cur === id ? null : cur))
   }
+
+  const applyPreset = (sources, name) => {
+    const id = nextSceneId.current
+    nextSceneId.current += 1
+    const newSources = (sources || []).map((s) => {
+      const sid = nextSourceId.current
+      nextSourceId.current += 1
+      return {
+        ...s,
+        id: sid,
+        visible: s.visible !== false,
+        locked: s.locked === true,
+        transform: { ...DEFAULT_TRANSFORM, ...(s.transform || {}) },
+      }
+    })
+    setScenes((s) => [...s, { id, name: name || `Scene ${id}`, sources: newSources }])
+    setSelectedSceneId(id)
+  }
+
 
   const updateSources = (sceneId, updater) => {
     setScenes((s) =>
@@ -5312,8 +5400,10 @@ function BroadcastApp({ session, onSignOut }) {
         <Parts
           count={TOP_PANEL_COUNT}
           label="Top part"
-          names={[null, 'Preview']}
+          names={[null, 'Preview', 'Live chat']}
           weights={TOP_PANEL_WEIGHTS}
+          panelBg="#141414"
+          firstPanel={<PresetsPanel canvas={canvas} onApply={applyPreset} onConnect={(type, index) => setPresetSetup({ type, index })} panelRef={presetPanelRef} />}
           secondPanel={
             <Preview
               scene={selectedScene}
@@ -5432,6 +5522,18 @@ function BroadcastApp({ session, onSignOut }) {
           onSave={(next) => {
             setCanvas(next)
             setSettingsOpen(false)
+          }}
+        />
+      )}
+      {presetSetup && (
+        <SourceSetupDialog
+          key={`preset-setup-${presetSetup.index}`}
+          type={presetSetup.type}
+          defaultTextName="Text"
+          onClose={() => setPresetSetup(null)}
+          onAdd={(source) => {
+            presetPanelRef.current?.updateSource(presetSetup.index, source)
+            setPresetSetup(null)
           }}
         />
       )}

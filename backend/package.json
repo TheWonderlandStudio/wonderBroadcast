@@ -6,7 +6,8 @@
   "description": "Standalone RTMP relay for Wonder Broadcast. Run it on your own server or host.",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "build": "echo 'no build needed'"
   },
   "dependencies": {
     "dotenv": "^18.0.10",

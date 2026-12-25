@@ -4565,6 +4565,13 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
   const [latencySecDraft, setLatencySecDraft] = useState('4')
   const [serverDraft, setServerDraft] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
+  const [relayUrlDraft, setRelayUrlDraft] = useState(() => {
+    try {
+      return localStorage.getItem('broadcast.relayUrl') || ''
+    } catch (e) {
+      return ''
+    }
+  })
 
   const platform = BROADCAST_PLATFORMS.find((p) => p.id === platformId) || null
   const form = PLATFORM_FORMS[platformId] || PLATFORM_FORMS.custom
@@ -4753,6 +4760,35 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
       >
         Setup Broadcast
       </Button>
+      <Button
+        variant="text"
+        size="small"
+        onClick={() => {
+          const current = relayUrlDraft
+          const next = window.prompt(
+            'Relay WebSocket/HTTP URL (empty = this site)',
+            current,
+          )
+          if (next === null) return
+          try {
+            if (next.trim()) {
+              localStorage.setItem('broadcast.relayUrl', next.trim())
+              setRelayUrlDraft(next.trim())
+            } else {
+              localStorage.removeItem('broadcast.relayUrl')
+              setRelayUrlDraft('')
+            }
+          } catch (e) {}
+        }}
+        sx={{ textTransform: 'none', fontSize: 10.5, alignSelf: 'flex-start', px: 0, minWidth: 0 }}
+      >
+        Relay URL
+      </Button>
+      {relayUrlDraft && (
+        <Box sx={{ fontSize: 9, lineHeight: 1.3, opacity: 0.55, wordBreak: 'break-all' }}>
+          Relay: {relayUrlDraft}
+        </Box>
+      )}
       {streamStatus && (
         <Box sx={{ fontSize: 10, lineHeight: 1.3, opacity: 0.85 }}>
           {streamStatus}

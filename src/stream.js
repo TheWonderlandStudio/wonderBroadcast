@@ -161,9 +161,36 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
 
 const isWhipUrl = (server) => /^https?:\/\//i.test(String(server || '').trim())
 
+function normalizeRelayUrl(raw) {
+  let value = String(raw || '').trim()
+  if (!value) {
+    try {
+      value = String(import.meta.env.VITE_RELAY_URL || '').trim()
+    } catch (e) {
+      value = ''
+    }
+  }
+  if (!value) {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    return `${proto}//${window.location.host}/rtmp-relay`
+  }
+  try {
+    const url = new URL(value)
+    const proto = url.protocol === 'https:' ? 'wss:' : url.protocol === 'http:' ? 'ws:' : url.protocol
+    const path =
+      url.pathname && url.pathname !== '/' ? url.pathname.replace(/\/+$/, '') : '/rtmp-relay'
+    return `${proto}//${url.host}${path}${url.search}`
+  } catch (e) {
+    return value.replace(/\/+$/, '')
+  }
+}
+
 function relayUrl() {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  return `${proto}//${window.location.host}/rtmp-relay`
+  let stored = ''
+  try {
+    stored = localStorage.getItem('broadcast.relayUrl') || ''
+  } catch (e) {}
+  return normalizeRelayUrl(stored)
 }
 
 export function checkServerReachable(server) {

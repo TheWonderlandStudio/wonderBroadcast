@@ -3603,7 +3603,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     { id: 'main', name: 'Main Audio', volume: 80, muted: false },
     { id: 'mic', name: 'Mic/Aux', volume: 60, muted: false },
   ])
-  const [levels, setLevels] = useState({ main: 0, mic: 0 })
+  const [levels, setLevels] = useState({ main: 0, mic: 0, bySource: {} })
   const [monitor, setMonitor] = useState(false)
   const monitorRef = useRef(false)
   useEffect(() => { monitorRef.current = monitor }, [monitor])
@@ -3620,6 +3620,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
   const streamsRef = useRef([])
   const connectedMediaRef = useRef(new Set())
   const connectedStreamsRef = useRef(new Set())
+  const sourceNodesRef = useRef(new Map())
   const sourcesRef = useRef(sources)
   useEffect(() => { sourcesRef.current = sources }, [sources])
   useEffect(() => {
@@ -3683,6 +3684,20 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     const rms = Math.sqrt(sum / data.length)
     return Math.min(100, (rms / 255) * 100 * 1.8)
   }
+  const ensureSourceChain = (ctx, id, mainGain, kind) => {
+    const existing = sourceNodesRef.current.get(id)
+    if (existing && existing.kind === kind) return existing
+    const gain = ctx.createGain()
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 256
+    gain.connect(analyser)
+    if (mainGain) {
+      try { gain.connect(mainGain) } catch (e) {}
+    }
+    const chain = { gain, analyser, kind }
+    sourceNodesRef.current.set(id, chain)
+    return chain
+  }
   const connectMediaElements = () => {
     const ctx = audioContextRef.current
     if (!ctx) return
@@ -3701,16 +3716,17 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     }
     const analyser = mainAnalyserRef.current
     const mainGain = mainGainRef.current || analyser
-    const mediaEls = Array.from(document.querySelectorAll('[data-preview] video, [data-preview] audio'))
-    mediaEls.forEach((el) => {
-      if (connectedMediaRef.current.has(el)) return
+    const sourceEls = Array.from(document.querySelectorAll('[data-preview-source]'))
+    sourceEls.forEach((sourceEl) => {
+      const sourceId = Number(sourceEl.getAttribute('data-preview-source'))
+      const el = sourceEl.querySelector('video, audio')
+      if (!el || el.srcObject || connectedMediaRef.current.has(el)) return
       try {
         const node = ctx.createMediaElementSource(el)
-        node.connect(mainGain)
-        // Detach from speakers: createMediaElementSource already routes audio
-        // into the graph instead of the device. Do not override `muted`: it is
-        // controlled by React from source.muted, and capture respects it.
-        try { if (!el.volume) el.volume = 1 } catch (e) {}
+        // Media source elements apply source.volume/muted directly on the
+        // element, so keep this chain gain at 1.
+        const chain = ensureSourceChain(ctx, sourceId, mainGain, 'media')
+        node.connect(chain.gain)
         connectedMediaRef.current.add(el)
       } catch (e) {
         // Element already connected or blocked by CORS; leave it as-is.
@@ -3729,7 +3745,9 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
       }
       try {
         const src = ctx.createMediaStreamSource(stream)
-        src.connect(mainGain)
+        const chain = ensureSourceChain(ctx, s.id, mainGain, 'stream')
+        chain.gain.gain.value = s.muted ? 0 : (typeof s.volume === 'number' ? s.volume : 1)
+        src.connect(chain.gain)
         connectedStreamsRef.current.add(stream)
       } catch (e) {
         connectedStreamsRef.current.add(stream)
@@ -3782,9 +3800,24 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     const levelInterval = setInterval(() => {
       const current = tracksRef.current
       if (!current) return
+      const bySource = {}
+      ;(sourcesRef.current || []).forEach((s) => {
+        const chain = sourceNodesRef.current.get(s.id)
+        if (!chain) {
+          bySource[s.id] = 0
+          return
+        }
+        if (chain.kind === 'stream') {
+          chain.gain.gain.value = s.muted ? 0 : (typeof s.volume === 'number' ? s.volume : 1)
+        } else {
+          chain.gain.gain.value = 1
+        }
+        bySource[s.id] = s.muted ? 0 : computeLevel(chain.analyser)
+      })
       setLevels({
         mic: current.find((t) => t.id === 'mic')?.muted ? 0 : computeLevel(micAnalyserRef.current),
         main: current.find((t) => t.id === 'main')?.muted ? 0 : computeLevel(mainAnalyserRef.current),
+        bySource,
       })
     }, 50)
     rafRef.current = levelInterval
@@ -3799,6 +3832,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
       streamsRef.current.forEach((s) => s.getTracks().forEach((t) => t.stop()))
       streamsRef.current = []
       connectedMediaRef.current.clear()
+      sourceNodesRef.current.clear()
       if (audioContextRef.current) {
         audioContextRef.current.close()
         audioContextRef.current = null
@@ -3829,7 +3863,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
       name: s.name,
       volume: Math.round((typeof s.volume === 'number' ? s.volume : 1) * 100),
       muted: s.muted === true,
-      level: levels.main ?? 0,
+      level: levels.bySource?.[s.id] ?? 0,
       icon: AudiotrackIcon,
       onVolume: (v) => onUpdateSource(sceneId, s.id, { volume: v / 100 }),
       onMute: () => onUpdateSource(sceneId, s.id, { muted: !(s.muted === true) }),
@@ -3948,24 +3982,21 @@ function ControlsPanel() {
     <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: '#141414', color: '#fff' }}>
       <Box sx={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>Controls</Box>
       <Button
-        variant={streaming ? 'contained' : 'outlined'}
+        variant="contained"
         color={streaming ? 'error' : 'primary'}
         onClick={() => setStreaming((s) => !s)}
-        sx={{ textTransform: 'none' }}
+        sx={{ textTransform: 'none', border: 'none' }}
       >
         {streaming ? 'Stop Streaming' : 'Start Streaming'}
       </Button>
       <Button
-        variant={recording ? 'contained' : 'outlined'}
+        variant="contained"
         color={recording ? 'error' : 'primary'}
         onClick={() => setRecording((r) => !r)}
-        sx={{ textTransform: 'none' }}
+        sx={{ textTransform: 'none', border: 'none' }}
       >
         {recording ? 'Stop Recording' : 'Start Recording'}
       </Button>
-      <Box sx={{ fontSize: 10, opacity: 0.7, mt: 1 }}>
-        Status: {streaming ? 'Streaming' : 'Idle'}{recording ? ' · Recording' : ''}
-      </Box>
     </Box>
   )
 }

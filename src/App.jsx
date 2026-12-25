@@ -4606,6 +4606,9 @@ const InfoRow = ({ label, value }) => (
 function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
+  const recordingRef = useRef(null)
+  const recordingChunksRef = useRef([])
+  const recordingOwnPreviewRef = useRef(null)
   const sceneRef = useRef(scene)
   useEffect(() => {
     sceneRef.current = scene
@@ -4792,10 +4795,74 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
     }
   }
 
+  const startRecording = () => {
+    if (recordingRef.current) return
+    try {
+      let stream = previewStreamRef.current?.stream
+      let ownPreview = null
+      if (!stream) {
+        ownPreview = createPreviewStream({
+          canvas: canvas || { width: 1280, height: 720, bg: '#000000' },
+          getScene: () => sceneRef.current,
+          getAudioStream: () => audioStreamRef.current,
+        })
+        recordingOwnPreviewRef.current = ownPreview
+        stream = ownPreview.stream
+      }
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+          ? 'video/webm;codecs=vp8,opus'
+          : 'video/webm'
+      recordingChunksRef.current = []
+      const recorder = new MediaRecorder(stream, { mimeType: mime })
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordingChunksRef.current.push(e.data)
+      }
+      recorder.onstop = () => {
+        const blob = new Blob(recordingChunksRef.current, { type: mime })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `recording-${Date.now()}.webm`
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        URL.revokeObjectURL(url)
+        if (recordingOwnPreviewRef.current) {
+          recordingOwnPreviewRef.current.stop()
+          recordingOwnPreviewRef.current = null
+        }
+        recordingRef.current = null
+      }
+      recorder.start(250)
+      recordingRef.current = recorder
+      setRecording(true)
+    } catch (e) {
+      setStreamError(e?.message || 'Could not start recording.')
+    }
+  }
+
+  const stopRecording = () => {
+    const recorder = recordingRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop()
+      } catch (e) {}
+    }
+    setRecording(false)
+  }
+
   useEffect(
     () => () => {
       if (relayRef.current) relayRef.current.stop()
       if (previewStreamRef.current) previewStreamRef.current.stop()
+      if (recordingRef.current && recordingRef.current.state !== 'inactive') {
+        try {
+          recordingRef.current.stop()
+        } catch (e) {}
+      }
+      if (recordingOwnPreviewRef.current) recordingOwnPreviewRef.current.stop()
     },
     [],
   )
@@ -4815,7 +4882,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
       <Button
         variant="contained"
         color={recording ? 'error' : 'primary'}
-        onClick={() => setRecording((r) => !r)}
+        onClick={recording ? stopRecording : startRecording}
         sx={{ textTransform: 'none', border: 'none' }}
       >
         {recording ? 'Stop Recording' : 'Start Recording'}

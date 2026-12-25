@@ -172,6 +172,9 @@ function normalizeRelayUrl(raw) {
     }
   }
   if (!value) {
+    if (window.location.host.includes('github.io')) {
+      return 'wss://wonderbroadcast-q77w.onrender.com/rtmp-relay'
+    }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     return `${proto}//${window.location.host}/rtmp-relay`
   }

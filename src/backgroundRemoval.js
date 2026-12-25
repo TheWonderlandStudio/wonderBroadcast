@@ -208,6 +208,7 @@ export async function removeCameraBackground(rawStream) {
   }
 
   stream._rawStream = rawStream
+  stream._bgCanvas = canvas
   stream._stopBg = stop
   stream._stopBgProcessed = stopProcessed
   return { stream, stop }

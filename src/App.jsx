@@ -2823,8 +2823,22 @@ function PreviewSource({
     </Box>
   )
 
+  const bgCanvas = source.stream && source.stream._bgCanvas ? source.stream._bgCanvas : null
+  const bgContainerRef = useRef(null)
+  useEffect(() => {
+    if (!bgCanvas || !bgContainerRef.current) return
+    if (!bgContainerRef.current.contains(bgCanvas)) {
+      bgContainerRef.current.appendChild(bgCanvas)
+    }
+    bgCanvas.style.width = '100%'
+    bgCanvas.style.height = '100%'
+    bgCanvas.style.display = 'block'
+  }, [bgCanvas])
+
   let content = null
-  if (source.type === 'text' && editing) {
+  if (bgCanvas) {
+    content = <Box ref={bgContainerRef} sx={{ width: '100%', height: '100%', display: 'block' }} />
+  } else if (source.type === 'text' && editing) {
     content = (
       <Box
         component="textarea"

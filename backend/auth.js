@@ -95,7 +95,11 @@ export async function verifyGoogleCredential(credential) {
   }
   const email = payload.email.trim().toLowerCase()
   const name = String(payload.name || email).trim() || email
-  return { name, email }
+  const picture =
+    typeof payload.picture === 'string' && /^https?:\/\//i.test(payload.picture)
+      ? payload.picture
+      : ''
+  return { name, email, picture }
 }
 
 function base64Url(input) {
@@ -113,7 +117,13 @@ export function createSessionToken(user) {
   const exp = now + getSessionTtlSeconds()
   const header = base64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
   const payload = base64Url(
-    JSON.stringify({ name: user.name, email: user.email, iat: now, exp }),
+    JSON.stringify({
+      name: user.name,
+      email: user.email,
+      picture: user.picture || '',
+      iat: now,
+      exp,
+    }),
   )
   const signingInput = `${header}.${payload}`
   const signature = sign(signingInput, secret)
@@ -157,6 +167,7 @@ export function verifySessionToken(token) {
   return {
     name: data.name,
     email: data.email,
+    picture: typeof data.picture === 'string' ? data.picture : '',
     iat: Number(data.iat) || 0,
     exp: data.exp,
   }

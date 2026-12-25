@@ -42,7 +42,7 @@ curl http://localhost:8080/health
 1. The frontend signs in with Google Identity Services and receives a Google ID token.
 2. It sends the token to `POST /auth/google` with `{ "credential": "<google id token>" }`.
 3. The backend verifies the token with Google's auth library, checks `ALLOWED_EMAILS`, and upserts the user into Postgres.
-4. The backend returns `{ token, user: { name, email }, expiresAt }`. The token is an HMAC-signed session token; only the user's name and email are stored in the database.
+4. The backend returns `{ token, user: { name, email, picture }, expiresAt }`. The token is an HMAC-signed session token; only the user's name and email are stored in the database. The Google profile picture URL is kept in the session token for the avatar and is not stored in Postgres.
 5. The frontend keeps that backend session and validates it with `GET /auth/me` using `Authorization: Bearer <token>`.
 
 The `users` table is created automatically on startup:
@@ -58,8 +58,8 @@ No passwords, Google tokens, or other credentials are stored in the database.
 
 ### API
 
-- `POST /auth/google` — body `{ "credential": "<google id token>" }`. Returns `{ token, user, expiresAt }`.
-- `GET /auth/me` — header `Authorization: Bearer <token>`. Returns `{ user, expiresAt }`.
+- `POST /auth/google` — body `{ "credential": "<google id token>" }`. Returns `{ token, user: { name, email, picture }, expiresAt }`.
+- `GET /auth/me` — header `Authorization: Bearer <token>`. Returns `{ user: { name, email, picture }, expiresAt }`.
 - `OPTIONS /auth/*` — CORS preflight.
 
 ## Google Cloud setup

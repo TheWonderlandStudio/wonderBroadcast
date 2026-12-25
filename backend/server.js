@@ -289,8 +289,13 @@ async function handleAuthRequest(req, res, pathname) {
       const body = await readJsonBody(req)
       const verified = await verifyGoogleCredential(body.credential)
       const user = await upsertUser(verified)
-      const session = createSessionToken(user)
-      sendJson(res, 200, { token: session.token, user, expiresAt: session.expiresAt })
+      const picture = verified.picture || ''
+      const session = createSessionToken({ ...user, picture })
+      sendJson(res, 200, {
+        token: session.token,
+        user: { ...user, picture },
+        expiresAt: session.expiresAt,
+      })
       return
     }
     if (pathname === '/auth/me' && req.method === 'GET') {
@@ -302,7 +307,10 @@ async function handleAuthRequest(req, res, pathname) {
       const session = verifySessionToken(header.slice(7).trim())
       const user = await findUserByEmail(session.email)
       if (!user) throw new AuthError('Session is no longer valid. Sign in again.', 401)
-      sendJson(res, 200, { user, expiresAt: session.exp })
+      sendJson(res, 200, {
+        user: { ...user, picture: session.picture || '' },
+        expiresAt: session.exp,
+      })
       return
     }
     sendJson(res, 404, { error: 'Not found.' })

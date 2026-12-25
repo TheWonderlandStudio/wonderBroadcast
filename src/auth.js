@@ -109,7 +109,8 @@ async function signInWithBackend(credential) {
   if (!token || !user?.name || !user?.email || !Number.isFinite(exp)) {
     throw new Error('Sign in server returned an invalid session.')
   }
-  const session = { name: user.name, email: user.email, exp, token }
+  const picture = typeof user.picture === 'string' ? user.picture : ''
+  const session = { name: user.name, email: user.email, picture, exp, token }
   saveSession(session)
   return session
 }
@@ -124,7 +125,9 @@ export async function verifySession(session) {
   if (!user?.name || !user?.email || !Number.isFinite(exp)) {
     throw new Error('Sign in server returned an invalid session.')
   }
-  const next = { ...session, name: user.name, email: user.email, exp }
+  const picture =
+    typeof user.picture === 'string' ? user.picture : session.picture || ''
+  const next = { ...session, name: user.name, email: user.email, picture, exp }
   saveSession(next)
   return next
 }

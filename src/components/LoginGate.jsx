@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
-import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import Frame from './Frame.jsx'
-import { createDevSession, isAuthConfigured, mountGoogleButton } from '../auth.js'
+import { isAuthConfigured, mountGoogleButton } from '../auth.js'
 
 export default function LoginGate({ onSignIn }) {
   const buttonRef = useRef(null)
@@ -22,7 +21,7 @@ export default function LoginGate({ onSignIn }) {
       },
     }).catch((err) => {
       if (cancelled) return
-      if (err?.message !== 'missing-client-id') {
+      if (err?.message !== 'missing-auth-config') {
         setError('Could not load Google sign in. Check your internet connection and try again.')
       }
     })
@@ -90,9 +89,13 @@ export default function LoginGate({ onSignIn }) {
                 borderRadius: 2.5,
               }}
             >
-              Google sign in is not set up yet. Add{' '}
+              Google sign in is not configured. Add{' '}
               <Box component="code" sx={{ fontSize: 12 }}>
                 VITE_GOOGLE_CLIENT_ID
+              </Box>{' '}
+              and{' '}
+              <Box component="code" sx={{ fontSize: 12 }}>
+                VITE_AUTH_API_URL
               </Box>{' '}
               to your environment and rebuild the app.
             </Box>
@@ -106,26 +109,6 @@ export default function LoginGate({ onSignIn }) {
               {error}
             </Typography>
           )}
-
-          <Button
-            variant="outlined"
-            size="small"
-            onClick={() => onSignIn(createDevSession())}
-            sx={{
-              mt: 2.5,
-              textTransform: 'none',
-              fontSize: 12.5,
-              borderRadius: 3,
-              color: 'rgba(255, 255, 255, 0.75)',
-              borderColor: 'rgba(255, 255, 255, 0.2)',
-              '&:hover': {
-                borderColor: 'rgba(255, 255, 255, 0.4)',
-                bgcolor: 'rgba(255, 255, 255, 0.06)',
-              },
-            }}
-          >
-            Skip login (dev)
-          </Button>
 
           <Typography sx={{ mt: 3, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.38)' }}>
             Access is limited to approved Google accounts.

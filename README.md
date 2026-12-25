@@ -70,6 +70,17 @@ npm run dev
 - A stream key from your platform
 - The **local dev server** (`npm run dev`). The relay that sends video to the RTMP server runs inside Vite, so streaming works locally, not on the static GitHub Pages demo.
 
+### Sign in setup
+
+Google sign in is verified by the backend and stored in Postgres/Neon. Only the signed-in user's name and email are stored.
+
+1. Create a Google OAuth Web Client ID and add `http://localhost:5173` and `https://thewonderlandstudio.github.io` as authorized JavaScript origins.
+2. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`.
+3. Copy `backend/.env.example` to `backend/.env` and set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET`.
+4. Start the backend (`cd backend && npm install && npm start`) and the frontend (`npm run dev`).
+
+See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
+
 ### Build
 
 ```bash

@@ -1,8 +1,5 @@
 const CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim()
-const ALLOWED_RULES = (import.meta.env.VITE_ALLOWED_EMAILS || '')
-  .split(',')
-  .map((item) => item.trim().toLowerCase())
-  .filter(Boolean)
+const AUTH_API_URL = (import.meta.env.VITE_AUTH_API_URL || '').trim().replace(/\/+$/, '')
 
 const STORAGE_KEY = 'broadcast.auth'
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
@@ -10,19 +7,7 @@ const GSI_SRC = 'https://accounts.google.com/gsi/client'
 let scriptPromise = null
 
 export function isAuthConfigured() {
-  return Boolean(CLIENT_ID)
-}
-
-export function getAllowedRules() {
-  return ALLOWED_RULES
-}
-
-function isEmailAllowed(email) {
-  if (!ALLOWED_RULES.length) return true
-  const lower = email.toLowerCase()
-  return ALLOWED_RULES.some((rule) =>
-    rule.startsWith('@') ? lower.endsWith(rule) : lower === rule,
-  )
+  return Boolean(CLIENT_ID && AUTH_API_URL)
 }
 
 export function loadSession() {
@@ -30,11 +15,14 @@ export function loadSession() {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const session = JSON.parse(raw)
-    if (!session || !session.email || !session.exp || session.exp * 1000 <= Date.now()) {
-      localStorage.removeItem(STORAGE_KEY)
-      return null
-    }
-    if (!isEmailAllowed(session.email)) {
+    if (
+      !session ||
+      !session.token ||
+      !session.name ||
+      !session.email ||
+      !session.exp ||
+      session.exp * 1000 <= Date.now()
+    ) {
       localStorage.removeItem(STORAGE_KEY)
       return null
     }
@@ -85,30 +73,64 @@ function loadGoogleScript() {
   return scriptPromise
 }
 
-async function verifyCredential(credential) {
-  const res = await fetch(
-    `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`,
-  )
-  if (!res.ok) throw new Error('Google sign in could not be verified. Try again.')
-  const info = await res.json()
-  if (info.aud !== CLIENT_ID) throw new Error('This sign in is not for this app.')
-  if (info.email_verified !== 'true' && info.email_verified !== true) {
-    throw new Error('Your Google email is not verified.')
+async function requestBackend(path, options = {}) {
+  if (!AUTH_API_URL) throw new Error('Sign in server is not configured.')
+  let res
+  try {
+    res = await fetch(`${AUTH_API_URL}${path}`, options)
+  } catch (err) {
+    const error = new Error('Could not reach the sign in server. Try again.')
+    error.network = true
+    throw error
   }
-  if (!isEmailAllowed(info.email)) {
-    throw new Error('This Google account is not allowed to use the app.')
+  let data = null
+  try {
+    data = await res.json()
+  } catch (err) {
+    data = null
   }
-  return {
-    sub: info.sub,
-    email: info.email,
-    name: info.name || info.email,
-    picture: info.picture || '',
-    exp: Number(info.exp),
+  if (!res.ok) {
+    const error = new Error(data?.error || 'Sign in failed. Try again.')
+    error.status = res.status
+    throw error
   }
+  return data
+}
+
+async function signInWithBackend(credential) {
+  const data = await requestBackend('/auth/google', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ credential }),
+  })
+  const token = typeof data?.token === 'string' ? data.token : ''
+  const user = data?.user
+  const exp = Number(data?.expiresAt)
+  if (!token || !user?.name || !user?.email || !Number.isFinite(exp)) {
+    throw new Error('Sign in server returned an invalid session.')
+  }
+  const session = { name: user.name, email: user.email, exp, token }
+  saveSession(session)
+  return session
+}
+
+export async function verifySession(session) {
+  if (!session?.token) throw new Error('Missing session token.')
+  const data = await requestBackend('/auth/me', {
+    headers: { Authorization: `Bearer ${session.token}` },
+  })
+  const user = data?.user
+  const exp = Number(data?.expiresAt ?? session.exp)
+  if (!user?.name || !user?.email || !Number.isFinite(exp)) {
+    throw new Error('Sign in server returned an invalid session.')
+  }
+  const next = { ...session, name: user.name, email: user.email, exp }
+  saveSession(next)
+  return next
 }
 
 export async function mountGoogleButton(container, { onSuccess, onError }) {
-  if (!CLIENT_ID) throw new Error('missing-client-id')
+  if (!CLIENT_ID || !AUTH_API_URL) throw new Error('missing-auth-config')
   await loadGoogleScript()
   window.google.accounts.id.initialize({
     client_id: CLIENT_ID,
@@ -116,8 +138,7 @@ export async function mountGoogleButton(container, { onSuccess, onError }) {
     cancel_on_tap_outside: true,
     callback: async (response) => {
       try {
-        const session = await verifyCredential(response.credential)
-        saveSession(session)
+        const session = await signInWithBackend(response.credential)
         onSuccess(session)
       } catch (err) {
         onError(err?.message || 'Google sign in failed. Try again.')
@@ -134,19 +155,6 @@ export async function mountGoogleButton(container, { onSuccess, onError }) {
     logo_alignment: 'left',
     width: 280,
   })
-}
-
-export function createDevSession() {
-  const session = {
-    sub: 'dev',
-    email: 'dev@localhost',
-    name: 'Dev User',
-    picture: '',
-    exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 365,
-    dev: true,
-  }
-  saveSession(session)
-  return session
 }
 
 export function signOut() {

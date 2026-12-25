@@ -2,22 +2,33 @@ import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
 
 let segmenterPromise = null
 
+async function createSegmenter(delegate) {
+  const fileset = await FilesetResolver.forVisionTasks(
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
+  )
+  return ImageSegmenter.createFromOptions(fileset, {
+    baseOptions: {
+      modelAssetPath:
+        'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
+      delegate,
+    },
+    runningMode: 'VIDEO',
+    outputCategoryMask: true,
+    outputConfidenceMasks: false,
+  })
+}
+
 async function getSegmenter() {
   if (!segmenterPromise) {
     segmenterPromise = (async () => {
-      const fileset = await FilesetResolver.forVisionTasks(
-        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm',
-      )
-      return ImageSegmenter.createFromOptions(fileset, {
-        baseOptions: {
-          modelAssetPath:
-            'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
-          delegate: 'GPU',
-        },
-        runningMode: 'VIDEO',
-        outputCategoryMask: true,
-        outputConfidenceMasks: false,
-      })
+      try {
+        return await Promise.race([
+          createSegmenter('GPU'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('gpu-timeout')), 8000)),
+        ])
+      } catch (e) {
+        return await createSegmenter('CPU')
+      }
     })().catch((err) => {
       segmenterPromise = null
       throw err
@@ -41,7 +52,16 @@ export async function removeCameraBackground(rawStream) {
 
   let segmenter
   try {
-    await video.play()
+    await Promise.race([
+      video.play().then(() => undefined).catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ])
+    const onLoaded = new Promise((resolve) => {
+      if (video.readyState >= 2) resolve()
+      else video.addEventListener('loadeddata', () => resolve(), { once: true })
+      setTimeout(resolve, 1500)
+    })
+    await onLoaded
     segmenter = await getSegmenter()
   } catch (err) {
     stopRaw()

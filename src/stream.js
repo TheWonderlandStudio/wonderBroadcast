@@ -79,7 +79,7 @@ function drawSource(ctx, source, previewEl) {
   ctx.clip()
   ctx.translate(-crop.left, -crop.top)
 
-  if (source.type === 'text') {
+  if (source.type === 'text' || source.type === 'captions') {
     const style = { ...DEFAULT_TEXT, ...(source.style || {}) }
     const lines = String(source.text || '').split('\n')
     ctx.save()

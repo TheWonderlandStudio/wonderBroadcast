@@ -59,6 +59,8 @@ import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
 import { loadSession, signOut, verifySession } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
+import { startSarvamCaptions, SARVAM_LANGUAGES } from './sarvamCaptions.js'
+import ClosedCaptionIcon from '@mui/icons-material/ClosedCaption'
 
 import {
   checkServerReachable,
@@ -357,6 +359,7 @@ function SceneGrid({
 const VIDEO_STREAM_TYPES = ['camera', 'screen', 'window']
 
 const SOURCE_ICONS = {
+  captions: <ClosedCaptionIcon fontSize="small" />,
   camera: <VideocamIcon fontSize="small" />,
   screen: <MonitorIcon fontSize="small" />,
   window: <WindowIcon fontSize="small" />,
@@ -369,6 +372,7 @@ const SOURCE_ICONS = {
 }
 
 const SOURCE_OPTIONS = [
+  { type: 'captions', label: 'Captions (Sarvam)' },
   { type: 'camera', label: 'Camera' },
   { type: 'screen', label: 'Screen capture' },
   { type: 'window', label: 'Window capture' },
@@ -444,6 +448,7 @@ function SourcePreview({ source }) {
 }
 
 const SOURCE_TITLES = {
+  captions: 'Add captions (Sarvam)',
   camera: 'Add camera',
   screen: 'Add screen capture',
   window: 'Add window capture',
@@ -756,6 +761,8 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [videoDevices, setVideoDevices] = useState([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
   const [removeBg, setRemoveBg] = useState(false)
+  const [apiKey, setApiKey] = useState('')
+  const [captionLanguage, setCaptionLanguage] = useState('auto')
   const streamRef = useRef(null)
   const urlRef = useRef('')
   const committed = useRef(false)
@@ -901,9 +908,11 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       ? Boolean(stream)
       : type === 'text'
         ? text.trim().length > 0
-        : isBrowser
-          ? url.trim().length > 0 && sizeOk
-          : Boolean(file) && sizeOk
+        : type === 'captions'
+          ? true
+          : isBrowser
+            ? url.trim().length > 0 && sizeOk
+            : Boolean(file) && sizeOk
 
   const commit = () => {
     if (!canAdd) return
@@ -953,6 +962,20 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         text,
         style: textStyle,
         transform: measureTextSize(text, textStyle),
+      })
+    } else if (type === 'captions') {
+      committed.current = true
+      onAdd({
+        type,
+        name: 'Captions',
+        text: '',
+        style: textStyle,
+        apiKey: apiKey.trim(),
+        language: captionLanguage,
+        transform: {
+          width: Number(width) || 480,
+          height: Number(height) || 120,
+        },
       })
     } else {
       committed.current = true
@@ -1262,6 +1285,51 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
             />
           </>
         )}
+        {type === 'captions' && (
+          <>
+            <Box sx={{ ...previewBoxSx, height: 90, px: 1.5, mt: 1 }}>
+              <Box
+                component="span"
+                sx={{
+                  width: '100%',
+                  ...textStyle,
+                  lineHeight: 1.25,
+                  whiteSpace: 'pre-wrap',
+                  wordBreak: 'break-word',
+                }}
+              >
+                Captions will appear here.
+              </Box>
+            </Box>
+            <TextField
+              fullWidth
+              size="small"
+              label="Sarvam API key"
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              sx={{ mt: 1.5 }}
+            />
+            <FormControl size="small" sx={{ mt: 1.5, minWidth: 220 }}>
+              <InputLabel>Language</InputLabel>
+              <Select
+                value={captionLanguage}
+                label="Language"
+                onChange={(e) => setCaptionLanguage(e.target.value)}
+              >
+                {SARVAM_LANGUAGES.map((lang) => (
+                  <MenuItem key={lang.code} value={lang.code}>
+                    {lang.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <TextFormatControls
+              value={textStyle}
+              onChange={(patch) => setTextStyle((s) => ({ ...s, ...patch }))}
+            />
+          </>
+        )}
         {type !== 'text' && (
           <>
             <Box sx={sectionLabelSx}>Size</Box>
@@ -1360,6 +1428,8 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [videoDevices, setVideoDevices] = useState([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
   const [removeBg, setRemoveBg] = useState(source.removeBg === true)
+  const [apiKey, setApiKey] = useState(source.apiKey || '')
+  const [captionLanguage, setCaptionLanguage] = useState(source.language || 'auto')
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -1370,7 +1440,8 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const isMic = source.type === 'mic'
   const isFile =
     source.type === 'image' || source.type === 'video' || source.type === 'audio'
-  const isText = source.type === 'text'
+  const isCaption = source.type === 'captions'
+  const isText = source.type === 'text' || isCaption
   const activeStream = newStream || source.stream || null
   const activeHasVideo = Boolean(
     activeStream && activeStream.getVideoTracks().length > 0,
@@ -1397,7 +1468,9 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     nums.width > 0 &&
     nums.height > 0
   const valid =
-    name.trim().length > 0 && fieldsOk && (!isText || text.trim().length > 0)
+    name.trim().length > 0 &&
+    fieldsOk &&
+    (source.type !== 'text' || text.trim().length > 0)
 
   const setField = (key) => (e) => {
     if (key === 'width' || key === 'height') setSizeTouched(true)
@@ -1507,6 +1580,10 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       patch.text = text
       patch.style = textStyle
     }
+    if (isCaption) {
+      patch.apiKey = apiKey.trim()
+      patch.language = captionLanguage
+    }
     if (source.type === 'video' || source.type === 'audio') {
       patch.loop = mediaLoop
       patch.muted = mediaMuted
@@ -1606,19 +1683,47 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                 </Box>
               )}
             </Box>
-            <TextField
-              fullWidth
-              multiline
-              rows={3}
-              label="Text content"
-              value={text}
-              onChange={(e) => {
-                const next = e.target.value
-                setText(next)
-                applyTextSize(next, textStyle)
-              }}
-              sx={{ mt: 1.5 }}
-            />
+            {isCaption ? (
+              <>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Sarvam API key"
+                  type="password"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  sx={{ mt: 1.5 }}
+                />
+                <FormControl size="small" sx={{ mt: 1.5, minWidth: 220 }}>
+                  <InputLabel>Language</InputLabel>
+                  <Select
+                    value={captionLanguage}
+                    label="Language"
+                    onChange={(e) => setCaptionLanguage(e.target.value)}
+                  >
+                    {SARVAM_LANGUAGES.map((lang) => (
+                      <MenuItem key={lang.code} value={lang.code}>
+                        {lang.name}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </>
+            ) : (
+              <TextField
+                fullWidth
+                multiline
+                rows={3}
+                label="Text content"
+                value={text}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setText(next)
+                  applyTextSize(next, textStyle)
+                }}
+                sx={{ mt: 1.5 }}
+              />
+            )}
             <TextFormatControls
               value={textStyle}
               onChange={(patch) => {
@@ -2753,7 +2858,31 @@ function PreviewSource({
   editing,
   onStartEdit,
   onCommitText,
+  onUpdateSource,
 }) {
+  const onUpdateSourceRef = useRef(onUpdateSource)
+  useEffect(() => {
+    onUpdateSourceRef.current = onUpdateSource
+  }, [onUpdateSource])
+
+  useEffect(() => {
+    if (source.type !== 'captions') return
+    if (!source.apiKey) return
+    const controller = startSarvamCaptions({
+      apiKey: source.apiKey,
+      language: source.language || 'auto',
+      onText: (text) => {
+        onUpdateSourceRef.current?.({ text })
+      },
+      onError: (err) => {
+        // eslint-disable-next-line no-console
+        console.error('Sarvam captions error', err)
+      },
+    })
+    return () => {
+      controller.stop()
+    }
+  }, [source.type, source.apiKey, source.language])
   const videoRef = useRef(null)
 
   useEffect(() => {
@@ -2768,7 +2897,10 @@ function PreviewSource({
   const contentH = t.height + crop.top + crop.bottom
   const textStyle = { ...DEFAULT_TEXT_STYLE, ...(source.style || {}) }
   const natural = useMemo(
-    () => (source.type === 'text' ? measureTextSize(source.text || '', textStyle) : null),
+    () =>
+      source.type === 'text' || source.type === 'captions'
+        ? measureTextSize(source.text || '', textStyle)
+        : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [source.type, source.text, source.style],
   )
@@ -2838,7 +2970,7 @@ function PreviewSource({
   let content = null
   if (bgCanvas) {
     content = <Box ref={bgContainerRef} sx={{ width: '100%', height: '100%', display: 'block' }} />
-  } else if (source.type === 'text' && editing) {
+  } else if ((source.type === 'text' || source.type === 'captions') && editing) {
     content = (
       <Box
         component="textarea"
@@ -2880,7 +3012,7 @@ function PreviewSource({
         }}
       />
     )
-  } else if (source.type === 'text') {
+  } else if (source.type === 'text' || source.type === 'captions') {
     content = (
       <Box
         data-preview-text
@@ -3521,6 +3653,7 @@ function Preview({
                     onUpdateSource(scene.id, source.id, { text })
                     setEditingTextId(null)
                   }}
+                  onUpdateSource={(patch) => onUpdateSource(scene.id, source.id, patch)}
                 />
               )
             })}

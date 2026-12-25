@@ -21,7 +21,7 @@ A dark, OBS-style control room that runs in your browser. Build scenes, mix audi
 ## Features
 
 - **Scenes** — Add, rename, reorder, and switch scenes. Each scene keeps its own sources.
-- **Sources** — Camera, screen capture, window capture, image, video, audio file, microphone, text, and browser.
+- **Sources** — Camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam).
 - **Live preview** — See the active scene in real time. Preview layering follows the source list order.
 - **Text tool** — Pick from installed fonts, set size, weight, alignment, and color.
 - **Audio mixer** — Real per-source level meters, master and per-source volume, mute, and listen controls.
@@ -49,6 +49,45 @@ A dark, OBS-style control room that runs in your browser. Build scenes, mix audi
 | Custom RTMP | Any RTMP/RTMPS URL | Server + key fields |
 
 > Server URLs can change. Always confirm the current URL and key in your platform's live dashboard.
+
+## Live captions (Sarvam)
+
+Add the **Captions (Sarvam)** source from the source panel **+** menu. Enter your Sarvam API key, pick a language, and set the caption font style. Captions update in the preview and in the stream in real time.
+
+The app uses the Sarvam realtime speech-to-text endpoint:
+
+`wss://api.sarvam.ai/speech-to-text-realtime/ws`
+
+### Supported languages
+
+| Code | Language |
+| --- | --- |
+| `auto` | Auto detect |
+| `en-IN` | English (India) |
+| `hi-IN` | Hindi |
+| `bn-IN` | Bengali |
+| `kn-IN` | Kannada |
+| `ml-IN` | Malayalam |
+| `mr-IN` | Marathi |
+| `or-IN` | Odia |
+| `pa-IN` | Punjabi |
+| `ta-IN` | Tamil |
+| `te-IN` | Telugu |
+| `gu-IN` | Gujarati |
+| `as-IN` | Assamese |
+| `ur-IN` | Urdu |
+| `ne-IN` | Nepali |
+| `kok-IN` | Konkani |
+| `ks-IN` | Kashmiri |
+| `sd-IN` | Sindhi |
+| `sa-IN` | Sanskrit |
+| `sat-IN` | Santali |
+| `mni-IN` | Manipuri |
+| `brx-IN` | Bodo |
+| `mai-IN` | Maithili |
+| `doi-IN` | Dogri |
+
+> The Sarvam API key is stored in the browser for the current session only. Captions need microphone permission.
 
 ## Quick start
 

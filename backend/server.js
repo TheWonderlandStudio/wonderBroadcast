@@ -1,11 +1,26 @@
+import 'dotenv/config'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
 import net from 'node:net'
 import tls from 'node:tls'
 import { WebSocketServer } from 'ws'
+import {
+  AuthError,
+  assertAuthConfigured,
+  createSessionToken,
+  getAuthConfigState,
+  verifyGoogleCredential,
+  verifySessionToken,
+} from './auth.js'
+import { findUserByEmail, initDatabase, isDatabaseConfigured, upsertUser } from './db.js'
 
 const PORT = Number(process.env.PORT || 8080)
 const HOST = process.env.HOST || '0.0.0.0'
+const DEFAULT_CORS_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'https://thewonderlandstudio.github.io',
+]
 
 function parseServer(server) {
   let url
@@ -204,8 +219,114 @@ function attachRelay(httpServer) {
   })
 }
 
-const httpServer = http.createServer((req, res) => {
-  if (req.url === '/health') {
+function getCorsOrigins() {
+  const configured = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+  return configured.length ? configured : DEFAULT_CORS_ORIGINS
+}
+
+function applyCors(req, res) {
+  const origin = req.headers.origin
+  if (!origin) return
+  if (!getCorsOrigins().includes(origin)) return
+  res.setHeader('Access-Control-Allow-Origin', origin)
+  res.setHeader('Vary', 'Origin')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+}
+
+function sendJson(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
+  res.end(JSON.stringify(payload))
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const limit = 64 * 1024
+    let size = 0
+    let tooLarge = false
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        tooLarge = true
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (tooLarge) {
+        reject(new AuthError('Request body is too large.', 413))
+        return
+      }
+      const text = Buffer.concat(chunks).toString('utf8').trim()
+      if (!text) {
+        resolve({})
+        return
+      }
+      try {
+        resolve(JSON.parse(text))
+      } catch {
+        reject(new AuthError('Invalid JSON body.', 400))
+      }
+    })
+    req.on('error', () => reject(new AuthError('Could not read request body.', 400)))
+  })
+}
+
+async function handleAuthRequest(req, res, pathname) {
+  applyCors(req, res)
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204)
+    res.end()
+    return
+  }
+  try {
+    if (pathname === '/auth/google' && req.method === 'POST') {
+      assertAuthConfigured()
+      const body = await readJsonBody(req)
+      const verified = await verifyGoogleCredential(body.credential)
+      const user = await upsertUser(verified)
+      const session = createSessionToken(user)
+      sendJson(res, 200, { token: session.token, user, expiresAt: session.expiresAt })
+      return
+    }
+    if (pathname === '/auth/me' && req.method === 'GET') {
+      assertAuthConfigured()
+      const header = String(req.headers.authorization || '')
+      if (!header.startsWith('Bearer ')) {
+        throw new AuthError('Missing session token.', 401)
+      }
+      const session = verifySessionToken(header.slice(7).trim())
+      const user = await findUserByEmail(session.email)
+      if (!user) throw new AuthError('Session is no longer valid. Sign in again.', 401)
+      sendJson(res, 200, { user, expiresAt: session.exp })
+      return
+    }
+    sendJson(res, 404, { error: 'Not found.' })
+  } catch (err) {
+    const status = err instanceof AuthError ? err.status : 500
+    const message =
+      err instanceof AuthError ? err.message : 'Authentication failed. Try again.'
+    if (status >= 500) console.error('Auth error:', err)
+    sendJson(res, status, { error: message })
+  }
+}
+
+const httpServer = http.createServer(async (req, res) => {
+  let pathname = req.url || '/'
+  try {
+    pathname = new URL(req.url || '/', 'http://localhost').pathname
+  } catch {
+    pathname = req.url || '/'
+  }
+  if (pathname === '/auth' || pathname.startsWith('/auth/')) {
+    await handleAuthRequest(req, res, pathname)
+    return
+  }
+  if (pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' })
     res.end('ok')
     return
@@ -216,7 +337,24 @@ const httpServer = http.createServer((req, res) => {
 
 attachRelay(httpServer)
 
-httpServer.listen(PORT, HOST, () => {
-  console.log(`Wonder Broadcast relay listening on ${HOST}:${PORT}`)
-  console.log(`WebSocket endpoint: ws://localhost:${PORT}/rtmp-relay`)
-})
+async function start() {
+  const authState = getAuthConfigState()
+  if (authState.configured && isDatabaseConfigured()) {
+    try {
+      await initDatabase()
+      console.log('Auth database ready.')
+    } catch (err) {
+      console.error('Failed to initialize auth database:', err.message)
+    }
+  } else {
+    console.warn(
+      `Auth is not configured. Missing: ${authState.missing.join(', ') || 'DATABASE_URL'}.`,
+    )
+  }
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`Wonder Broadcast relay listening on ${HOST}:${PORT}`)
+    console.log(`WebSocket endpoint: ws://localhost:${PORT}/rtmp-relay`)
+  })
+}
+
+start()

@@ -55,8 +55,9 @@ import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
-import { loadSession, signOut } from './auth.js'
+import { loadSession, signOut, verifySession } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
+
 import {
   checkServerReachable,
   createPreviewStream,
@@ -5351,6 +5352,24 @@ export default function App() {
     signOut()
     setSession(null)
   }
+  useEffect(() => {
+    if (!session?.token) return undefined
+    let active = true
+    verifySession(session)
+      .then((next) => {
+        if (active) setSession(next)
+      })
+      .catch((err) => {
+        if (!active) return
+        if (err?.status === 401 || err?.status === 403) {
+          signOut()
+          setSession(null)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   if (!session) return <LoginGate onSignIn={setSession} />
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }

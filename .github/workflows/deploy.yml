@@ -27,7 +27,7 @@ jobs:
       - run: npm run build
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-          VITE_ALLOWED_EMAILS: ${{ vars.VITE_ALLOWED_EMAILS }}
+          VITE_AUTH_API_URL: ${{ vars.VITE_AUTH_API_URL }}
       - uses: actions/configure-pages@v5
         with:
           enablement: true

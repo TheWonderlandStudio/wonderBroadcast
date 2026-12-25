@@ -19,8 +19,8 @@ async function createSegmenter(modelUrl, delegate) {
       delegate,
     },
     runningMode: 'VIDEO',
-    outputCategoryMask: false,
-    outputConfidenceMasks: true,
+    outputCategoryMask: true,
+    outputConfidenceMasks: false,
   })
 }
 
@@ -123,18 +123,21 @@ export async function removeCameraBackground(rawStream) {
         result = null
       }
 
-      const confMask = result?.confidenceMasks?.[0]
-      if (confMask) {
+      const catMask = result?.categoryMask
+      if (catMask) {
         try {
-          const mw = confMask.width
-          const mh = confMask.height
-          const conf = confMask.getAsFloat32Array()
+          const mw = catMask.width
+          const mh = catMask.height
+          const raw = catMask.getAsUint8Array()
 
-          if (mw !== maskW || mh !== maskH || !smooth || smooth.length !== conf.length) {
+          if (mw !== maskW || mh !== maskH || !smooth || smooth.length !== raw.length) {
             maskW = mw
             maskH = mh
-            smooth = new Float32Array(conf.length)
-            smooth.set(conf)
+            smooth = new Float32Array(raw.length)
+            for (let i = 0; i < raw.length; i += 1) {
+              // Category mask: 0 = person, 255 = background.
+              smooth[i] = raw[i] === 0 ? 1 : 0
+            }
             if (maskCanvas.width !== mw || maskCanvas.height !== mh) {
               maskCanvas.width = mw
               maskCanvas.height = mh
@@ -142,17 +145,18 @@ export async function removeCameraBackground(rawStream) {
             lastData = maskCtx.createImageData(mw, mh)
           }
 
-          // Temporal smoothing: follow the person quickly, fade out slowly to reduce edge flicker.
           const data = smooth
-          for (let i = 0; i < conf.length; i += 1) {
-            const v = conf[i]
-            data[i] = v > data[i] ? data[i] + (v - data[i]) * 0.65 : data[i] + (v - data[i]) * 0.22
+          for (let i = 0; i < raw.length; i += 1) {
+            const target = raw[i] === 0 ? 1 : 0
+            // Temporal smoothing: follow person quickly, fade out slowly.
+            data[i] = target > data[i]
+              ? data[i] + (target - data[i]) * 0.7
+              : data[i] + (target - data[i]) * 0.25
           }
 
           const image = lastData
           for (let i = 0; i < data.length; i += 1) {
-            // Soft edge threshold from the confidence value for cleaner, anti-aliased edges.
-            const a = smoothstep(0.35, 0.72, data[i])
+            const a = smoothstep(0.4, 0.6, data[i])
             image.data[i * 4] = 255
             image.data[i * 4 + 1] = 255
             image.data[i * 4 + 2] = 255
@@ -163,14 +167,14 @@ export async function removeCameraBackground(rawStream) {
           ctx.globalCompositeOperation = 'destination-in'
           ctx.imageSmoothingEnabled = true
           ctx.imageSmoothingQuality = 'high'
-          ctx.filter = 'blur(1.2px)'
+          ctx.filter = 'blur(1px)'
           ctx.drawImage(maskCanvas, 0, 0, width, height)
           ctx.filter = 'none'
           ctx.globalCompositeOperation = 'source-over'
         } catch (e) {
         } finally {
           try {
-            confMask.close()
+            catMask.close()
           } catch (e) {}
         }
       }

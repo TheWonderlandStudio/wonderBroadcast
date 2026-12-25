@@ -118,7 +118,7 @@ export async function removeCameraBackground(rawStream) {
             image.data[i * 4] = 255
             image.data[i * 4 + 1] = 255
             image.data[i * 4 + 2] = 255
-            image.data[i * 4 + 3] = data[i] === 0 ? 0 : 255
+            image.data[i * 4 + 3] = data[i] === 0 ? 255 : 0
           }
           maskCtx.putImageData(image, 0, 0)
           ctx.globalCompositeOperation = 'destination-in'

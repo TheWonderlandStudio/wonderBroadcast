@@ -1,0 +1,281 @@
+const DEFAULT_TEXT = {
+  fontFamily: 'sans-serif',
+  fontSize: 24,
+  fontWeight: 400,
+  fontStyle: 'normal',
+  color: '#ffffff',
+  textAlign: 'left',
+}
+
+function drawText(ctx, source) {
+  const style = { ...DEFAULT_TEXT, ...(source.style || {}) }
+  const weight = style.fontWeight >= 600 ? 700 : 400
+  ctx.font = `${style.fontStyle} ${weight} ${style.fontSize}px ${style.fontFamily}`
+  ctx.fillStyle = style.color
+  ctx.textBaseline = 'top'
+  const lines = String(source.text || '').split('\n')
+  const lineHeight = style.fontSize * 1.25
+  let maxW = 1
+  lines.forEach((line) => {
+    maxW = Math.max(maxW, ctx.measureText(line).width)
+  })
+  const naturalW = Math.max(1, Math.ceil(maxW))
+  const naturalH = Math.max(1, Math.ceil(lines.length * lineHeight))
+  ctx.textAlign = style.textAlign || 'left'
+  const ax =
+    style.textAlign === 'center' ? naturalW / 2 : style.textAlign === 'right' ? naturalW : 0
+  lines.forEach((line, i) => {
+    ctx.fillText(line, ax, i * lineHeight)
+  })
+  return { naturalW, naturalH }
+}
+
+function drawBadge(ctx, source, w, h) {
+  ctx.fillStyle = 'rgba(30, 30, 30, 0.85)'
+  const r = Math.min(16, h / 4)
+  ctx.beginPath()
+  ctx.roundRect(0, 0, w, h, r)
+  ctx.fill()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `600 ${Math.max(12, Math.min(32, h * 0.45))}px sans-serif`
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'left'
+  ctx.fillText(String(source.name || ''), Math.min(16, w * 0.05), h / 2)
+}
+
+function drawBrowserPlaceholder(ctx, source, w, h) {
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(0, 0, w, h)
+  ctx.fillStyle = '#333333'
+  ctx.font = `600 ${Math.max(12, Math.min(32, h * 0.2))}px sans-serif`
+  ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+  ctx.fillText(String(source.name || 'Browser'), w / 2, h / 2)
+}
+
+function drawSource(ctx, source, previewEl) {
+  const t = {
+    x: 0,
+    y: 0,
+    width: 640,
+    height: 360,
+    rotation: 0,
+    opacity: 100,
+    ...(source.transform || {}),
+  }
+  const crop = { left: 0, right: 0, top: 0, bottom: 0, ...(t.crop || {}) }
+  const contentW = t.width + crop.left + crop.right
+  const contentH = t.height + crop.top + crop.bottom
+  if (contentW <= 0 || contentH <= 0 || t.width <= 0 || t.height <= 0) return
+
+  ctx.save()
+  ctx.globalAlpha = Math.min(1, Math.max(0, t.opacity / 100))
+  ctx.translate(t.x + t.width / 2, t.y + t.height / 2)
+  ctx.rotate((t.rotation * Math.PI) / 180)
+  ctx.translate(-t.width / 2, -t.height / 2)
+  ctx.beginPath()
+  ctx.rect(0, 0, t.width, t.height)
+  ctx.clip()
+  ctx.translate(-crop.left, -crop.top)
+
+  if (source.type === 'text') {
+    const style = { ...DEFAULT_TEXT, ...(source.style || {}) }
+    const lines = String(source.text || '').split('\n')
+    ctx.save()
+    const measure = document.createElement('canvas').getContext('2d')
+    measure.font = `${style.fontStyle} ${style.fontWeight >= 600 ? 700 : 400} ${style.fontSize}px ${style.fontFamily}`
+    let maxW = 1
+    lines.forEach((line) => {
+      maxW = Math.max(maxW, measure.measureText(line).width)
+    })
+    const naturalW = Math.max(1, Math.ceil(maxW))
+    const naturalH = Math.max(1, Math.ceil(lines.length * style.fontSize * 1.25))
+    ctx.scale(contentW / naturalW, contentH / naturalH)
+    drawText(ctx, source)
+    ctx.restore()
+  } else if (source.type === 'audio' || source.type === 'mic') {
+    drawBadge(ctx, source, contentW, contentH)
+  } else if (source.type === 'browser') {
+    drawBrowserPlaceholder(ctx, source, contentW, contentH)
+  } else {
+    const el = previewEl?.querySelector(
+      `[data-preview-source="${source.id}"] video, [data-preview-source="${source.id}"] img, [data-preview-source="${source.id}"] canvas`,
+    )
+    if (el) {
+      const tag = el.tagName ? el.tagName.toLowerCase() : ''
+      if (tag === 'video') {
+        if (el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0) {
+          ctx.drawImage(el, 0, 0, contentW, contentH)
+        }
+      } else {
+        ctx.drawImage(el, 0, 0, contentW, contentH)
+      }
+    }
+  }
+  ctx.restore()
+}
+
+export function createPreviewStream({ canvas, getScene, getAudioStream }) {
+  const out = document.createElement('canvas')
+  out.width = Math.max(2, Math.round(canvas?.width || 1280))
+  out.height = Math.max(2, Math.round(canvas?.height || 720))
+  const ctx = out.getContext('2d', { alpha: false })
+  let raf = null
+
+  const draw = () => {
+    ctx.fillStyle = canvas?.bg || '#000000'
+    ctx.fillRect(0, 0, out.width, out.height)
+    const scene = getScene && getScene()
+    const previewEl = document.querySelector('[data-preview]')
+    if (scene) {
+      const list = scene.sources || []
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        const s = list[i]
+        if (s.visible === false) continue
+        drawSource(ctx, s, previewEl)
+      }
+    }
+    raf = requestAnimationFrame(draw)
+  }
+  draw()
+
+  const stream = out.captureStream(30)
+  const audio = getAudioStream && getAudioStream()
+  if (audio && typeof audio.getAudioTracks === 'function') {
+    audio.getAudioTracks().forEach((track) => {
+      try {
+        stream.addTrack(track.clone())
+      } catch (e) {}
+    })
+  }
+
+  return {
+    stream,
+    stop: () => {
+      if (raf != null) cancelAnimationFrame(raf)
+      raf = null
+      stream.getTracks().forEach((t) => t.stop())
+    },
+  }
+}
+
+function relayUrl() {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${proto}//${window.location.host}/rtmp-relay`
+}
+
+export function checkServerReachable(server) {
+  return new Promise((resolve) => {
+    let ws
+    try {
+      ws = new WebSocket(relayUrl())
+    } catch (e) {
+      resolve({ ok: false, message: 'Relay connection failed.' })
+      return
+    }
+    let settled = false
+    const finish = (res) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      try {
+        ws.close()
+      } catch (e) {}
+      resolve(res)
+    }
+    const timer = setTimeout(
+      () => finish({ ok: false, message: 'Check timed out. Server did not respond.' }),
+      12000,
+    )
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'check', server }))
+    ws.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data)
+        if (msg.type === 'check-result') {
+          finish({ ok: Boolean(msg.ok), message: msg.message || '' })
+        }
+      } catch (err) {}
+    }
+    ws.onerror = () =>
+      finish({ ok: false, message: 'Relay server is not running. Start the app with npm run dev.' })
+  })
+}
+
+export function startRelayStream({ server, key, stream, onEvent }) {
+  const ws = new WebSocket(relayUrl())
+  ws.binaryType = 'arraybuffer'
+  let recorder = null
+  let closed = false
+
+  const cleanup = () => {
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop()
+      } catch (e) {}
+    }
+    recorder = null
+  }
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'start', server, key }))
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+      ? 'video/webm;codecs=vp8,opus'
+      : MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : 'video/webm'
+    try {
+      recorder = new MediaRecorder(stream, {
+        mimeType: mime,
+        videoBitsPerSecond: 2500000,
+        audioBitsPerSecond: 128000,
+      })
+    } catch (e) {
+      onEvent && onEvent({ type: 'ended', code: 1, message: `Recorder failed: ${e.message}` })
+      return
+    }
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0 && ws.readyState === WebSocket.OPEN) {
+        ws.send(e.data)
+      }
+    }
+    recorder.onerror = () => {
+      onEvent && onEvent({ type: 'ended', code: 1, message: 'Media recorder error.' })
+    }
+    recorder.start(500)
+    onEvent && onEvent({ type: 'recording' })
+  }
+
+  ws.onmessage = (e) => {
+    let msg
+    try {
+      msg = JSON.parse(e.data)
+    } catch (err) {
+      return
+    }
+    if (msg.type === 'started' && onEvent) onEvent({ type: 'started' })
+    if (msg.type === 'ended' && onEvent) onEvent({ type: 'ended', code: msg.code, message: msg.message })
+  }
+
+  ws.onerror = () => {
+    if (closed) return
+    onEvent && onEvent({ type: 'ended', code: 1, message: 'Relay connection failed.' })
+  }
+
+  ws.onclose = () => {
+    cleanup()
+  }
+
+  return {
+    stop: () => {
+      if (closed) return
+      closed = true
+      cleanup()
+      try {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'stop' }))
+          ws.close()
+        }
+      } catch (e) {}
+    },
+  }
+}

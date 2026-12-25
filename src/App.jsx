@@ -11,12 +11,18 @@ import AudiotrackIcon from '@mui/icons-material/Audiotrack'
 import MicIcon from '@mui/icons-material/Mic'
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward'
 import DeleteIcon from '@mui/icons-material/Delete'
+import FacebookIcon from '@mui/icons-material/Facebook'
+import InstagramIcon from '@mui/icons-material/Instagram'
+import LinkedInIcon from '@mui/icons-material/LinkedIn'
+import XIcon from '@mui/icons-material/X'
+import YouTubeIcon from '@mui/icons-material/YouTube'
 import FormatAlignCenterIcon from '@mui/icons-material/FormatAlignCenter'
 import FormatAlignLeftIcon from '@mui/icons-material/FormatAlignLeft'
 import FormatAlignRightIcon from '@mui/icons-material/FormatAlignRight'
 import FormatBoldIcon from '@mui/icons-material/FormatBold'
 import FormatItalicIcon from '@mui/icons-material/FormatItalic'
 import ImageIcon from '@mui/icons-material/Image'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import LanguageIcon from '@mui/icons-material/Language'
 import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
@@ -31,7 +37,10 @@ import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import VolumeOffIcon from '@mui/icons-material/VolumeOff'
 import VolumeUpIcon from '@mui/icons-material/VolumeUp'
 import HearingIcon from '@mui/icons-material/Hearing'
+import PauseIcon from '@mui/icons-material/Pause'
+import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import IconButton from '@mui/material/IconButton'
+import InputAdornment from '@mui/material/InputAdornment'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
@@ -41,7 +50,9 @@ import Select from '@mui/material/Select'
 import Slider from '@mui/material/Slider'
 import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
+import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
+import { checkServerReachable, createPreviewStream, startRelayStream } from './stream.js'
 
 const MIN_HEIGHT = 80
 const DEFAULT_HEIGHT = 300
@@ -200,39 +211,42 @@ function SceneGrid({
         }}
       >
         {scenes.map((scene) => (
+          <Hint key={scene.id} title="Click to select, right-click for options">
+            <Box
+              data-scene-id={scene.id}
+              data-selected={selectedId === scene.id || undefined}
+              onClick={() => onSelect(scene.id)}
+              sx={{
+                ...tileSx,
+                cursor: 'context-menu',
+                ...(selectedId === scene.id && selectedSx),
+              }}
+            >
+              {scene.name}
+            </Box>
+          </Hint>
+        ))}
+        <Hint title="Add scene">
           <Box
-            key={scene.id}
-            data-scene-id={scene.id}
-            data-selected={selectedId === scene.id || undefined}
-            onClick={() => onSelect(scene.id)}
+            component="button"
+            type="button"
+            aria-label="Add scene"
+            onClick={onAdd}
             sx={{
               ...tileSx,
-              cursor: 'context-menu',
-              ...(selectedId === scene.id && selectedSx),
+              cursor: 'pointer',
+              borderStyle: 'dashed',
+              bgcolor: 'transparent',
+              color: 'rgba(255, 255, 255, 0.7)',
+              '&:hover': {
+                color: '#ffffff',
+                borderColor: 'rgba(255, 255, 255, 0.5)',
+              },
             }}
           >
-            {scene.name}
+            <AddIcon aria-hidden sx={{ fontSize: 18 }} />
           </Box>
-        ))}
-        <Box
-          component="button"
-          type="button"
-          aria-label="Add scene"
-          onClick={onAdd}
-          sx={{
-            ...tileSx,
-            cursor: 'pointer',
-            borderStyle: 'dashed',
-            bgcolor: 'transparent',
-            color: 'rgba(255, 255, 255, 0.7)',
-            '&:hover': {
-              color: '#ffffff',
-              borderColor: 'rgba(255, 255, 255, 0.5)',
-            },
-          }}
-        >
-          <AddIcon aria-hidden sx={{ fontSize: 18 }} />
-        </Box>
+        </Hint>
       </Box>
       {menu && (
         <Box
@@ -558,49 +572,53 @@ function TextFormatControls({ value, onChange }) {
           >
             Font ({fontOptions.length})
           </Box>
-          <Box
-            component="select"
-            id="text-font"
-            value={value.fontFamily}
-            onChange={(e) => onChange({ fontFamily: e.target.value })}
-            sx={{
-              width: '100%',
-              height: 40,
-              px: 1,
-              bgcolor: 'rgba(255, 255, 255, 0.04)',
-              color: '#ffffff',
-              border: 1,
-              borderColor: 'rgba(255, 255, 255, 0.23)',
-              borderRadius: 1,
-              fontFamily: value.fontFamily,
-              fontSize: 12.5,
-              outline: 'none',
-              cursor: 'pointer',
-              '&:focus': { borderColor: '#90caf9' },
-              '& option': { bgcolor: '#1e1e1e', color: '#ffffff' },
-            }}
-          >
-            {fontOptions.map((f) => (
-              <option key={f.value} value={f.value} style={{ fontFamily: f.value }}>
-                {f.label}
-              </option>
-            ))}
-          </Box>
+          <Hint title="Choose font">
+            <Box
+              component="select"
+              id="text-font"
+              value={value.fontFamily}
+              onChange={(e) => onChange({ fontFamily: e.target.value })}
+              sx={{
+                width: '100%',
+                height: 40,
+                px: 1,
+                bgcolor: 'rgba(255, 255, 255, 0.04)',
+                color: '#ffffff',
+                border: 1,
+                borderColor: 'rgba(255, 255, 255, 0.23)',
+                borderRadius: 1,
+                fontFamily: value.fontFamily,
+                fontSize: 12.5,
+                outline: 'none',
+                cursor: 'pointer',
+                '&:focus': { borderColor: '#90caf9' },
+                '& option': { bgcolor: '#1e1e1e', color: '#ffffff' },
+              }}
+            >
+              {fontOptions.map((f) => (
+                <option key={f.value} value={f.value} style={{ fontFamily: f.value }}>
+                  {f.label}
+                </option>
+              ))}
+            </Box>
+          </Hint>
         </Box>
-        <TextField
-          select
-          size="small"
-          label="Size"
-          value={value.fontSize}
-          onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
-          sx={{ width: 92, flexShrink: 0 }}
-        >
-          {TEXT_SIZES.map((s) => (
-            <MenuItem key={s} value={s}>
-              {s} px
-            </MenuItem>
-          ))}
-        </TextField>
+        <Hint title="Font size">
+          <TextField
+            select
+            size="small"
+            label="Size"
+            value={value.fontSize}
+            onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
+            sx={{ width: 92, flexShrink: 0 }}
+          >
+            {TEXT_SIZES.map((s) => (
+              <MenuItem key={s} value={s}>
+                {s} px
+              </MenuItem>
+            ))}
+          </TextField>
+        </Hint>
       </Box>
       <Box
         sx={{
@@ -611,26 +629,30 @@ function TextFormatControls({ value, onChange }) {
           mt: 1.5,
         }}
       >
-        <ToggleButton
-          size="small"
-          value="bold"
-          selected={bold}
-          aria-label="Bold"
-          onChange={(_, v) => onChange({ fontWeight: v ? 700 : 400 })}
-          sx={{ p: 0.5 }}
-        >
-          <FormatBoldIcon fontSize="small" />
-        </ToggleButton>
-        <ToggleButton
-          size="small"
-          value="italic"
-          selected={italic}
-          aria-label="Italic"
-          onChange={(_, v) => onChange({ fontStyle: v ? 'italic' : 'normal' })}
-          sx={{ p: 0.5 }}
-        >
-          <FormatItalicIcon fontSize="small" />
-        </ToggleButton>
+        <Hint title="Bold">
+          <ToggleButton
+            size="small"
+            value="bold"
+            selected={bold}
+            aria-label="Bold"
+            onChange={(_, v) => onChange({ fontWeight: v ? 700 : 400 })}
+            sx={{ p: 0.5 }}
+          >
+            <FormatBoldIcon fontSize="small" />
+          </ToggleButton>
+        </Hint>
+        <Hint title="Italic">
+          <ToggleButton
+            size="small"
+            value="italic"
+            selected={italic}
+            aria-label="Italic"
+            onChange={(_, v) => onChange({ fontStyle: v ? 'italic' : 'normal' })}
+            sx={{ p: 0.5 }}
+          >
+            <FormatItalicIcon fontSize="small" />
+          </ToggleButton>
+        </Hint>
         <ToggleButtonGroup
           size="small"
           exclusive
@@ -639,53 +661,62 @@ function TextFormatControls({ value, onChange }) {
             if (v) onChange({ textAlign: v })
           }}
         >
-          <ToggleButton value="left" aria-label="Align left" sx={{ p: 0.5 }}>
-            <FormatAlignLeftIcon fontSize="small" />
-          </ToggleButton>
-          <ToggleButton value="center" aria-label="Align center" sx={{ p: 0.5 }}>
-            <FormatAlignCenterIcon fontSize="small" />
-          </ToggleButton>
-          <ToggleButton value="right" aria-label="Align right" sx={{ p: 0.5 }}>
-            <FormatAlignRightIcon fontSize="small" />
-          </ToggleButton>
+          <Hint title="Align left">
+            <ToggleButton value="left" aria-label="Align left" sx={{ p: 0.5 }}>
+              <FormatAlignLeftIcon fontSize="small" />
+            </ToggleButton>
+          </Hint>
+          <Hint title="Align center">
+            <ToggleButton value="center" aria-label="Align center" sx={{ p: 0.5 }}>
+              <FormatAlignCenterIcon fontSize="small" />
+            </ToggleButton>
+          </Hint>
+          <Hint title="Align right">
+            <ToggleButton value="right" aria-label="Align right" sx={{ p: 0.5 }}>
+              <FormatAlignRightIcon fontSize="small" />
+            </ToggleButton>
+          </Hint>
         </ToggleButtonGroup>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, ml: 'auto' }}>
           {TEXT_COLORS.map((c) => (
+            <Hint key={c} title={`Set text color ${c}`}>
+              <Box
+                component="button"
+                type="button"
+                aria-label={`Color ${c}`}
+                onClick={() => onChange({ color: c })}
+                sx={{
+                  width: 18,
+                  height: 18,
+                  p: 0,
+                  borderRadius: '50%',
+                  bgcolor: c,
+                  border: 2,
+                  borderColor:
+                    value.color.toLowerCase() === c ? '#ffffff' : 'rgba(255, 255, 255, 0.25)',
+                  cursor: 'pointer',
+                }}
+              />
+            </Hint>
+          ))}
+          <Hint title="Custom text color">
             <Box
-              key={c}
-              component="button"
-              type="button"
-              aria-label={`Color ${c}`}
-              onClick={() => onChange({ color: c })}
+              component="input"
+              type="color"
+              aria-label="Custom color"
+              value={value.color}
+              onChange={(e) => onChange({ color: e.target.value })}
               sx={{
-                width: 18,
-                height: 18,
+                width: 26,
+                height: 26,
                 p: 0,
-                borderRadius: '50%',
-                bgcolor: c,
-                border: 2,
-                borderColor:
-                  value.color.toLowerCase() === c ? '#ffffff' : 'rgba(255, 255, 255, 0.25)',
+                border: 0,
+                borderRadius: 1,
+                bgcolor: 'transparent',
                 cursor: 'pointer',
               }}
             />
-          ))}
-          <Box
-            component="input"
-            type="color"
-            aria-label="Custom color"
-            value={value.color}
-            onChange={(e) => onChange({ color: e.target.value })}
-            sx={{
-              width: 26,
-              height: 26,
-              p: 0,
-              border: 0,
-              borderRadius: 1,
-              bgcolor: 'transparent',
-              cursor: 'pointer',
-            }}
-          />
+          </Hint>
         </Box>
       </Box>
     </>
@@ -2131,58 +2162,62 @@ function PanelToolbar({
                   >
                     {source.name}
                   </Box>
-                  <Box
-                    component="span"
-                    role="button"
-                    tabIndex={-1}
-                    aria-label={source.visible === false ? 'Show source' : 'Hide source'}
-                    onPointerDown={(e) => {
-                      e.stopPropagation()
-                      e.preventDefault()
-                      onUpdateSource(sceneId, source.id, { visible: source.visible === false })
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      color: 'inherit',
-                      opacity: 0.7,
-                      cursor: 'pointer',
-                      '&:hover': { opacity: 1 },
-                    }}
-                  >
-                    {source.visible === false ? (
-                      <VisibilityOffIcon sx={{ fontSize: 14 }} />
-                    ) : (
-                      <VisibilityIcon sx={{ fontSize: 14 }} />
-                    )}
-                  </Box>
-                  <Box
-                    component="span"
-                    role="button"
-                    tabIndex={-1}
-                    aria-label={source.locked ? 'Unlock source' : 'Lock source'}
-                    onPointerDown={(e) => {
-                      e.stopPropagation()
-                      e.preventDefault()
-                      onUpdateSource(sceneId, source.id, { locked: !source.locked })
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      color: 'inherit',
-                      opacity: 0.7,
-                      cursor: 'pointer',
-                      '&:hover': { opacity: 1 },
-                    }}
-                  >
-                    {source.locked ? (
-                      <LockIcon sx={{ fontSize: 14 }} />
-                    ) : (
-                      <LockOpenIcon sx={{ fontSize: 14 }} />
-                    )}
-                  </Box>
+                  <Hint title={source.visible === false ? 'Show source' : 'Hide source'}>
+                    <Box
+                      component="span"
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={source.visible === false ? 'Show source' : 'Hide source'}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        e.preventDefault()
+                        onUpdateSource(sceneId, source.id, { visible: source.visible === false })
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        color: 'inherit',
+                        opacity: 0.7,
+                        cursor: 'pointer',
+                        '&:hover': { opacity: 1 },
+                      }}
+                    >
+                      {source.visible === false ? (
+                        <VisibilityOffIcon sx={{ fontSize: 14 }} />
+                      ) : (
+                        <VisibilityIcon sx={{ fontSize: 14 }} />
+                      )}
+                    </Box>
+                  </Hint>
+                  <Hint title={source.locked ? 'Unlock source' : 'Lock source'}>
+                    <Box
+                      component="span"
+                      role="button"
+                      tabIndex={-1}
+                      aria-label={source.locked ? 'Unlock source' : 'Lock source'}
+                      onPointerDown={(e) => {
+                        e.stopPropagation()
+                        e.preventDefault()
+                        onUpdateSource(sceneId, source.id, { locked: !source.locked })
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      sx={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        color: 'inherit',
+                        opacity: 0.7,
+                        cursor: 'pointer',
+                        '&:hover': { opacity: 1 },
+                      }}
+                    >
+                      {source.locked ? (
+                        <LockIcon sx={{ fontSize: 14 }} />
+                      ) : (
+                        <LockOpenIcon sx={{ fontSize: 14 }} />
+                      )}
+                    </Box>
+                  </Hint>
                 </Box>
               )
             })}
@@ -2212,53 +2247,73 @@ function PanelToolbar({
             p: 0.75,
           }}
         >
-          <IconButton
-            size="small"
-            aria-label="Add"
-            aria-haspopup="menu"
-            aria-expanded={Boolean(addMenu)}
-            disabled={sceneId == null}
-            onClick={openAddMenu}
-            sx={{ ...toolbarBtnSx, p: 0.25 }}
-          >
-            <AddIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label="Delete"
-            disabled={selectedId == null}
-            onClick={handleRemove}
-            sx={{ ...toolbarBtnSx, p: 0.25 }}
-          >
-            <DeleteIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label="Settings"
-            disabled={selectedSource == null}
-            onClick={() => setSettingsOpen(true)}
-            sx={{ ...toolbarBtnSx, p: 0.25 }}
-          >
-            <SettingsIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label="Move up"
-            disabled={selectedIndex <= 0 || selectedSource?.locked}
-            onClick={() => onMoveSource(sceneId, selectedId, -1)}
-            sx={{ ...toolbarBtnSx, p: 0.25 }}
-          >
-            <ArrowUpwardIcon fontSize="small" />
-          </IconButton>
-          <IconButton
-            size="small"
-            aria-label="Move down"
-            disabled={selectedIndex < 0 || selectedIndex >= sources.length - 1 || selectedSource?.locked}
-            onClick={() => onMoveSource(sceneId, selectedId, 1)}
-            sx={{ ...toolbarBtnSx, p: 0.25 }}
-          >
-            <ArrowDownwardIcon fontSize="small" />
-          </IconButton>
+          <Hint title="Add source">
+            <Box component="span" sx={{ display: 'inline-flex' }}>
+              <IconButton
+                size="small"
+                aria-label="Add"
+                aria-haspopup="menu"
+                aria-expanded={Boolean(addMenu)}
+                disabled={sceneId == null}
+                onClick={openAddMenu}
+                sx={{ ...toolbarBtnSx, p: 0.25 }}
+              >
+                <AddIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          </Hint>
+          <Hint title="Delete source">
+            <Box component="span" sx={{ display: 'inline-flex' }}>
+              <IconButton
+                size="small"
+                aria-label="Delete"
+                disabled={selectedId == null}
+                onClick={handleRemove}
+                sx={{ ...toolbarBtnSx, p: 0.25 }}
+              >
+                <DeleteIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          </Hint>
+          <Hint title="Source settings">
+            <Box component="span" sx={{ display: 'inline-flex' }}>
+              <IconButton
+                size="small"
+                aria-label="Settings"
+                disabled={selectedSource == null}
+                onClick={() => setSettingsOpen(true)}
+                sx={{ ...toolbarBtnSx, p: 0.25 }}
+              >
+                <SettingsIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          </Hint>
+          <Hint title="Move source up">
+            <Box component="span" sx={{ display: 'inline-flex' }}>
+              <IconButton
+                size="small"
+                aria-label="Move up"
+                disabled={selectedIndex <= 0 || selectedSource?.locked}
+                onClick={() => onMoveSource(sceneId, selectedId, -1)}
+                sx={{ ...toolbarBtnSx, p: 0.25 }}
+              >
+                <ArrowUpwardIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          </Hint>
+          <Hint title="Move source down">
+            <Box component="span" sx={{ display: 'inline-flex' }}>
+              <IconButton
+                size="small"
+                aria-label="Move down"
+                disabled={selectedIndex < 0 || selectedIndex >= sources.length - 1 || selectedSource?.locked}
+                onClick={() => onMoveSource(sceneId, selectedId, 1)}
+                sx={{ ...toolbarBtnSx, p: 0.25 }}
+              >
+                <ArrowDownwardIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          </Hint>
         </Box>
       </Box>
       {dialogType && (
@@ -2463,6 +2518,49 @@ const CANVAS_PRESETS = [
 ]
 
 const MIN_SOURCE_SIZE = 10
+
+const isMediaSource = (s) =>
+  Boolean(s) && Boolean(s.url) && (s.type === 'audio' || s.type === 'video')
+
+const getPreviewMediaEl = (sourceId) =>
+  document.querySelector(
+    `[data-preview-source="${sourceId}"] video, [data-preview-source="${sourceId}"] audio`,
+  )
+
+const formatMediaTime = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
+  const total = Math.floor(seconds)
+  const m = Math.floor(total / 60)
+  const s = total % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+const togglePreviewMedia = (sourceId) => {
+  const el = getPreviewMediaEl(sourceId)
+  if (!el) return
+  if (el.paused || el.ended) {
+    const p = el.play()
+    if (p && typeof p.catch === 'function') p.catch(() => {})
+  } else {
+    el.pause()
+  }
+}
+
+const seekPreviewMedia = (sourceId, time) => {
+  const el = getPreviewMediaEl(sourceId)
+  if (!el || !Number.isFinite(el.duration)) return
+  el.currentTime = Math.max(0, Math.min(el.duration, time))
+}
+
+const restartPreviewMedia = (sourceId) => {
+  const el = getPreviewMediaEl(sourceId)
+  if (!el) return
+  try {
+    el.currentTime = 0
+  } catch (e) {}
+  const p = el.play()
+  if (p && typeof p.catch === 'function') p.catch(() => {})
+}
 
 const PREVIEW_HANDLES = [
   { id: 'nw', sx: -1, sy: -1, hx: 0, hy: 0, cursor: 'nwse-resize' },
@@ -2812,44 +2910,47 @@ function PreviewSource({
               pointerEvents: 'none',
             }}
           />
-          <Box
-            data-handle="rotate"
-            onPointerDown={(e) => onRotateStart(e, source)}
-            sx={{
-              position: 'absolute',
-              left: '50%',
-              top: -rotateOffset,
-              width: handleSize * 1.3,
-              height: handleSize * 1.3,
-              bgcolor: '#90caf9',
-              border: `${1 / scale}px solid #0d1b2a`,
-              borderRadius: '50%',
-              transform: 'translate(-50%, -50%)',
-              cursor: 'grab',
-              touchAction: 'none',
-              '&:hover': { bgcolor: '#ffffff' },
-            }}
-          />
-          {PREVIEW_HANDLES.map((h) => (
+          <Hint title="Drag to rotate">
             <Box
-              key={h.id}
-              data-handle={h.id}
-              onPointerDown={(e) => onResizeStart(e, source, h)}
+              data-handle="rotate"
+              onPointerDown={(e) => onRotateStart(e, source)}
               sx={{
                 position: 'absolute',
-                left: `${h.hx * 100}%`,
-                top: `${h.hy * 100}%`,
-                width: handleSize,
-                height: handleSize,
+                left: '50%',
+                top: -rotateOffset,
+                width: handleSize * 1.3,
+                height: handleSize * 1.3,
                 bgcolor: '#90caf9',
                 border: `${1 / scale}px solid #0d1b2a`,
                 borderRadius: '50%',
                 transform: 'translate(-50%, -50%)',
-                cursor: h.cursor,
+                cursor: 'grab',
                 touchAction: 'none',
                 '&:hover': { bgcolor: '#ffffff' },
               }}
             />
+          </Hint>
+          {PREVIEW_HANDLES.map((h) => (
+            <Hint key={h.id} title="Drag to resize">
+              <Box
+                data-handle={h.id}
+                onPointerDown={(e) => onResizeStart(e, source, h)}
+                sx={{
+                  position: 'absolute',
+                  left: `${h.hx * 100}%`,
+                  top: `${h.hy * 100}%`,
+                  width: handleSize,
+                  height: handleSize,
+                  bgcolor: '#90caf9',
+                  border: `${1 / scale}px solid #0d1b2a`,
+                  borderRadius: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  cursor: h.cursor,
+                  touchAction: 'none',
+                  '&:hover': { bgcolor: '#ffffff' },
+                }}
+              />
+            </Hint>
           ))}
         </>
       )}
@@ -3276,6 +3377,34 @@ function Preview({
           boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
         }}
       >
+        {isMediaSource(menuSource) && (
+          <>
+            <Box
+              component="button"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                togglePreviewMedia(menuSource.id)
+                setMenu(null)
+              }}
+              sx={menuItemSx}
+            >
+              Play / Pause
+            </Box>
+            <Box
+              component="button"
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                restartPreviewMedia(menuSource.id)
+                setMenu(null)
+              }}
+              sx={menuItemSx}
+            >
+              Restart
+            </Box>
+          </>
+        )}
         <Box
           component="button"
           type="button"
@@ -3558,6 +3687,7 @@ function Parts({
             {i === 3 && fourthPanel}
           </Box>
           {i < count - 1 && (
+            <Hint title={`Drag to resize ${panelName(i)} and ${panelName(i + 1)} panels`}>
             <Box
               role="separator"
               aria-orientation="vertical"
@@ -3586,6 +3716,7 @@ function Parts({
                 },
               }}
             />
+            </Hint>
           )}
         </Fragment>
       ))}
@@ -3598,7 +3729,12 @@ function releaseSource(source) {
   if (source.url) URL.revokeObjectURL(source.url)
 }
 
-function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} }) {
+function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, onAudioStream = () => {} }) {
+  const streamDestRef = useRef(null)
+  const onAudioStreamRef = useRef(onAudioStream)
+  useEffect(() => {
+    onAudioStreamRef.current = onAudioStream
+  }, [onAudioStream])
   const [tracks, setTracks] = useState([
     { id: 'main', name: 'Main Audio', volume: 80, muted: false },
     { id: 'mic', name: 'Mic/Aux', volume: 60, muted: false },
@@ -3671,6 +3807,9 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
         analyser.fftSize = 256
         src.connect(gain)
         gain.connect(analyser)
+        if (streamDestRef.current) {
+          try { gain.connect(streamDestRef.current) } catch (e) {}
+        }
         micAnalyserRef.current = analyser
       })
       .catch(() => {})
@@ -3706,6 +3845,9 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
       const mt = tracksRef.current.find((t) => t.id === 'main')
       gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 80) / 100
       mainGainRef.current = gain
+      if (streamDestRef.current) {
+        try { gain.connect(streamDestRef.current) } catch (e) {}
+      }
       const analyser = ctx.createAnalyser()
       analyser.fftSize = 256
       gain.connect(analyser)
@@ -3758,6 +3900,9 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     let cancelled = false
     const ctx = new (window.AudioContext || window.webkitAudioContext)()
     audioContextRef.current = ctx
+    const streamDest = ctx.createMediaStreamDestination()
+    streamDestRef.current = streamDest
+    onAudioStreamRef.current?.(streamDest.stream)
     const resume = () => { if (ctx.state === 'suspended') ctx.resume().catch(() => {}) }
     resume()
     window.addEventListener('pointerdown', resume)
@@ -3781,6 +3926,9 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
         analyser.fftSize = 256
         src.connect(gain)
         gain.connect(analyser)
+        if (streamDestRef.current) {
+          try { gain.connect(streamDestRef.current) } catch (e) {}
+        }
         micAnalyserRef.current = analyser
         navigator.mediaDevices.enumerateDevices().then((devices) => {
           const inputs = devices.filter((d) => d.kind === 'audioinput')
@@ -3843,6 +3991,61 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
       mainGainRef.current = null
     }
   }, [])
+  const [mediaInfo, setMediaInfo] = useState({})
+  useEffect(() => {
+    const sync = () => {
+      const next = {}
+      ;(sourcesRef.current || []).forEach((s) => {
+        if (!isMediaSource(s)) return
+        const el = getPreviewMediaEl(s.id)
+        next[s.id] = {
+          playing: Boolean(el && !el.paused && !el.ended),
+          current: el && Number.isFinite(el.currentTime) ? el.currentTime : 0,
+          duration: el && Number.isFinite(el.duration) ? el.duration : 0,
+        }
+      })
+      setMediaInfo((prev) => {
+        const keys = Object.keys(next)
+        if (keys.length !== Object.keys(prev).length) return next
+        const same = keys.every((k) => {
+          const a = prev[k]
+          const b = next[k]
+          return (
+            a &&
+            a.playing === b.playing &&
+            a.duration === b.duration &&
+            Math.abs(a.current - b.current) < 0.05
+          )
+        })
+        return same ? prev : next
+      })
+    }
+    sync()
+    const syncInterval = setInterval(sync, 200)
+    return () => clearInterval(syncInterval)
+  }, [])
+  const [mediaMenu, setMediaMenu] = useState(null)
+  const mediaMenuRef = useRef(null)
+  useEffect(() => {
+    if (!mediaMenu) return
+    const onPointerDown = (e) => {
+      if (mediaMenuRef.current && !mediaMenuRef.current.contains(e.target)) {
+        setMediaMenu(null)
+      }
+    }
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMediaMenu(null)
+    }
+    window.addEventListener('pointerdown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [mediaMenu])
+  const mediaMenuSource = mediaMenu
+    ? sources.find((s) => s.id === mediaMenu.sourceId)
+    : null
   const updateTrack = (id, patch) =>
     setTracks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
   const mainTrack = tracks.find((t) => t.id === 'main')
@@ -3860,11 +4063,18 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     },
     ...sources.map((s) => ({
       key: s.id,
+      sourceId: s.id,
       name: s.name,
       volume: Math.round((typeof s.volume === 'number' ? s.volume : 1) * 100),
       muted: s.muted === true,
       level: levels.bySource?.[s.id] ?? 0,
       icon: AudiotrackIcon,
+      isMedia: isMediaSource(s),
+      playing: mediaInfo[s.id]?.playing === true,
+      mediaCurrent: mediaInfo[s.id]?.current ?? 0,
+      mediaDuration: mediaInfo[s.id]?.duration ?? 0,
+      onPlayPause: () => togglePreviewMedia(s.id),
+      onSeek: (t) => seekPreviewMedia(s.id, t),
       onVolume: (v) => onUpdateSource(sceneId, s.id, { volume: v / 100 }),
       onMute: () => onUpdateSource(sceneId, s.id, { muted: !(s.muted === true) }),
     })),
@@ -3880,6 +4090,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
     },
   ]
   return (
+    <>
     <Box
       sx={{
         height: '100%',
@@ -3896,6 +4107,15 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
       {rows.map((row) => (
         <Box
           key={row.key}
+          onContextMenu={(e) => {
+            if (!row.isMedia) return
+            e.preventDefault()
+            setMediaMenu({
+              x: Math.max(8, Math.min(e.clientX, window.innerWidth - 170)),
+              y: Math.max(8, Math.min(e.clientY, window.innerHeight - 100)),
+              sourceId: row.sourceId,
+            })
+          }}
           sx={{
             display: 'flex',
             flexDirection: 'column',
@@ -3910,81 +4130,591 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {} })
             <row.icon fontSize="small" />
             <Box sx={{ fontSize: 10, lineHeight: 1.2, flex: 1, whiteSpace: 'normal', wordBreak: 'break-word' }}>{row.name}</Box>
             {row.key === 'mic' && (
-              <Select
-                size="small"
-                value={selectedMic}
-                onChange={(e) => setSelectedMic(e.target.value)}
-                sx={{ fontSize: 10, color: '#fff', width: 90, minWidth: 0, mr: 0.5 }}
-              >
-                {micDevices.map((d) => (
-                  <MenuItem key={d.deviceId} value={d.deviceId} sx={{ fontSize: 10 }}>
-                    {d.label || 'Microphone'}
-                  </MenuItem>
-                ))}
-              </Select>
+              <Hint title="Select microphone">
+                <Select
+                  size="small"
+                  value={selectedMic}
+                  onChange={(e) => setSelectedMic(e.target.value)}
+                  sx={{ fontSize: 10, color: '#fff', width: 90, minWidth: 0, mr: 0.5 }}
+                >
+                  {micDevices.map((d) => (
+                    <MenuItem key={d.deviceId} value={d.deviceId} sx={{ fontSize: 10 }}>
+                      {d.label || 'Microphone'}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </Hint>
             )}
             <Box sx={{ fontSize: 11, opacity: 0.8, mr: 0.5 }}>{row.volume}%</Box>
-            <IconButton
-              size="small"
-              onClick={row.onMute}
-              sx={{ color: row.muted ? '#f44336' : 'rgba(255,255,255,0.75)', p: 0.25 }}
-            >
-              {row.muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
-            </IconButton>
-            {row.key === 'main' && (
+            {row.isMedia && (
+              <Hint title={row.playing ? 'Pause' : 'Play'}>
+                <IconButton
+                  size="small"
+                  aria-label={row.playing ? `Pause ${row.name}` : `Play ${row.name}`}
+                  onClick={row.onPlayPause}
+                  sx={{ color: 'rgba(255,255,255,0.75)', p: 0.25, mr: 0.25 }}
+                >
+                  {row.playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+                </IconButton>
+              </Hint>
+            )}
+            <Hint title={row.muted ? 'Unmute' : 'Mute'}>
               <IconButton
                 size="small"
-                onClick={() => setMonitor((m) => !m)}
-                sx={{
-                  position: 'absolute',
-                  bottom: 8,
-                  left: 8,
-                  zIndex: 5,
-                  color: monitor ? '#4caf50' : 'rgba(255,255,255,0.75)',
-                  p: 0.5,
-                  bgcolor: '#232323',
-                  borderRadius: '50%',
-                  boxShadow: 'none',
-                  '&:hover': { bgcolor: '#2d2d2d' },
-                }}
+                aria-label={row.muted ? `Unmute ${row.name}` : `Mute ${row.name}`}
+                onClick={row.onMute}
+                sx={{ color: row.muted ? '#f44336' : 'rgba(255,255,255,0.75)', p: 0.25 }}
               >
-                <HearingIcon fontSize="small" />
+                {row.muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
               </IconButton>
+            </Hint>
+            {row.key === 'main' && (
+              <Hint title={monitor ? 'Stop listening' : 'Listen to master audio'}>
+                <IconButton
+                  size="small"
+                  aria-label={monitor ? 'Stop listening' : 'Listen to master audio'}
+                  onClick={() => setMonitor((m) => !m)}
+                  sx={{
+                    position: 'absolute',
+                    bottom: 8,
+                    left: 8,
+                    zIndex: 5,
+                    color: monitor ? '#4caf50' : 'rgba(255,255,255,0.75)',
+                    p: 0.5,
+                    bgcolor: '#232323',
+                    borderRadius: '50%',
+                    boxShadow: 'none',
+                    '&:hover': { bgcolor: '#2d2d2d' },
+                  }}
+                >
+                  <HearingIcon fontSize="small" />
+                </IconButton>
+              </Hint>
             )}
           </Box>
-          <Box sx={{ height: 4, mt: 0.5, bgcolor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
-            <Box
-              sx={{
-                height: '100%',
-                width: `${row.level}%`,
-                bgcolor: row.muted ? 'rgba(255,255,255,0.2)' : '#4caf50',
-                transition: 'none',
-              }}
-            />
-          </Box>
-          <Slider
-            size="small"
-            value={row.volume}
-            onChange={(_, v) => row.onVolume(v)}
-            sx={{ color: row.muted ? 'rgba(255,255,255,0.3)' : '#90caf9', mt: 0.5 }}
-          />
+          {row.isMedia && (
+            <Hint title="Media timeline - drag to seek, right-click for options">
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.25, width: '100%' }}>
+                <Box sx={{ fontSize: 10, opacity: 0.75, minWidth: 30, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                  {formatMediaTime(row.mediaCurrent)}
+                </Box>
+                <Slider
+                  size="small"
+                  min={0}
+                  max={row.mediaDuration > 0 ? row.mediaDuration : 1}
+                  step={0.01}
+                  value={Math.min(row.mediaCurrent, row.mediaDuration > 0 ? row.mediaDuration : 1)}
+                  disabled={!(row.mediaDuration > 0)}
+                  onChange={(_, v) => row.onSeek(v)}
+                  sx={{ color: '#90caf9', py: 0.5, flex: 1 }}
+                />
+                <Box sx={{ fontSize: 10, opacity: 0.75, minWidth: 30, fontVariantNumeric: 'tabular-nums' }}>
+                  {formatMediaTime(row.mediaDuration)}
+                </Box>
+              </Box>
+            </Hint>
+          )}
+          <Hint title="Level meter">
+            <Box sx={{ width: '100%' }}>
+              <Box sx={{ height: 4, mt: 0.5, bgcolor: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
+                <Box
+                  sx={{
+                    height: '100%',
+                    width: `${row.level}%`,
+                    bgcolor: row.muted ? 'rgba(255,255,255,0.2)' : '#4caf50',
+                    transition: 'none',
+                  }}
+                />
+              </Box>
+            </Box>
+          </Hint>
+          <Hint title="Volume">
+            <Box sx={{ width: '100%' }}>
+              <Slider
+                size="small"
+                value={row.volume}
+                onChange={(_, v) => row.onVolume(v)}
+                sx={{ color: row.muted ? 'rgba(255,255,255,0.3)' : '#90caf9', mt: 0.5 }}
+              />
+            </Box>
+          </Hint>
         </Box>
       ))}
       </Box>
     </Box>
+    {mediaMenu && mediaMenuSource && (
+      <Box
+        ref={mediaMenuRef}
+        role="menu"
+        aria-label="Media actions"
+        sx={{
+          position: 'fixed',
+          top: mediaMenu.y,
+          left: mediaMenu.x,
+          zIndex: 1300,
+          minWidth: 160,
+          py: 0.5,
+          bgcolor: '#1e1e1e',
+          color: 'rgba(255, 255, 255, 0.92)',
+          borderRadius: 2,
+          boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+        }}
+      >
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            togglePreviewMedia(mediaMenu.sourceId)
+            setMediaMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          {mediaInfo[mediaMenu.sourceId]?.playing ? 'Pause' : 'Play'}
+        </Box>
+        <Box
+          component="button"
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            restartPreviewMedia(mediaMenu.sourceId)
+            setMediaMenu(null)
+          }}
+          sx={menuItemSx}
+        >
+          Restart
+        </Box>
+      </Box>
+    )}
+    </>
   )
 }
 
-function ControlsPanel() {
+const readStorage = (key, fallback = '') => {
+  try {
+    return localStorage.getItem(key) ?? fallback
+  } catch (e) {
+    return fallback
+  }
+}
+
+const TwitchPlatformIcon = () => (
+  <Box
+    component="svg"
+    viewBox="0 0 24 24"
+    sx={{ width: 26, height: 26, fill: 'currentColor' }}
+    aria-hidden
+  >
+    <path d="M11.571 4.819h2.22v6.66h-2.22zm-6.23 0h2.22v6.66h-2.22zM0 0v16.55l4.44 4.44h3.33L11.1 24h3.33l3.33-3.01H23.1L24 13.35V0zm21.33 12.46l-2.22 2.22h-5.55l-3.33 3.33v-3.33H4.44V2.22h16.89z" />
+  </Box>
+)
+
+const TikTokPlatformIcon = () => (
+  <Box
+    component="svg"
+    viewBox="0 0 24 24"
+    sx={{ width: 26, height: 26, fill: 'currentColor' }}
+    aria-hidden
+  >
+    <path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z" />
+  </Box>
+)
+
+const KickPlatformIcon = () => (
+  <Box component="span" sx={{ fontSize: 22, fontWeight: 800, lineHeight: 1 }} aria-hidden>
+    K
+  </Box>
+)
+
+const BROADCAST_PLATFORMS = [
+  { id: 'youtube', name: 'YouTube', color: '#ff4d4d', server: 'rtmp://a.rtmp.youtube.com/live2', Icon: YouTubeIcon },
+  { id: 'twitch', name: 'Twitch', color: '#a970ff', server: 'rtmp://live.twitch.tv/app', Icon: TwitchPlatformIcon },
+  { id: 'facebook', name: 'Facebook', color: '#4a90ff', server: 'rtmps://live-api-s.facebook.com:443/rtmp', Icon: FacebookIcon },
+  { id: 'instagram', name: 'Instagram', color: '#ff5a8a', server: 'rtmps://live-upload.instagram.com:443/rtmp', Icon: InstagramIcon },
+  { id: 'x', name: 'X', color: '#ffffff', server: 'rtmps://upload.x.com:443/rtmp', Icon: XIcon },
+  { id: 'tiktok', name: 'TikTok', color: '#25f4ee', server: 'rtmps://push.tiktok.com/live', Icon: TikTokPlatformIcon },
+  { id: 'kick', name: 'Kick', color: '#53fc18', server: 'rtmps://fa723fc1b171.global-contribute.live-video.net/app', Icon: KickPlatformIcon },
+  { id: 'linkedin', name: 'LinkedIn', color: '#5aa9ff', server: 'rtmps://livecdn.linkedin.com:443/rtmp', Icon: LinkedInIcon },
+  { id: 'custom', name: 'Custom RTMP', color: '#b0bec5', server: '', Icon: LanguageIcon },
+]
+
+const LATENCY_OPTIONS = [
+  { value: 'normal', label: 'Normal (3-6 sec)' },
+  { value: 'low', label: 'Low (1-2 sec)' },
+  { value: 'ultra', label: 'Ultra-low (under 1 sec)' },
+  { value: 'custom', label: 'Custom' },
+]
+
+const PLATFORM_FORMS = {
+  youtube: { latency: { custom: true } },
+  twitch: {
+    latency: {
+      custom: false,
+      options: [
+        { value: 'normal', label: 'Standard' },
+        { value: 'low', label: 'Low latency' },
+        { value: 'ultra', label: 'Ultra-low latency' },
+      ],
+    },
+  },
+  facebook: { latency: { custom: true } },
+  instagram: { latency: { custom: true } },
+  x: { latency: { custom: true } },
+  tiktok: { latency: { custom: true } },
+  kick: {
+    latency: {
+      custom: false,
+      options: [
+        { value: 'normal', label: 'Standard' },
+        { value: 'low', label: 'Low latency' },
+      ],
+    },
+  },
+  linkedin: { latency: { custom: true } },
+  custom: { latency: { custom: true } },
+}
+
+const STREAM_KEY_GUIDES = {
+  youtube: {
+    url: 'https://studio.youtube.com',
+    docs: 'https://support.google.com/youtube/answer/2907883',
+    steps: [
+      'Open YouTube Studio and sign in.',
+      'Click Create and choose Go live.',
+      'Open the Stream tab.',
+      'Copy the Stream key.',
+    ],
+  },
+  twitch: {
+    url: 'https://dashboard.twitch.tv/settings/stream',
+    docs: 'https://help.twitch.tv/s/article/twitch-stream-key-faq?language=en_US',
+    steps: [
+      'Open Twitch Stream settings.',
+      'Find Primary Stream key.',
+      'Copy the key.',
+    ],
+  },
+  facebook: {
+    url: 'https://www.facebook.com/live/create',
+    docs: 'https://www.facebook.com/help/587160588142067',
+    steps: [
+      'Open Facebook Live Producer.',
+      'Choose Streaming software.',
+      'Copy the Stream key.',
+    ],
+  },
+  instagram: {
+    url: 'https://www.instagram.com/',
+    docs: 'https://help.instagram.com/292478487812558',
+    steps: [
+      'On instagram.com, click Create and choose Live.',
+      'Choose streaming software and start setup.',
+      'Copy the URL and Stream key. The key changes every time.',
+    ],
+  },
+  x: {
+    url: 'https://x.com/i/live-studio',
+    docs: 'https://help.x.com/en/using-x/live-studio',
+    steps: [
+      'Open X Live Studio.',
+      'Create a livestream and select an RTMP source.',
+      'Copy the RTMP URL and Stream key.',
+    ],
+  },
+  tiktok: {
+    url: 'https://livecenter.tiktok.com/producer',
+    docs: 'https://www.tiktok.com/live/creator-networks/en/blog/how-to-go-live-on-tiktok',
+    steps: [
+      'Open TikTok LIVE Center. LIVE access is required.',
+      'Go to Go LIVE.',
+      'Copy the Server URL and Stream key.',
+    ],
+  },
+  kick: {
+    url: 'https://dashboard.kick.com/channel/stream',
+    docs: 'https://help.kick.com/en/articles/7120642-understanding-your-kick-streamer-dashboard',
+    steps: [
+      'Open Kick Dashboard and your channel.',
+      'Open Stream key settings.',
+      'Copy the Stream key.',
+    ],
+  },
+  linkedin: {
+    url: 'https://www.linkedin.com/video/golive/now/',
+    docs: 'https://www.linkedin.com/help/linkedin/answer/a564446',
+    steps: [
+      'Open LinkedIn Live Studio or your event Media Studio.',
+      'Open Stream settings and find Stream key.',
+      'Click Get key and copy it.',
+    ],
+  },
+  custom: {
+    url: '',
+    docs: '',
+    steps: [
+      'Open your streaming provider dashboard.',
+      'Find the RTMP server URL and stream key.',
+      'Copy both values here.',
+    ],
+  },
+}
+
+const latencyText = (value, seconds) => {
+  if (value === 'custom') {
+    const n = Number(seconds)
+    return `Custom (${Number.isFinite(n) && n > 0 ? n : 0} sec)`
+  }
+  return LATENCY_OPTIONS.find((o) => o.value === value)?.label || value || '-'
+}
+
+const loadBroadcastConnections = () => {
+  try {
+    const raw = localStorage.getItem('broadcast.connections')
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return parsed.filter((c) => c && c.id)
+    }
+  } catch (e) {}
+  try {
+    const id = localStorage.getItem('broadcast.platform')
+    const key = localStorage.getItem('broadcast.key')
+    if (id && key) {
+      return [
+        {
+          id,
+          server: localStorage.getItem('broadcast.server') || '',
+          key,
+          title: localStorage.getItem('broadcast.title') || '',
+          description: localStorage.getItem('broadcast.description') || '',
+          latency: localStorage.getItem('broadcast.latency') || 'normal',
+          thumbnail: localStorage.getItem('broadcast.thumbnail') || '',
+        },
+      ]
+    }
+  } catch (e) {}
+  return []
+}
+
+const saveBroadcastConnections = (list) => {
+  try {
+    localStorage.setItem('broadcast.connections', JSON.stringify(list))
+  } catch (e) {
+    // Saved data can be large because of the thumbnail; retry without images.
+    try {
+      localStorage.setItem(
+        'broadcast.connections',
+        JSON.stringify(list.map((c) => ({ ...c, thumbnail: '' }))),
+      )
+    } catch (e2) {}
+  }
+  try {
+    localStorage.removeItem('broadcast.platform')
+    localStorage.removeItem('broadcast.server')
+    localStorage.removeItem('broadcast.key')
+    localStorage.removeItem('broadcast.title')
+    localStorage.removeItem('broadcast.latency')
+    localStorage.removeItem('broadcast.thumbnail')
+  } catch (e) {}
+}
+
+const InfoRow = ({ label, value }) => (
+  <Box sx={{ display: 'flex', gap: 0.75, fontSize: 9.5, lineHeight: 1.35 }}>
+    <Box component="span" sx={{ opacity: 0.55, flexShrink: 0 }}>
+      {label}:
+    </Box>
+    <Box component="span" sx={{ wordBreak: 'break-all', opacity: 0.9 }}>
+      {value}
+    </Box>
+  </Box>
+)
+
+function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
+  const sceneRef = useRef(scene)
+  useEffect(() => {
+    sceneRef.current = scene
+  }, [scene])
+  const audioStreamRef = useRef(audioStream)
+  useEffect(() => {
+    audioStreamRef.current = audioStream
+  }, [audioStream])
+  const previewStreamRef = useRef(null)
+  const relayRef = useRef(null)
+  const [streamStatus, setStreamStatus] = useState('')
+  const [streamError, setStreamError] = useState('')
+  const [connecting, setConnecting] = useState(false)
+  const [connectError, setConnectError] = useState('')
+  const [connections, setConnections] = useState(() => loadBroadcastConnections())
+  const [selectedConnectionId, setSelectedConnectionId] = useState(
+    () => loadBroadcastConnections()[0]?.id || null,
+  )
+  const [setupOpen, setSetupOpen] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [step, setStep] = useState('platforms')
+  const [platformId, setPlatformId] = useState('')
+  const [latencyDraft, setLatencyDraft] = useState('normal')
+  const [latencySecDraft, setLatencySecDraft] = useState('4')
+  const [serverDraft, setServerDraft] = useState('')
+  const [keyDraft, setKeyDraft] = useState('')
+
+  const platform = BROADCAST_PLATFORMS.find((p) => p.id === platformId) || null
+  const form = PLATFORM_FORMS[platformId] || PLATFORM_FORMS.custom
+  const keyGuide = STREAM_KEY_GUIDES[platformId] || STREAM_KEY_GUIDES.custom
+  const selectedConnection =
+    connections.find((c) => c.id === selectedConnectionId) || connections[0] || null
+  const selectedPlatform = selectedConnection
+    ? BROADCAST_PLATFORMS.find((p) => p.id === selectedConnection.id) || null
+    : null
+
+  const closeSetup = () => {
+    setSetupOpen(false)
+    setConnectError('')
+    setConnecting(false)
+  }
+
+  const openSetup = () => {
+    setPlatformId('')
+    setConnectError('')
+    setStep('platforms')
+    setSetupOpen(true)
+  }
+
+  const choosePlatform = (p) => {
+    setConnectError('')
+    const existing = connections.find((c) => c.id === p.id)
+    const pForm = PLATFORM_FORMS[p.id] || PLATFORM_FORMS.custom
+    const latencyOptions =
+      pForm.latency?.options ||
+      LATENCY_OPTIONS.filter((o) => o.value !== 'custom' || pForm.latency?.custom)
+    const savedLatency = existing?.latency || 'normal'
+    setPlatformId(p.id)
+    setLatencyDraft(latencyOptions.some((o) => o.value === savedLatency) ? savedLatency : 'normal')
+    setLatencySecDraft(String(existing?.latencySec || 4))
+    setServerDraft(existing?.server || p.server || '')
+    setKeyDraft(existing?.key || '')
+    setStep('setup')
+  }
+
+  const connect = async () => {
+    if (!platformId || connecting) return
+    const serverValue = serverDraft.trim()
+    const keyValue = keyDraft.trim()
+    if (!serverValue) {
+      setConnectError('Enter the server URL.')
+      return
+    }
+    if (!keyValue) {
+      setConnectError('Enter the stream key.')
+      return
+    }
+    setConnectError('')
+    setConnecting(true)
+    const result = await checkServerReachable(serverValue)
+    setConnecting(false)
+    if (!result.ok) {
+      setConnectError(result.message || 'Server check failed.')
+      return
+    }
+    const next = {
+      id: platformId,
+      server: serverValue,
+      key: keyValue,
+      latency: latencyDraft === 'custom' && !form.latency?.custom ? 'normal' : latencyDraft,
+      latencySec:
+        latencyDraft === 'custom' && form.latency?.custom
+          ? String(Math.max(1, Number(latencySecDraft) || 1))
+          : '',
+    }
+    const nextList = connections.some((c) => c.id === platformId)
+      ? connections.map((c) => (c.id === platformId ? next : c))
+      : [...connections, next]
+    setConnections(nextList)
+    saveBroadcastConnections(nextList)
+    setSelectedConnectionId(platformId)
+    setConnectError('')
+    setSetupOpen(false)
+  }
+
+  const teardownStream = () => {
+    if (relayRef.current) {
+      relayRef.current.stop()
+      relayRef.current = null
+    }
+    if (previewStreamRef.current) {
+      previewStreamRef.current.stop()
+      previewStreamRef.current = null
+    }
+  }
+
+  const stopStreaming = () => {
+    teardownStream()
+    setStreaming(false)
+    setStreamStatus('')
+  }
+
+  const startStreaming = () => {
+    const conn = selectedConnection
+    if (!conn) {
+      setStreamError('Connect a streaming platform first.')
+      return
+    }
+    if (!conn.server || !conn.key) {
+      setStreamError('Server or stream key is missing. Run Setup Broadcast again.')
+      return
+    }
+    setStreamError('')
+    try {
+      const preview = createPreviewStream({
+        canvas: canvas || { width: 1280, height: 720, bg: '#000000' },
+        getScene: () => sceneRef.current,
+        getAudioStream: () => audioStreamRef.current,
+      })
+      previewStreamRef.current = preview
+      setStreamStatus('Starting...')
+      setStreaming(true)
+      relayRef.current = startRelayStream({
+        server: conn.server,
+        key: conn.key,
+        stream: preview.stream,
+        onEvent: (ev) => {
+          if (ev.type === 'recording') setStreamStatus('Starting...')
+          if (ev.type === 'started') setStreamStatus('Live')
+          if (ev.type === 'ended') {
+            teardownStream()
+            setStreaming(false)
+            setStreamStatus('')
+            if (ev.code && ev.code !== 0) {
+              setStreamError(ev.message || 'Stream stopped with an error.')
+            }
+          }
+        },
+      })
+    } catch (e) {
+      teardownStream()
+      setStreaming(false)
+      setStreamStatus('')
+      setStreamError(e.message || 'Could not start streaming.')
+    }
+  }
+
+  useEffect(
+    () => () => {
+      if (relayRef.current) relayRef.current.stop()
+      if (previewStreamRef.current) previewStreamRef.current.stop()
+    },
+    [],
+  )
+
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: '#141414', color: '#fff' }}>
+    <>
+    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: '#141414', color: '#fff', overflow: 'hidden' }}>
       <Box sx={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>Controls</Box>
       <Button
         variant="contained"
         color={streaming ? 'error' : 'primary'}
-        onClick={() => setStreaming((s) => !s)}
+        onClick={streaming ? stopStreaming : startStreaming}
         sx={{ textTransform: 'none', border: 'none' }}
       >
         {streaming ? 'Stop Streaming' : 'Start Streaming'}
@@ -3997,7 +4727,369 @@ function ControlsPanel() {
       >
         {recording ? 'Stop Recording' : 'Start Recording'}
       </Button>
+      <Button
+        variant="contained"
+        color="primary"
+        onClick={openSetup}
+        sx={{ textTransform: 'none', border: 'none' }}
+      >
+        Setup Broadcast
+      </Button>
+      {streamStatus && (
+        <Box sx={{ fontSize: 10, lineHeight: 1.3, opacity: 0.85 }}>
+          {streamStatus}
+          {selectedConnection ? ` - ${selectedPlatform?.name || selectedConnection.id}` : ''}
+        </Box>
+      )}
+      {streamError && (
+        <Box role="alert" sx={{ fontSize: 10, lineHeight: 1.3, color: '#f44336' }}>
+          {streamError}
+        </Box>
+      )}
+      {connections.length === 0 ? (
+        <Box sx={{ fontSize: 10, opacity: 0.5, lineHeight: 1.3 }}>
+          No platform connected. Click Setup Broadcast to connect one.
+        </Box>
+      ) : (
+        <Box
+          sx={{
+            mt: 'auto',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 0.75,
+          }}
+        >
+          <Box sx={{ fontSize: 9.5, opacity: 0.6, textTransform: 'uppercase', letterSpacing: 0.4 }}>
+            Connected platforms
+          </Box>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
+            {connections.map((c) => {
+              const p = BROADCAST_PLATFORMS.find((x) => x.id === c.id)
+              const active = selectedConnection?.id === c.id
+              return (
+                <Hint key={c.id} title={p ? `Show ${p.name} details` : 'Show details'}>
+                  <Box
+                    component="button"
+                    type="button"
+                    aria-label={p ? `Show ${p.name} details` : 'Show details'}
+                    onClick={() => {
+                      setSelectedConnectionId(c.id)
+                      setDetailsOpen(true)
+                    }}
+                    sx={{
+                      width: 28,
+                      height: 28,
+                      p: 0,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: '50%',
+                      bgcolor: active ? 'rgba(144, 202, 249, 0.16)' : '#232323',
+                      color: p?.color || '#ffffff',
+                      cursor: 'pointer',
+                      '&:hover': { bgcolor: '#2b2b2b' },
+                    }}
+                  >
+                    {p ? (
+                      <Box sx={{ display: 'inline-flex' }}>
+                        <p.Icon sx={{ fontSize: 16 }} />
+                      </Box>
+                    ) : (
+                      <Box component="span" sx={{ fontSize: 11 }}>
+                        {String(c.id).slice(0, 1).toUpperCase()}
+                      </Box>
+                    )}
+                  </Box>
+                </Hint>
+              )
+            })}
+          </Box>
+        </Box>
+      )}
     </Box>
+    <Dialog open={setupOpen} onClose={closeSetup} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
+        {step === 'platforms' || !platform ? (
+          'Setup Broadcast'
+        ) : (
+          <>
+            <Box sx={{ display: 'inline-flex', color: platform.color }}>
+              <platform.Icon sx={{ fontSize: 22 }} />
+            </Box>
+            <Box component="span">Connect to {platform.name}</Box>
+          </>
+        )}
+      </DialogTitle>
+      <DialogContent>
+        {step === 'platforms' && (
+          <>
+            <Box sx={{ fontSize: 11.5, opacity: 0.65, mb: 1.5 }}>
+              Choose a streaming platform to connect.
+            </Box>
+            <Box
+              sx={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: 1,
+              }}
+            >
+              {BROADCAST_PLATFORMS.map((p) => (
+                <Hint key={p.id} title={`Connect to ${p.name}`}>
+                  <Box
+                    component="button"
+                    type="button"
+                    onClick={() => choosePlatform(p)}
+                    sx={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 0.75,
+                      py: 1.25,
+                      px: 0.5,
+                      bgcolor: '#232323',
+                      color: '#ffffff',
+                      border: '1px solid',
+                      borderColor: connections.some((c) => c.id === p.id)
+                        ? p.color
+                        : 'rgba(255, 255, 255, 0.1)',
+                      borderRadius: 2,
+                      cursor: 'pointer',
+                      '&:hover': { borderColor: p.color, bgcolor: '#2b2b2b' },
+                    }}
+                  >
+                    <Box sx={{ display: 'inline-flex', color: p.color }}>
+                      <p.Icon sx={{ fontSize: 26 }} />
+                    </Box>
+                    <Box component="span" sx={{ fontSize: 10 }}>
+                      {p.name}
+                    </Box>
+                  </Box>
+                </Hint>
+              ))}
+            </Box>
+          </>
+        )}
+        {step === 'setup' && platform && (
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+              gap: 1.5,
+              mt: 0.5,
+            }}
+          >
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Latency"
+              value={latencyDraft}
+              onChange={(e) => setLatencyDraft(e.target.value)}
+            >
+              {(form.latency?.options ||
+                LATENCY_OPTIONS.filter((o) => o.value !== 'custom' || form.latency?.custom)
+              ).map((o) => (
+                <MenuItem key={o.value} value={o.value}>
+                  {o.label}
+                </MenuItem>
+              ))}
+            </TextField>
+            {latencyDraft === 'custom' && form.latency?.custom && (
+              <TextField
+                fullWidth
+                size="small"
+                type="number"
+                label="Custom latency (seconds)"
+                value={latencySecDraft}
+                onChange={(e) => setLatencySecDraft(e.target.value)}
+                slotProps={{ htmlInput: { min: 1 } }}
+              />
+            )}
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label="Server"
+              placeholder="rtmp://..."
+              value={serverDraft}
+              onChange={(e) => setServerDraft(e.target.value)}
+            />
+            <TextField
+              fullWidth
+              size="small"
+              label="Stream key"
+              type="password"
+              value={keyDraft}
+              onChange={(e) => setKeyDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') connect()
+                if (e.key === 'Escape') setSetupOpen(false)
+              }}
+              slotProps={{
+                input: {
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <Hint title="How to get stream key">
+                        <IconButton
+                          size="small"
+                          edge="end"
+                          aria-label="How to get stream key"
+                          onClick={() => setGuideOpen(true)}
+                          sx={{ color: 'rgba(255, 255, 255, 0.7)' }}
+                        >
+                          <InfoOutlinedIcon sx={{ fontSize: 16 }} />
+                        </IconButton>
+                      </Hint>
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+          </Box>
+        )}
+        {connectError && (
+          <Box role="alert" sx={{ color: '#f44336', fontSize: 11.5, mt: 1.5 }}>
+            {connectError}
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        {step === 'platforms' ? (
+          <Button color="inherit" size="small" onClick={closeSetup}>
+            Cancel
+          </Button>
+        ) : (
+          <>
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => {
+                setConnectError('')
+                setStep('platforms')
+              }}
+              sx={{ textTransform: 'none' }}
+            >
+              Change platform
+            </Button>
+            <Button
+              variant="contained"
+              size="small"
+              onClick={connect}
+              disabled={connecting}
+              sx={{ textTransform: 'none' }}
+            >
+              {connecting ? 'Checking...' : 'Connect'}
+            </Button>
+          </>
+        )}
+      </DialogActions>
+    </Dialog>
+    <Dialog
+      open={detailsOpen && !!selectedConnection}
+      onClose={() => setDetailsOpen(false)}
+      fullWidth
+      maxWidth="xs"
+    >
+      <DialogTitle sx={{ fontSize: 15, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 1 }}>
+        {selectedPlatform && (
+          <Box sx={{ display: 'inline-flex', color: selectedPlatform.color }}>
+            <selectedPlatform.Icon sx={{ fontSize: 20 }} />
+          </Box>
+        )}
+        <Box component="span">{selectedPlatform?.name || selectedConnection?.id || 'Platform'}</Box>
+      </DialogTitle>
+      <DialogContent>
+        {selectedConnection && (
+          <Box
+            sx={{
+              bgcolor: '#232323',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderRadius: 2,
+              p: 1.25,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 0.4,
+            }}
+          >
+            <InfoRow
+              label="Latency"
+              value={latencyText(
+                selectedConnection.latency || 'normal',
+                selectedConnection.latencySec,
+              )}
+            />
+            <InfoRow label="Server" value={selectedConnection.server || '-'} />
+            <InfoRow
+              label="Stream key"
+              value={
+                selectedConnection.key
+                  ? `${'•'.repeat(8)}${selectedConnection.key.slice(-4)}`
+                  : '-'
+              }
+            />
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button size="small" onClick={() => setDetailsOpen(false)} sx={{ textTransform: 'none' }}>
+          Close
+        </Button>
+      </DialogActions>
+    </Dialog>
+    <Dialog open={guideOpen} onClose={() => setGuideOpen(false)} fullWidth maxWidth="xs">
+      <DialogTitle sx={{ fontSize: 15, fontWeight: 600 }}>
+        How to get {platform?.name || 'stream'} stream key
+      </DialogTitle>
+      <DialogContent>
+        <Box
+          component="ol"
+          sx={{ m: 0, pl: 2.25, display: 'flex', flexDirection: 'column', gap: 0.75, fontSize: 12.5, lineHeight: 1.45 }}
+        >
+          {keyGuide.steps.map((s) => (
+            <Box component="li" key={s}>
+              {s}
+            </Box>
+          ))}
+        </Box>
+        {(keyGuide.url || keyGuide.docs) && (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 2 }}>
+            {keyGuide.url && (
+              <Button
+                component="a"
+                href={keyGuide.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="outlined"
+                size="small"
+                sx={{ textTransform: 'none' }}
+              >
+                Open {platform?.name || 'platform'}
+              </Button>
+            )}
+            {keyGuide.docs && (
+              <Button
+                component="a"
+                href={keyGuide.docs}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="outlined"
+                size="small"
+                sx={{ textTransform: 'none' }}
+              >
+                Official docs
+              </Button>
+            )}
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button size="small" onClick={() => setGuideOpen(false)} sx={{ textTransform: 'none' }}>
+          Close
+        </Button>
+      </DialogActions>
+    </Dialog>
+    </>
   )
 }
 
@@ -4015,6 +5107,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [activePanel, setActivePanel] = useState('scenes')
   const [selectedSourceId, setSelectedSourceId] = useState(null)
+  const [audioStream, setAudioStream] = useState(null)
 
   useEffect(() => {
     setSelectedSourceId(null)
@@ -4163,6 +5256,7 @@ export default function App() {
           }
         />
       </Box>
+      <Hint title="Drag to resize top and bottom sections">
       <Box
         role="separator"
         aria-orientation="horizontal"
@@ -4192,6 +5286,7 @@ export default function App() {
           },
         }}
       />
+      </Hint>
       <Box
         component="section"
         aria-label="Bottom section"
@@ -4231,9 +5326,12 @@ export default function App() {
               sources={selectedScene?.sources || []}
               sceneId={selectedSceneId}
               onUpdateSource={updateSource}
+              onAudioStream={setAudioStream}
             />
           }
-          fourthPanel={<ControlsPanel />}
+          fourthPanel={
+            <ControlsPanel scene={selectedScene} canvas={canvas} audioStream={audioStream} />
+          }
           secondPanel={
             <PanelToolbar
               key={selectedSceneId ?? 'none'}

@@ -335,7 +335,18 @@ const httpServer = http.createServer(async (req, res) => {
     return
   }
   if (pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' })
+    applyCors(req, res)
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204)
+      res.end()
+      return
+    }
+    if (req.method !== 'GET') {
+      res.writeHead(405, { 'Content-Type': 'text/plain' })
+      res.end('method not allowed')
+      return
+    }
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
     res.end('ok')
     return
   }

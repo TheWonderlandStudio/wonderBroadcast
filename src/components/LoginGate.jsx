@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography'
 import Frame from './Frame.jsx'
 import { isAuthConfigured, mountGoogleButton } from '../auth.js'
 
-export default function LoginGate({ onSignIn }) {
+export default function LoginGate({ onSignIn, backendWakeStatus }) {
   const handleGuest = () => {
     onSignIn({ name: 'Guest', email: 'guest@local', picture: '', guest: true })
   }
@@ -74,6 +74,40 @@ export default function LoginGate({ onSignIn }) {
           <Typography sx={{ mt: 1, mb: 3, fontSize: 13, color: 'rgba(255, 255, 255, 0.65)' }}>
             Sign in with Google to open your studio.
           </Typography>
+          <Box
+            role={backendWakeStatus === 'unavailable' ? 'alert' : 'status'}
+            sx={{
+              width: '100%',
+              mb: 2,
+              px: 1.5,
+              py: 1.25,
+              borderRadius: 2,
+              bgcolor: 'rgba(255,255,255,0.045)',
+              color: 'rgba(255,255,255,0.65)',
+              fontSize: 10.5,
+              lineHeight: 1.5,
+            }}
+          >
+            <Typography sx={{ fontSize: 'inherit', lineHeight: 'inherit' }}>
+              The sign-in backend runs on a free plan, so its first start after inactivity may
+              take a little while. A small wake-up request is sent automatically when you open
+              the app.
+            </Typography>
+            <Typography
+              sx={{
+                mt: 0.5,
+                fontSize: 'inherit',
+                lineHeight: 'inherit',
+                color: backendWakeStatus === 'unavailable' ? '#ffb4ab' : 'rgba(255,255,255,0.48)',
+              }}
+            >
+              {backendWakeStatus === 'waking'
+                ? 'Waking up the sign-in server…'
+                : backendWakeStatus === 'unavailable'
+                  ? 'The server has not responded yet. You can still try signing in, or wait a moment and retry.'
+                  : 'Sign-in server is ready.'}
+            </Typography>
+          </Box>
 
           {configured ? (
             <Box ref={buttonRef} sx={{ minHeight: 44, display: 'flex', justifyContent: 'center' }} />

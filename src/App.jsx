@@ -80,7 +80,7 @@ import {
   normalizeAvatarMotion,
   recenterAvatarMotion,
 } from './avatarMotion.js'
-import { loadSession, signOut, verifySession } from './auth.js'
+import { loadSession, signOut, verifySession, wakeAuthBackend } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
 import { createHostCameraSession } from './peerCamera.js'
 import { startSarvamCaptions, SARVAM_LANGUAGES } from './sarvamCaptions.js'
@@ -7411,10 +7411,24 @@ export default function App() {
     new URLSearchParams(window.location.hash.slice(1)).has('guest-vtuber') ? 'vtuber' : 'camera',
   )
   const [session, setSession] = useState(() => loadSession())
+  const [backendWakeStatus, setBackendWakeStatus] = useState('waking')
   const handleSignOut = () => {
     signOut()
     setSession(null)
   }
+  useEffect(() => {
+    let active = true
+    wakeAuthBackend()
+      .then(() => {
+        if (active) setBackendWakeStatus('ready')
+      })
+      .catch(() => {
+        if (active) setBackendWakeStatus('unavailable')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
   useEffect(() => {
     const updateGuestOffer = () => {
       const params = new URLSearchParams(window.location.hash.slice(1))
@@ -7459,7 +7473,7 @@ export default function App() {
     }
   }, [])
   if (guestPeerId) return <RemoteCameraJoin peerId={guestPeerId} mode={guestMode} />
-  if (!session) return <LoginGate onSignIn={setSession} />
+  if (!session) return <LoginGate onSignIn={setSession} backendWakeStatus={backendWakeStatus} />
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }
 

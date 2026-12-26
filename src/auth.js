@@ -5,9 +5,28 @@ const STORAGE_KEY = 'broadcast.auth'
 const GSI_SRC = 'https://accounts.google.com/gsi/client'
 
 let scriptPromise = null
+let backendWakePromise = null
 
 export function isAuthConfigured() {
   return Boolean(CLIENT_ID && AUTH_API_URL)
+}
+
+export function wakeAuthBackend() {
+  if (!AUTH_API_URL) return Promise.reject(new Error('Sign-in server is not configured.'))
+  if (!backendWakePromise) {
+    backendWakePromise = fetch(`${AUTH_API_URL}/health`, { cache: 'no-store' })
+      .then(async (response) => {
+        const body = await response.text()
+        if (!response.ok || body.trim() !== 'ok') {
+          throw new Error(`Sign-in server health check failed (${response.status}).`)
+        }
+      })
+      .catch(() => {
+        backendWakePromise = null
+        throw new Error('Could not reach the sign-in server. It may still be waking up.')
+      })
+  }
+  return backendWakePromise
 }
 
 export function loadSession() {

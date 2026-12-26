@@ -142,6 +142,10 @@ npm run dev
 
 Google sign in is verified by the backend and stored in Postgres/Neon. Only the signed-in user's name and email are stored.
 
+The sign-in backend runs on a free hosting plan and may take a little while to wake after
+inactivity. The app automatically sends a small `GET /health` request when it opens; if sign-in
+doesn't work at first, wait briefly and try again.
+
 1. Create a Google OAuth Web Client ID and add `http://localhost:5173` and `https://thewonderlandstudio.github.io` as authorized JavaScript origins.
 2. Enable **YouTube Data API v3** in the same Google Cloud project. Configure the OAuth consent screen and allow the `youtube.readonly` scope.
 3. If the OAuth app is in **Testing** mode, open **Google Auth Platform → Audience → Test users → Add users** and add the exact Google account that will authorize YouTube access. Otherwise Google blocks the permission request with `Error 403: access_denied`.

@@ -58,6 +58,7 @@ No passwords, Google tokens, or other credentials are stored in the database.
 
 ### API
 
+- `GET /health` — lightweight health check used to wake the free-tier backend.
 - `POST /auth/google` — body `{ "credential": "<google id token>" }`. Returns `{ token, user: { name, email, picture }, expiresAt }`.
 - `GET /auth/me` — header `Authorization: Bearer <token>`. Returns `{ user: { name, email, picture }, expiresAt }`.
 - `OPTIONS /auth/*` — CORS preflight.

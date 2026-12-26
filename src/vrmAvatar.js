@@ -250,6 +250,22 @@ export function mountVrmAvatar({
   let motionStatusKey = ''
   let motionConfigKey = ''
   let motionBlend = 0
+  let faceBlend = 0
+  let armBlendL = 0
+  let armBlendR = 0
+  const exprState = {
+    blinkLeft: 0,
+    blinkRight: 0,
+    aa: 0,
+    oh: 0,
+    happy: 0,
+    surprised: 0,
+  }
+  const tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ')
+  const tmpOffset = new THREE.Quaternion()
+  const tmpTarget = new THREE.Quaternion()
+  let hasSplitBlink = false
+  let rootScale = 1
 
   const emitMotionStatus = (snap) => {
     const next = { status: snap?.status || 'off', error: snap?.error || '' }
@@ -258,7 +274,7 @@ export function mountVrmAvatar({
     motionStatusKey = key
     try {
       onMotionStatus?.(next)
-    } catch (e) {}
+    } catch (e) { }
   }
 
   const applyMotion = (nextMotion) => {
@@ -268,7 +284,7 @@ export function mountVrmAvatar({
     motionConfigKey = key
     try {
       motionUnsub?.()
-    } catch (e) {}
+    } catch (e) { }
     motionUnsub = null
     motionPose = null
     if (!config.enabled) {
@@ -394,195 +410,301 @@ export function mountVrmAvatar({
     elapsed += dt
     const t = elapsed
     const { nodes, rest } = bones
-    const offset = new THREE.Quaternion()
-    const apply = (name, rx, ry, rz) => {
-      const node = nodes[name]
-      if (!node || !rest[name]) return
-      offset.setFromEuler(new THREE.Euler(rx, ry, rz))
-      node.quaternion.copy(rest[name]).multiply(offset)
-    }
-    const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
-    motionBlend += ((motionPose ? 1 : 0) - motionBlend) * Math.min(1, dt * 7)
-    const m = motionBlend > 0.01 ? motionPose : null
-    const is = 1 - 0.55 * motionBlend
+      const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+      const damp = (rate) => 1 - Math.exp(-rate * dt)
 
-    const breathe = Math.sin(t * 1.45) * is
-    const sway = Math.sin(t * 0.62) * is
-    const sway2 = Math.sin(t * 0.62 + 0.9) * is
-
-    let spineX = breathe * 0.012
-    let spineY = sway * 0.03
-    let spineZ = Math.sin(t * 0.5 + 0.4) * 0.012 * is
-    const chestX = breathe * 0.016
-    const chestY = sway * 0.025
-    let neckX = Math.sin(t * 0.8) * 0.018 * is
-    let neckY = sway * 0.045
-    let neckZ = Math.sin(t * 0.55 + 0.6) * 0.022 * is
-    let headX = Math.sin(t * 0.72 + 0.5) * 0.022 * is
-    let headY = sway2 * 0.075
-    let headZ = Math.sin(t * 0.5) * 0.03 * is
-    let leftArmX = 0
-    let leftArmY = Math.sin(t * 0.6) * 0.025 * is
-    let leftArmZ = Math.sin(t * 0.9) * 0.02 * is
-    let rightArmX = 0
-    let rightArmY = -Math.sin(t * 0.6) * 0.025 * is
-    let rightArmZ = -Math.sin(t * 0.9 + 0.7) * 0.02 * is
-    const leftForeY = Math.sin(t * 0.75 + 0.4) * 0.035 * is
-    let leftForeZ = 0
-    const rightForeY = -Math.sin(t * 0.75 + 1.0) * 0.035 * is
-    let rightForeZ = 0
-
-    let rootTargetX = 0
-    let rootTargetY = 0
-    if (m) {
-      const yaw = clamp(m.headYaw * 1.05, -0.7, 0.7)
-      const pitch = clamp(m.headPitch * 0.95, -0.45, 0.45)
-      const roll = clamp(m.headRoll * 0.9, -0.55, 0.55)
-      neckY += yaw * 0.35
-      neckX += pitch * 0.3
-      neckZ += roll * 0.3
-      headY += yaw * 0.65
-      headX += pitch * 0.7
-      headZ += roll * 0.7
-      spineZ += m.lean * 0.9
-
-      const lRaise = clamp(-m.leftArm.down * 1.25 + m.leftArm.out * 0.25, -0.3, 1.6)
-      const rRaise = clamp(-m.rightArm.down * 1.25 + m.rightArm.out * 0.25, -0.3, 1.6)
-      leftArmZ += -lRaise * 1.15
-      rightArmZ += rRaise * 1.15
-      leftArmX += clamp(m.leftArm.out * 0.25, -0.2, 0.2)
-      rightArmX += clamp(m.rightArm.out * 0.25, -0.2, 0.2)
-      leftForeZ += -clamp(m.leftArm.bend * 1.15, -0.25, 1.5)
-      rightForeZ += clamp(m.rightArm.bend * 1.15, -0.25, 1.5)
-
-      const visibleH = bones.visibleH || 1
-      const frameW = visibleH * (bones.aspect || 1)
-      rootTargetX = clamp(m.bodyX * frameW * 0.9, -frameW * 0.28, frameW * 0.28)
-      rootTargetY = clamp(-m.bodyY * visibleH * 1.4, -visibleH * 0.22, visibleH * 0.22)
-    }
-
-    apply('spine', spineX, spineY, spineZ)
-    apply('upperChest', chestX, chestY, 0)
-    apply('neck', neckX, neckY, neckZ)
-    apply('head', headX, headY, headZ)
-    apply('leftUpperArm', leftArmX, leftArmY, leftArmZ)
-    apply('rightUpperArm', rightArmX, rightArmY, rightArmZ)
-    apply('leftLowerArm', 0, leftForeY, leftForeZ)
-    apply('rightLowerArm', 0, rightForeY, rightForeZ)
-    avatarRoot.position.x += (rootTargetX - avatarRoot.position.x) * Math.min(1, dt * 7)
-    avatarRoot.position.y += (rootTargetY - avatarRoot.position.y) * Math.min(1, dt * 7)
-
-    // Blink periodically
-    const blinkCycle = 4.4
-    const phase = t % blinkCycle
-    const blink = phase < 0.14 ? Math.sin((phase / 0.14) * Math.PI) : 0
-    try {
-      vrm.expressionManager?.setValue('blink', blink)
-    } catch (e) {}
-
-    // Look toward the viewer with a gentle cursor-follow offset
-    lookX += (pointerX - lookX) * Math.min(1, dt * 3.5)
-    lookY += (pointerY - lookY) * Math.min(1, dt * 3.5)
-    const lookScale = 1 - motionBlend * 0.8
-    lookTarget.position.set(
-      (bones.camX ?? 0) + lookX * bones.distance * 0.75 * lookScale,
-      (bones.camY ?? bones.focusY) - lookY * bones.distance * 0.35 * lookScale,
-      Math.max(0.4, bones.distance * 0.55),
-    )
-  }
-
-  const animate = (now) => {
-    if (disposed) return
-    raf = requestAnimationFrame(animate)
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
-    lastTime = now
-    if (vrm) {
-      applyIdle(dt)
-      try {
-        vrm.update(dt)
-      } catch (e) {}
-    }
-    renderer.render(scene, camera)
-    if (vrm && !firstFrameSent) {
-      firstFrameSent = true
-      try {
-        onFirstFrame?.()
-      } catch (e) {}
-    }
-  }
-  raf = requestAnimationFrame(animate)
-
-  const ready = (async () => {
-    const buffer = await fetchVrmBuffer(url, fallbackUrl)
-    if (disposed) return
-    const loaded = await parseVrm(buffer)
-    if (disposed) {
-      try {
-        VRMUtils.deepDispose?.(loaded.scene)
-      } catch (e) {}
-      return
-    }
-    try {
-      VRMUtils.removeUnnecessaryVertices?.(loaded.scene)
-      VRMUtils.combineSkeletons?.(loaded.scene)
-    } catch (e) {}
-    VRMUtils.rotateVRM0(loaded)
-    loaded.scene.traverse((obj) => {
-      obj.frustumCulled = false
-      if (obj.isMesh) {
-        obj.castShadow = false
-        obj.receiveShadow = false
+      const applySlerp = (name, rx, ry, rz, rate) => {
+        const node = nodes[name]
+        if (!node || !rest[name]) return
+        tmpEuler.set(rx, ry, rz, 'YXZ')
+        tmpOffset.setFromEuler(tmpEuler)
+        tmpTarget.copy(rest[name]).multiply(tmpOffset)
+        node.quaternion.slerp(tmpTarget, damp(rate))
       }
-    })
-    avatarRoot.add(loaded.scene)
-    vrm = loaded
-    if (vrm.lookAt) {
-      vrm.lookAt.target = lookTarget
-      vrm.lookAt.autoUpdate = true
-    }
-    loaded.update?.(0)
-    bones = setupPose(loaded)
-    applyView(currentView)
-    // Initial blink state
-    try {
-      vrm.expressionManager?.setValue('blink', 0)
-    } catch (e) {}
-  })()
 
-  const dispose = () => {
-    if (disposed) return
-    disposed = true
-    if (raf != null) cancelAnimationFrame(raf)
-    raf = null
-    if (interactive) window.removeEventListener('pointermove', onPointerMove)
-    if (resizeObserver) resizeObserver.disconnect()
-    else window.removeEventListener('resize', resize)
-    try {
-      motionUnsub?.()
-    } catch (e) {}
-    motionUnsub = null
-    motionPose = null
-    if (vrm) {
+      motionBlend += ((motionPose ? 1 : 0) - motionBlend) * damp(7.5)
+      const m = motionBlend > 0.01 ? motionPose : null
+      const hasFace = Boolean(m?.hasFace && m?.expressions)
+      faceBlend += ((hasFace ? 1 : 0) - faceBlend) * damp(9)
+      // Keep subtle breathing alive even while tracked so the avatar never looks stiff.
+      const is = 1 - 0.68 * motionBlend
+      const breathScale = 1 - 0.45 * motionBlend
+
+      const breathe = Math.sin(t * 1.45) * breathScale
+      const sway = Math.sin(t * 0.62) * is
+      const sway2 = Math.sin(t * 0.62 + 0.9) * is
+
+      let spineX = breathe * 0.012
+      let spineY = sway * 0.028
+      let spineZ = Math.sin(t * 0.5 + 0.4) * 0.01 * is
+      let chestX = breathe * 0.016
+      let chestY = sway * 0.024
+      let chestZ = 0
+      let neckX = Math.sin(t * 0.8) * 0.016 * is
+      let neckY = sway * 0.042
+      let neckZ = Math.sin(t * 0.55 + 0.6) * 0.02 * is
+      let headX = Math.sin(t * 0.72 + 0.5) * 0.02 * is
+      let headY = sway2 * 0.07
+      let headZ = Math.sin(t * 0.5) * 0.028 * is
+      let leftShZ = 0
+      let rightShZ = 0
+      let leftArmX = 0
+      let leftArmY = Math.sin(t * 0.6) * 0.022 * is
+      let leftArmZ = Math.sin(t * 0.9) * 0.018 * is
+      let rightArmX = 0
+      let rightArmY = -Math.sin(t * 0.6) * 0.022 * is
+      let rightArmZ = -Math.sin(t * 0.9 + 0.7) * 0.018 * is
+      let leftForeY = Math.sin(t * 0.75 + 0.4) * 0.03 * is
+      let leftForeZ = 0
+      let rightForeY = -Math.sin(t * 0.75 + 1.0) * 0.03 * is
+      let rightForeZ = 0
+
+      let rootTargetX = 0
+      let rootTargetY = 0
+      let rootTargetScale = 1
+      if (m) {
+        const yaw = clamp((m.headYaw || 0) * 1.05, -0.78, 0.78)
+        const pitch = clamp((m.headPitch || 0) * 0.98, -0.52, 0.52)
+        const roll = clamp((m.headRoll || 0) * 0.92, -0.58, 0.58)
+        const lean = clamp(m.lean || 0, -0.42, 0.42)
+        const spineYaw = clamp(m.spineYaw || 0, -0.52, 0.52)
+        const spinePitch = clamp(m.spinePitch || 0, -0.35, 0.38)
+
+        // Distribute torso movement naturally between spine and upper chest.
+        spineZ += lean * 0.45
+        chestZ += lean * 0.38
+        spineY += spineYaw * 0.42
+        chestY += spineYaw * 0.58
+        spineX += spinePitch * 0.45
+        chestX += spinePitch * 0.55
+
+        // Neck follows slightly behind head for a natural organic arc.
+        neckY += yaw * 0.36
+        neckX += pitch * 0.32
+        neckZ += roll * 0.3
+        headY += yaw * 0.64
+        headX += pitch * 0.68
+        headZ += roll * 0.62
+
+        const la = m.leftArm || {}
+        const ra = m.rightArm || {}
+        const lConf = typeof la.confidence === 'number' ? la.confidence : 1
+        const rConf = typeof ra.confidence === 'number' ? ra.confidence : 1
+        armBlendL += (lConf - armBlendL) * damp(9)
+        armBlendR += (rConf - armBlendR) * damp(9)
+
+        const lRaise = clamp(-(la.down || 0) * 1.25 + (la.out || 0) * 0.25, -0.25, 1.55) * armBlendL
+        const rRaise = clamp(-(ra.down || 0) * 1.25 + (ra.out || 0) * 0.25, -0.25, 1.55) * armBlendR
+        leftArmZ += -lRaise * 1.15
+        rightArmZ += rRaise * 1.15
+
+        // Forward/backward reach swings the lowered upper arm around local Y.
+        const lFwd = clamp((la.forward || 0) * 0.95, -0.55, 0.95) * armBlendL
+        const rFwd = clamp((ra.forward || 0) * 0.95, -0.55, 0.95) * armBlendR
+        leftArmY += -lFwd
+        rightArmY += rFwd
+        leftArmX += clamp((la.out || 0) * 0.18, -0.18, 0.18) * armBlendL
+        rightArmX += clamp((ra.out || 0) * 0.18, -0.18, 0.18) * armBlendR
+
+        // Subtle clavicle shrug when lifting arms or raising shoulders.
+        const lLift = clamp((m.leftShoulderLift || 0) * 0.45 + Math.max(0, lRaise - 0.35) * 0.22, -0.06, 0.2)
+        const rLift = clamp((m.rightShoulderLift || 0) * 0.45 + Math.max(0, rRaise - 0.35) * 0.22, -0.06, 0.2)
+        leftShZ += -lLift
+        rightShZ += rLift
+
+        // In-plane wave bend (Z) + gentle forward curl when elbow flexes toward face (Y).
+        const lBend = clamp((la.bend || 0) * 1.15, -0.28, 1.5) * armBlendL
+        const rBend = clamp((ra.bend || 0) * 1.15, -0.28, 1.5) * armBlendR
+        leftForeZ += -lBend
+        rightForeZ += rBend
+        const lCurl = clamp((la.elbowFlex || 0) * 0.45 * (1 - Math.min(1, Math.abs(lBend))), 0, 0.9) * armBlendL
+        const rCurl = clamp((ra.elbowFlex || 0) * 0.45 * (1 - Math.min(1, Math.abs(rBend))), 0, 0.9) * armBlendR
+        leftForeY += -lCurl
+        rightForeY += rCurl
+
+        const visibleH = bones.visibleH || 1
+        const frameW = visibleH * (bones.aspect || 1)
+        rootTargetX = clamp((m.bodyX || 0) * frameW * 0.92, -frameW * 0.28, frameW * 0.28)
+        rootTargetY = clamp(-(m.bodyY || 0) * visibleH * 1.35, -visibleH * 0.22, visibleH * 0.22)
+        if (typeof m.spanRatio === 'number' && Number.isFinite(m.spanRatio)) {
+          rootTargetScale = clamp(1 + (m.spanRatio - 1) * 0.38, 0.94, 1.09)
+        }
+      } else {
+        armBlendL += (0 - armBlendL) * damp(6)
+        armBlendR += (0 - armBlendR) * damp(6)
+      }
+
+      const chestNode = nodes.upperChest ? 'upperChest' : 'chest'
+      applySlerp('spine', spineX, spineY, spineZ, 7)
+      applySlerp(chestNode, chestX, chestY, chestZ, 8.5)
+      applySlerp('neck', neckX, neckY, neckZ, 12)
+      applySlerp('head', headX, headY, headZ, 14)
+      applySlerp('leftShoulder', 0, 0, leftShZ, 9)
+      applySlerp('rightShoulder', 0, 0, rightShZ, 9)
+      applySlerp('leftUpperArm', leftArmX, leftArmY, leftArmZ, 11.5)
+      applySlerp('rightUpperArm', rightArmX, rightArmY, rightArmZ, 11.5)
+      applySlerp('leftLowerArm', 0, leftForeY, leftForeZ, 13.5)
+      applySlerp('rightLowerArm', 0, rightForeY, rightForeZ, 13.5)
+
+      const rootK = damp(6.8)
+      avatarRoot.position.x += (rootTargetX - avatarRoot.position.x) * rootK
+      avatarRoot.position.y += (rootTargetY - avatarRoot.position.y) * rootK
+      rootScale += (rootTargetScale - rootScale) * damp(5.2)
+      avatarRoot.scale.setScalar(rootScale)
+
+      // Facial expressions: live face blendshapes when FaceLandmarker is active,
+      // otherwise graceful procedural blinking.
+      const blinkCycle = 4.4
+      const phase = t % blinkCycle
+      const autoBlink = phase < 0.14 ? Math.sin((phase / 0.14) * Math.PI) : 0
+      const ex = hasFace ? m.expressions : null
+      const targetBlinkL = ex ? clamp(ex.blinkLeft, 0, 1) : autoBlink
+      const targetBlinkR = ex ? clamp(ex.blinkRight, 0, 1) : autoBlink
+      const targetAa = ex ? clamp(ex.jawOpen * (1 - ex.mouthPucker * 0.45), 0, 1) : 0
+      const targetOh = ex ? clamp(Math.max(ex.mouthFunnel, ex.mouthPucker * 0.85), 0, 1) : 0
+      const targetHappy = ex ? clamp(ex.mouthSmile * 0.85, 0, 1) : 0
+      const targetSurprised = ex ? clamp(ex.browUp * 0.65, 0, 1) : 0
+
+      const blinkK = damp(26)
+      const mouthK = damp(20)
+      const moodK = damp(10)
+      exprState.blinkLeft += (targetBlinkL - exprState.blinkLeft) * blinkK
+      exprState.blinkRight += (targetBlinkR - exprState.blinkRight) * blinkK
+      exprState.aa += (targetAa - exprState.aa) * mouthK
+      exprState.oh += (targetOh - exprState.oh) * mouthK
+      exprState.happy += (targetHappy - exprState.happy) * moodK
+      exprState.surprised += (targetSurprised - exprState.surprised) * moodK
+
+      const em = vrm.expressionManager
+      if (em) {
+        const setExpr = (name, val) => {
+          try {
+            em.setValue(name, val)
+          } catch (e) { }
+        }
+        if (hasSplitBlink) {
+          setExpr('blinkLeft', exprState.blinkLeft)
+          setExpr('blinkRight', exprState.blinkRight)
+        } else {
+          setExpr('blink', (exprState.blinkLeft + exprState.blinkRight) * 0.5)
+        }
+        setExpr('aa', exprState.aa)
+        setExpr('oh', exprState.oh)
+        setExpr('happy', exprState.happy)
+        setExpr('surprised', exprState.surprised)
+      }
+
+      // Look toward real eye gaze when face tracking is active, or gentle cursor follow.
+      lookX += (pointerX - lookX) * damp(3.5)
+      lookY += (pointerY - lookY) * damp(3.5)
+      const gazeX = hasFace && m.eyeGaze ? m.eyeGaze.x : 0
+      const gazeY = hasFace && m.eyeGaze ? m.eyeGaze.y : 0
+      const lookScale = 1 - motionBlend * 0.8
+      const targetLookX = gazeX * faceBlend + lookX * lookScale * (1 - faceBlend)
+      const targetLookY = -gazeY * faceBlend + lookY * lookScale * (1 - faceBlend)
+      lookTarget.position.set(
+        (bones.camX ?? 0) + targetLookX * bones.distance * 0.72,
+        (bones.camY ?? bones.focusY) - targetLookY * bones.distance * 0.36,
+        Math.max(0.4, bones.distance * 0.55),
+      )
+    }
+
+    const animate = (now) => {
+      if (disposed) return
+      raf = requestAnimationFrame(animate)
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
+      lastTime = now
+      if (vrm) {
+        applyIdle(dt)
+        try {
+          vrm.update(dt)
+        } catch (e) { }
+      }
+      renderer.render(scene, camera)
+      if (vrm && !firstFrameSent) {
+        firstFrameSent = true
+        try {
+          onFirstFrame?.()
+        } catch (e) { }
+      }
+    }
+    raf = requestAnimationFrame(animate)
+
+    const ready = (async () => {
+      const buffer = await fetchVrmBuffer(url, fallbackUrl)
+      if (disposed) return
+      const loaded = await parseVrm(buffer)
+      if (disposed) {
+        try {
+          VRMUtils.deepDispose?.(loaded.scene)
+        } catch (e) { }
+        return
+      }
       try {
-        VRMUtils.deepDispose(vrm.scene)
-      } catch (e) {}
+        VRMUtils.removeUnnecessaryVertices?.(loaded.scene)
+        VRMUtils.combineSkeletons?.(loaded.scene)
+      } catch (e) { }
+      VRMUtils.rotateVRM0(loaded)
+      loaded.scene.traverse((obj) => {
+        obj.frustumCulled = false
+        if (obj.isMesh) {
+          obj.castShadow = false
+          obj.receiveShadow = false
+        }
+      })
+      avatarRoot.add(loaded.scene)
+      vrm = loaded
+      if (vrm.lookAt) {
+        vrm.lookAt.target = lookTarget
+        vrm.lookAt.autoUpdate = true
+      }
+      loaded.update?.(0)
+      bones = setupPose(loaded)
+      applyView(currentView)
+      // Initial blink state & detect split eye blink support
+      try {
+        hasSplitBlink = Boolean(
+          vrm.expressionManager?.getExpression?.('blinkLeft') &&
+          vrm.expressionManager?.getExpression?.('blinkRight'),
+        )
+        vrm.expressionManager?.setValue('blink', 0)
+      } catch (e) { }
+    })()
+
+    const dispose = () => {
+      if (disposed) return
+      disposed = true
+      if (raf != null) cancelAnimationFrame(raf)
+      raf = null
+      if (interactive) window.removeEventListener('pointermove', onPointerMove)
+      if (resizeObserver) resizeObserver.disconnect()
+      else window.removeEventListener('resize', resize)
+      try {
+        motionUnsub?.()
+      } catch (e) { }
+      motionUnsub = null
+      motionPose = null
+      if (vrm) {
+        try {
+          VRMUtils.deepDispose(vrm.scene)
+        } catch (e) { }
+      }
+      try {
+        renderer.dispose()
+      } catch (e) { }
+      vrm = null
+      bones = null
     }
-    try {
-      renderer.dispose()
-    } catch (e) {}
-    vrm = null
-    bones = null
-  }
 
-  const setView = (nextView) => {
-    if (disposed) return
-    applyView(nextView)
-  }
+    const setView = (nextView) => {
+      if (disposed) return
+      applyView(nextView)
+    }
 
-  const setMotion = (nextMotion) => {
-    if (disposed) return
-    applyMotion(nextMotion)
-  }
+    const setMotion = (nextMotion) => {
+      if (disposed) return
+      applyMotion(nextMotion)
+    }
 
-  return { ready, dispose, setView, setMotion }
-}
+    return { ready, dispose, setView, setMotion }
+  }

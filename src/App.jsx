@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
+import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight'
 import Button from '@mui/material/Button'
 import Checkbox from '@mui/material/Checkbox'
 import Typography from '@mui/material/Typography'
@@ -3344,6 +3345,7 @@ function PanelToolbar({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [cameraGroupOpen, setCameraGroupOpen] = useState(true)
   const addMenuRef = useRef(null)
   const addBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
@@ -3398,6 +3400,9 @@ function PanelToolbar({
   const addSource = (source) => {
     if (sceneId == null) return
     onAddSource(sceneId, source)
+    if (source.type === 'camera' || source.type === 'remote-camera') {
+      setCameraGroupOpen(true)
+    }
     setError('')
   }
 
@@ -3480,9 +3485,11 @@ function PanelToolbar({
       const els = rowEls()
       for (let i = 0; i < els.length; i += 1) {
         const r = els[i].getBoundingClientRect()
-        if (y < r.top + r.height / 2) return i
+        if (y < r.top + r.height / 2) {
+          return sources.findIndex((source) => source.id === Number(els[i].dataset.sourceId))
+        }
       }
-      return els.length
+      return sources.length
     }
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove)
@@ -3540,6 +3547,115 @@ function PanelToolbar({
     setAddMenu(null)
   }, [forceAddMenu, sceneId])
 
+  const cameraSources = sources
+    .map((source, index) => ({ source, index }))
+    .filter(({ source }) => source.type === 'camera' || source.type === 'remote-camera')
+
+  const renderSourceRow = (source, index) => {
+    const hasThumb =
+      source.type === 'remote-camera' ||
+      (source.stream && source.type !== 'mic') ||
+      (source.url && (source.type === 'image' || source.type === 'video')) ||
+      (source.type === 'avatar' && Boolean(avatarPresetForSource(source)?.thumb))
+    const dragging = drag?.id === source.id
+    const showTop = drag && !dragging && drag.dropIndex === index
+    const showBottom =
+      drag && !dragging && index === sources.length - 1 && drag.dropIndex === sources.length
+    return (
+      <Box
+        key={source.id}
+        component="button"
+        type="button"
+        data-source-id={source.id}
+        data-selected={selectedId === source.id || undefined}
+        data-dragging={dragging || undefined}
+        onPointerDown={(e) => startRowDrag(e, source.id)}
+        onClick={() => onSelect(source.id)}
+        onDoubleClick={(e) => {
+          e.stopPropagation()
+          onSelect(source.id)
+          setSettingsOpen(true)
+        }}
+        sx={{
+          ...sourceRowSx,
+          ...(selectedId === source.id && selectedSx),
+          ...(dragging && { opacity: 0.5 }),
+          ...(showTop && { boxShadow: '0 -2px 0 0 #90caf9' }),
+          ...(showBottom && { boxShadow: '0 2px 0 0 #90caf9' }),
+        }}
+      >
+        {hasThumb ? <SourcePreview source={source} /> : SOURCE_ICONS[source.type]}
+        <Box
+          component="span"
+          sx={{
+            flex: 1,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {source.name}
+        </Box>
+        <Hint title={source.visible === false ? 'Show source' : 'Hide source'}>
+          <Box
+            component="span"
+            role="button"
+            tabIndex={-1}
+            aria-label={source.visible === false ? 'Show source' : 'Hide source'}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              e.preventDefault()
+              onUpdateSource(sceneId, source.id, { visible: source.visible === false })
+            }}
+            onClick={(e) => e.stopPropagation()}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              color: 'inherit',
+              opacity: 0.7,
+              cursor: 'pointer',
+              '&:hover': { opacity: 1 },
+            }}
+          >
+            {source.visible === false ? (
+              <VisibilityOffIcon sx={{ fontSize: 14 }} />
+            ) : (
+              <VisibilityIcon sx={{ fontSize: 14 }} />
+            )}
+          </Box>
+        </Hint>
+        <Hint title={source.locked ? 'Unlock source' : 'Lock source'}>
+          <Box
+            component="span"
+            role="button"
+            tabIndex={-1}
+            aria-label={source.locked ? 'Unlock source' : 'Lock source'}
+            onPointerDown={(e) => {
+              e.stopPropagation()
+              e.preventDefault()
+              onUpdateSource(sceneId, source.id, { locked: !source.locked })
+            }}
+            onClick={(e) => e.stopPropagation()}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              color: 'inherit',
+              opacity: 0.7,
+              cursor: 'pointer',
+              '&:hover': { opacity: 1 },
+            }}
+          >
+            {source.locked ? (
+              <LockIcon sx={{ fontSize: 14 }} />
+            ) : (
+              <LockOpenIcon sx={{ fontSize: 14 }} />
+            )}
+          </Box>
+        </Hint>
+      </Box>
+    )
+  }
+
   return (
     <>
       <Box
@@ -3593,115 +3709,56 @@ function PanelToolbar({
           )}
           {sceneId != null &&
             sources.map((source, index) => {
-              const hasThumb =
-                source.type === 'remote-camera' ||
-                (source.stream && source.type !== 'mic') ||
-                (source.url && (source.type === 'image' || source.type === 'video')) ||
-                (source.type === 'avatar' && Boolean(avatarPresetForSource(source)?.thumb))
-              const dragging = drag?.id === source.id
-              const showTop =
-                drag && !dragging && drag.dropIndex === index
-              const showBottom =
-                drag &&
-                !dragging &&
-                index === sources.length - 1 &&
-                drag.dropIndex === sources.length
+              if (source.type !== 'camera' && source.type !== 'remote-camera') {
+                return renderSourceRow(source, index)
+              }
+              if (cameraSources[0]?.source.id !== source.id) return null
               return (
-                <Box
-                  key={source.id}
-                  component="button"
-                  type="button"
-                  data-source-id={source.id}
-                  data-selected={selectedId === source.id || undefined}
-                  data-dragging={dragging || undefined}
-                  onPointerDown={(e) => startRowDrag(e, source.id)}
-                  onClick={() => onSelect(source.id)}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation()
-                    onSelect(source.id)
-                    setSettingsOpen(true)
-                  }}
-                  sx={{
-                    ...sourceRowSx,
-                    ...(selectedId === source.id && selectedSx),
-                    ...(dragging && { opacity: 0.5 }),
-                    ...(showTop && { boxShadow: '0 -2px 0 0 #90caf9' }),
-                    ...(showBottom && { boxShadow: '0 2px 0 0 #90caf9' }),
-                  }}
-                >
-                  {hasThumb ? (
-                    <SourcePreview source={source} />
-                  ) : (
-                    SOURCE_ICONS[source.type]
-                  )}
+                <Fragment key="camera-source-group">
                   <Box
-                    component="span"
+                    component="button"
+                    type="button"
+                    aria-expanded={cameraGroupOpen}
+                    aria-label={`${cameraGroupOpen ? 'Collapse' : 'Expand'} Camera group`}
+                    onClick={() => setCameraGroupOpen((open) => !open)}
                     sx={{
-                      flex: 1,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      ...sourceRowSx,
+                      py: 0.65,
+                      bgcolor: 'rgba(255,255,255,0.07)',
                     }}
                   >
-                    {source.name}
+                    <KeyboardArrowRightIcon
+                      sx={{
+                        fontSize: 17,
+                        transition: 'transform 120ms ease',
+                        transform: cameraGroupOpen ? 'rotate(90deg)' : 'none',
+                      }}
+                    />
+                    <VideocamIcon sx={{ fontSize: 15 }} />
+                    <Box component="span" sx={{ flex: 1 }}>
+                      Camera
+                    </Box>
+                    <Box component="span" sx={{ color: 'rgba(255,255,255,0.48)' }}>
+                      {cameraSources.length}
+                    </Box>
                   </Box>
-                  <Hint title={source.visible === false ? 'Show source' : 'Hide source'}>
+                  {cameraGroupOpen && (
                     <Box
-                      component="span"
-                      role="button"
-                      tabIndex={-1}
-                      aria-label={source.visible === false ? 'Show source' : 'Hide source'}
-                      onPointerDown={(e) => {
-                        e.stopPropagation()
-                        e.preventDefault()
-                        onUpdateSource(sceneId, source.id, { visible: source.visible === false })
-                      }}
-                      onClick={(e) => e.stopPropagation()}
                       sx={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        color: 'inherit',
-                        opacity: 0.7,
-                        cursor: 'pointer',
-                        '&:hover': { opacity: 1 },
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 0.75,
+                        ml: 1.5,
+                        pl: 0.75,
+                        borderLeft: '1px solid rgba(255,255,255,0.16)',
                       }}
                     >
-                      {source.visible === false ? (
-                        <VisibilityOffIcon sx={{ fontSize: 14 }} />
-                      ) : (
-                        <VisibilityIcon sx={{ fontSize: 14 }} />
+                      {cameraSources.map(({ source: cameraSource, index: cameraIndex }) =>
+                        renderSourceRow(cameraSource, cameraIndex),
                       )}
                     </Box>
-                  </Hint>
-                  <Hint title={source.locked ? 'Unlock source' : 'Lock source'}>
-                    <Box
-                      component="span"
-                      role="button"
-                      tabIndex={-1}
-                      aria-label={source.locked ? 'Unlock source' : 'Lock source'}
-                      onPointerDown={(e) => {
-                        e.stopPropagation()
-                        e.preventDefault()
-                        onUpdateSource(sceneId, source.id, { locked: !source.locked })
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      sx={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        color: 'inherit',
-                        opacity: 0.7,
-                        cursor: 'pointer',
-                        '&:hover': { opacity: 1 },
-                      }}
-                    >
-                      {source.locked ? (
-                        <LockIcon sx={{ fontSize: 14 }} />
-                      ) : (
-                        <LockOpenIcon sx={{ fontSize: 14 }} />
-                      )}
-                    </Box>
-                  </Hint>
-                </Box>
+                  )}
+                </Fragment>
               )
             })}
         </Box>

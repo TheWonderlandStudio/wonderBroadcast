@@ -122,17 +122,12 @@ See [backend/README.md](backend/README.md) for backend auth details and deployme
 
 ### Guest camera (peer-to-peer)
 
-In the Sources panel, choose **Guest camera (P2P)**, copy the invite link, then add the source.
-The guest opens the link, previews their camera, grants permission, and explicitly connects. The
-host must keep the app open while the guest joins. Camera video travels directly between browsers;
-the backend only relays WebRTC connection messages.
-
-The signaling endpoint is `/camera-share` on the existing backend. Production deployments must
-redeploy the backend with this change. For a separate signaling host, set
-`VITE_CAMERA_SIGNAL_URL=wss://your-host/camera-share` at frontend build time; by default it uses
-`VITE_AUTH_API_URL`. `npm run dev` also serves signaling locally, but a `localhost` invite is only
-reachable from the same device. Camera access requires HTTPS outside localhost. Networks that block
-direct peer connections may need a TURN service, which is not included.
+In the Sources panel, choose **Guest camera (P2P)** and copy the invite link. The guest opens it,
+previews their camera, grants permission, and generates a response code. They send that code back
+to the host, who pastes it into the invite dialog and connects the source. Camera video travels
+directly between browsers; no signaling backend is used. Both browsers use Google's public STUN
+server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside localhost. Very
+restrictive networks may still block direct peer connections.
 
 ### Build
 

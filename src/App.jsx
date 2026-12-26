@@ -71,6 +71,11 @@ import {
   findAvatarPreset,
   normalizeAvatarView,
 } from './vrmAvatar.js'
+import {
+  DEFAULT_AVATAR_MOTION,
+  normalizeAvatarMotion,
+  recenterAvatarMotion,
+} from './avatarMotion.js'
 import { loadSession, signOut, verifySession } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
 import { startSarvamCaptions, SARVAM_LANGUAGES } from './sarvamCaptions.js'
@@ -1400,6 +1405,123 @@ function AvatarViewControls({ value, onChange, compact = false }) {
   )
 }
 
+function AvatarMotionControls({ value, onChange, compact = false }) {
+  const motion = normalizeAvatarMotion(value)
+  const set = (patch) => onChange(normalizeAvatarMotion({ ...motion, ...patch }))
+  const [devices, setDevices] = useState([])
+
+  const refreshDevices = () => {
+    if (!navigator.mediaDevices?.enumerateDevices) return
+    navigator.mediaDevices
+      .enumerateDevices()
+      .then((list) => {
+        const cams = list.filter((d) => d.kind === 'videoinput' && d.deviceId)
+        const hasReal = cams.some((d) => d.deviceId !== 'default')
+        const next = hasReal ? cams.filter((d) => d.deviceId !== 'default') : cams
+        setDevices((cur) => {
+          const curKey = cur.map((d) => `${d.deviceId}:${d.label}`).join('|')
+          const nextKey = next.map((d) => `${d.deviceId}:${d.label}`).join('|')
+          return curKey === nextKey ? cur : next
+        })
+      })
+      .catch(() => {})
+  }
+
+  useEffect(() => {
+    refreshDevices()
+    const md = navigator.mediaDevices
+    if (!md?.addEventListener) return undefined
+    const onDevicesChanged = () => refreshDevices()
+    md.addEventListener('devicechange', onDevicesChanged)
+    return () => md.removeEventListener('devicechange', onDevicesChanged)
+  }, [motion.enabled])
+
+  const selectedMissing =
+    Boolean(motion.deviceId) && !devices.some((d) => d.deviceId === motion.deviceId)
+  const noteSx = {
+    fontSize: compact ? 9.5 : 10,
+    color: 'rgba(255, 255, 255, 0.55)',
+    lineHeight: 1.4,
+  }
+
+  return (
+    <Box data-avatar-motion-controls="" sx={{ mt: 0.75 }}>
+      <FormControlLabel
+        sx={{ m: 0, alignItems: 'center' }}
+        control={
+          <Switch
+            size="small"
+            checked={motion.enabled}
+            onChange={(e) => {
+              const enabled = e.target.checked
+              set({ enabled })
+              if (enabled) {
+                setTimeout(refreshDevices, 500)
+                setTimeout(refreshDevices, 1600)
+              }
+            }}
+          />
+        }
+        label={
+          <Box component="span" sx={{ fontSize: compact ? 10.5 : 11.5, fontWeight: 600 }}>
+            Move with my body (webcam)
+          </Box>
+        }
+      />
+      <Box sx={{ ...noteSx, mt: 0.25 }}>
+        Tracks head, body, and arm movement from a separate webcam feed. Your Camera sources
+        stay independent.
+      </Box>
+      {motion.enabled && (
+        <>
+          <FormControl size="small" fullWidth sx={{ mt: 1 }}>
+            <InputLabel id="avatar-motion-camera-label">Tracking camera</InputLabel>
+            <Select
+              labelId="avatar-motion-camera-label"
+              label="Tracking camera"
+              value={motion.deviceId}
+              onOpen={refreshDevices}
+              onChange={(e) => set({ deviceId: e.target.value })}
+              sx={{ fontSize: 11.5 }}
+            >
+              <MenuItem value="">Default camera</MenuItem>
+              {selectedMissing && (
+                <MenuItem value={motion.deviceId}>Saved camera (unavailable)</MenuItem>
+              )}
+              {devices.map((d, i) => (
+                <MenuItem key={d.deviceId || i} value={d.deviceId}>
+                  {d.label || `Camera ${i + 1}`}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1,
+              mt: 0.5,
+            }}
+          >
+            <Box sx={noteSx}>
+              Allow camera access when prompted, then move naturally. Recenter if the pose
+              drifts.
+            </Box>
+            <Button
+              size="small"
+              onClick={() => recenterAvatarMotion()}
+              sx={{ minWidth: 0, px: 0.75, py: 0.25, fontSize: 10, flexShrink: 0 }}
+            >
+              Recenter
+            </Button>
+          </Box>
+        </>
+      )}
+    </Box>
+  )
+}
+
 const avatarPreviewBoxSx = {
   ...previewBoxSx,
   background: 'radial-gradient(circle at 50% 35%, #2b2f3d 0%, #14161c 72%)',
@@ -1419,6 +1541,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     return { id: preset.id, name: preset.name, url: preset.url, fallbackUrl: preset.fallbackUrl }
   })
   const [avatarView, setAvatarView] = useState(() => ({ ...DEFAULT_AVATAR_VIEW }))
+  const [avatarMotion, setAvatarMotion] = useState(() => ({ ...DEFAULT_AVATAR_MOTION }))
   const [naturalSize, setNaturalSize] = useState(null)
   const [sizeTouched, setSizeTouched] = useState(false)
   const [width, setWidth] = useState('')
@@ -1682,6 +1805,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         avatarUrl: avatar.url,
         ...(avatar.fallbackUrl ? { avatarFallbackUrl: avatar.fallbackUrl } : {}),
         avatarView: normalizeAvatarView(avatarView),
+        avatarMotion: normalizeAvatarMotion(avatarMotion),
         transform: {
           width: Number(width) || 480,
           height: Number(height) || 640,
@@ -2144,6 +2268,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                   url={avatar.url}
                   fallbackUrl={avatar.fallbackUrl}
                   view={avatarView}
+                  motion={avatarMotion}
                   compact
                 />
               ) : (
@@ -2156,6 +2281,8 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
             <AvatarPicker value={avatar} onChange={setAvatar} />
             <Box sx={sectionLabelSx}>Framing &amp; position</Box>
             <AvatarViewControls value={avatarView} onChange={setAvatarView} />
+            <Box sx={sectionLabelSx}>Body tracking</Box>
+            <AvatarMotionControls value={avatarMotion} onChange={setAvatarMotion} />
             <Box
               sx={{
                 fontSize: 10.5,
@@ -2167,8 +2294,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
               VRoidPreset A–C are the sample models pixiv publishes as downloadable VRM
               files. The avatar renders live in 3D with a transparent background, idle
               motion, blinking, and cursor look-at. Pick full body, upper body, bust, or
-              head framing and fine-tune position, zoom, and turn. You can also load any
-              custom VRM URL.
+              head framing and fine-tune position, zoom, and turn. Turn on body tracking to
+              make the avatar follow your head, arms, and body through a separate webcam.
+              You can also load any custom VRM URL.
             </Box>
           </>
         )}
@@ -2293,6 +2421,9 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     }
   })
   const [avatarView, setAvatarView] = useState(() => normalizeAvatarView(source.avatarView))
+  const [avatarMotion, setAvatarMotion] = useState(() =>
+    normalizeAvatarMotion(source.avatarMotion),
+  )
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -2456,6 +2587,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       patch.avatarUrl = avatar.url
       patch.avatarFallbackUrl = avatar.fallbackUrl || ''
       patch.avatarView = normalizeAvatarView(avatarView)
+      patch.avatarMotion = normalizeAvatarMotion(avatarMotion)
     }
     if (source.type === 'video' || source.type === 'audio') {
       patch.loop = mediaLoop
@@ -2911,6 +3043,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                   url={avatar.url}
                   fallbackUrl={avatar.fallbackUrl}
                   view={avatarView}
+                  motion={avatarMotion}
                   compact
                 />
               ) : (
@@ -2922,6 +3055,12 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
             <AvatarPicker value={avatar} onChange={setAvatar} compact />
             <Box sx={sectionLabelSx}>Framing &amp; position</Box>
             <AvatarViewControls value={avatarView} onChange={setAvatarView} compact />
+            <Box sx={sectionLabelSx}>Body tracking</Box>
+            <AvatarMotionControls
+              value={avatarMotion}
+              onChange={setAvatarMotion}
+              compact
+            />
           </>
         )}
         <Box sx={sectionLabelSx}>Position</Box>
@@ -4104,6 +4243,7 @@ function PreviewSource({
         url={source.avatarUrl}
         fallbackUrl={source.avatarFallbackUrl}
         view={source.avatarView}
+        motion={source.avatarMotion}
         label={source.name || 'VTuber avatar'}
       />
     )
@@ -7031,6 +7171,12 @@ function BroadcastApp({ session, onSignOut }) {
                   }
                 : {}),
               ...(s.type === 'chat' ? { theme: s.theme || 'dark' } : {}),
+              ...(s.type === 'avatar'
+                ? {
+                    avatarView: normalizeAvatarView(s.avatarView),
+                    bodyTracking: normalizeAvatarMotion(s.avatarMotion).enabled,
+                  }
+                : {}),
               x: Math.round(s.transform?.x ?? 0),
               y: Math.round(s.transform?.y ?? 0),
               width: Math.round(s.transform?.width ?? 0),
@@ -7251,6 +7397,12 @@ function BroadcastApp({ session, onSignOut }) {
         offsetY: viewArgs.offsetY ?? args.offsetY,
         turn: viewArgs.turn ?? args.turn,
       })
+      const motionArgs =
+        args.avatarMotion && typeof args.avatarMotion === 'object' ? args.avatarMotion : {}
+      source.avatarMotion = normalizeAvatarMotion({
+        enabled: motionArgs.enabled ?? args.bodyTracking ?? args.bodyMotion ?? args.motion ?? false,
+        deviceId: motionArgs.deviceId ?? args.motionDeviceId ?? '',
+      })
     } else {
       source.url = String(args.url).trim()
     }
@@ -7358,6 +7510,40 @@ function BroadcastApp({ session, onSignOut }) {
         )
         t.width = Math.max(10, Math.ceil(measured.width))
         t.height = Math.max(10, Math.ceil(measured.height))
+      }
+    }
+    if (target.type === 'avatar') {
+      const curView = normalizeAvatarView(target.avatarView)
+      const viewArgs =
+        args.avatarView && typeof args.avatarView === 'object' ? args.avatarView : {}
+      const hasView =
+        Object.keys(viewArgs).length > 0 ||
+        ['framing', 'avatarFraming', 'zoom', 'offsetX', 'offsetY', 'turn'].some(
+          (k) => args[k] !== undefined,
+        )
+      if (hasView) {
+        patch.avatarView = normalizeAvatarView({
+          framing: viewArgs.framing ?? args.framing ?? args.avatarFraming ?? curView.framing,
+          zoom: viewArgs.zoom ?? args.zoom ?? curView.zoom,
+          offsetX: viewArgs.offsetX ?? args.offsetX ?? curView.offsetX,
+          offsetY: viewArgs.offsetY ?? args.offsetY ?? curView.offsetY,
+          turn: viewArgs.turn ?? args.turn ?? curView.turn,
+        })
+      }
+      const curMotion = normalizeAvatarMotion(target.avatarMotion)
+      const motionArgs =
+        args.avatarMotion && typeof args.avatarMotion === 'object' ? args.avatarMotion : {}
+      const hasMotion =
+        Object.keys(motionArgs).length > 0 ||
+        ['bodyTracking', 'bodyMotion', 'motion', 'motionDeviceId'].some(
+          (k) => args[k] !== undefined,
+        )
+      if (hasMotion) {
+        patch.avatarMotion = normalizeAvatarMotion({
+          enabled:
+            motionArgs.enabled ?? args.bodyTracking ?? args.bodyMotion ?? args.motion ?? curMotion.enabled,
+          deviceId: motionArgs.deviceId ?? args.motionDeviceId ?? curMotion.deviceId,
+        })
       }
     }
     updateSource(sceneId, id, patch)
@@ -7485,7 +7671,7 @@ function BroadcastApp({ session, onSignOut }) {
   }
 
   const tourSteps = [
-    { target: '[data-tour="navbar"]', title: 'Top menu', text: 'File, Edit and Profile menus. Open Settings for canvas and stream options. Your account avatar is on the right.' },
+    { target: '[data-tour="navbar"]', title: 'Top menu', text: 'Profile and Settings menus. Open Settings for canvas and stream options. Use Tour to replay this guide.' },
     { target: '[data-tour="presets"]', title: 'Presets', text: 'Quick layouts. Apply a preset to add sources to a scene.' },
     { target: '[data-tour="preview"]', title: 'Preview', text: 'See your scene here. Click a source to select it. Drag to move or resize.' },
     { target: '[data-tour="livechat"]', title: 'Live chat', text: 'Add your stream, channel, or chat URL here to load chat from your platform.' },

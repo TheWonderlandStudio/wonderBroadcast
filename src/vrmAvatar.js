@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm'
+import { normalizeAvatarMotion, subscribeAvatarMotion } from './avatarMotion.js'
 import thumbA from './assets/avatars/vroid-preset-a.png'
 import thumbB from './assets/avatars/vroid-preset-b.png'
 import thumbC from './assets/avatars/vroid-preset-c.png'
@@ -192,8 +193,10 @@ export function mountVrmAvatar({
   url,
   fallbackUrl,
   view,
+  motion,
   interactive = true,
   onFirstFrame,
+  onMotionStatus,
 }) {
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(24, 0.8, 0.05, 40)
@@ -242,6 +245,42 @@ export function mountVrmAvatar({
   let lookX = 0
   let lookY = 0
   let aspect = 0.8
+  let motionPose = null
+  let motionUnsub = null
+  let motionStatusKey = ''
+  let motionConfigKey = ''
+  let motionBlend = 0
+
+  const emitMotionStatus = (snap) => {
+    const next = { status: snap?.status || 'off', error: snap?.error || '' }
+    const key = `${next.status}:${next.error}`
+    if (key === motionStatusKey) return
+    motionStatusKey = key
+    try {
+      onMotionStatus?.(next)
+    } catch (e) {}
+  }
+
+  const applyMotion = (nextMotion) => {
+    const config = normalizeAvatarMotion(nextMotion)
+    const key = `${config.enabled ? 1 : 0}:${config.deviceId}`
+    if (key === motionConfigKey) return
+    motionConfigKey = key
+    try {
+      motionUnsub?.()
+    } catch (e) {}
+    motionUnsub = null
+    motionPose = null
+    if (!config.enabled) {
+      emitMotionStatus({ status: 'off', error: '' })
+      return
+    }
+    motionUnsub = subscribeAvatarMotion(config, (snap) => {
+      motionPose = snap.pose || null
+      emitMotionStatus(snap)
+    })
+  }
+  applyMotion(motion)
 
   const resize = () => {
     if (disposed) return
@@ -345,6 +384,8 @@ export function mountVrmAvatar({
       bones.camX = camX
       bones.camY = camY
       bones.distance = distance
+      bones.visibleH = visibleH
+      bones.aspect = aspect
     }
   }
 
@@ -360,17 +401,76 @@ export function mountVrmAvatar({
       offset.setFromEuler(new THREE.Euler(rx, ry, rz))
       node.quaternion.copy(rest[name]).multiply(offset)
     }
-    const breathe = Math.sin(t * 1.45)
-    const sway = Math.sin(t * 0.62)
-    const sway2 = Math.sin(t * 0.62 + 0.9)
-    apply('spine', breathe * 0.012, sway * 0.03, Math.sin(t * 0.5 + 0.4) * 0.012)
-    apply('upperChest', breathe * 0.016, sway * 0.025, 0)
-    apply('neck', Math.sin(t * 0.8) * 0.018, sway * 0.045, Math.sin(t * 0.55 + 0.6) * 0.022)
-    apply('head', Math.sin(t * 0.72 + 0.5) * 0.022, sway2 * 0.075, Math.sin(t * 0.5) * 0.03)
-    apply('leftUpperArm', 0, Math.sin(t * 0.6) * 0.025, Math.sin(t * 0.9) * 0.02)
-    apply('rightUpperArm', 0, -Math.sin(t * 0.6) * 0.025, -Math.sin(t * 0.9 + 0.7) * 0.02)
-    apply('leftLowerArm', 0, Math.sin(t * 0.75 + 0.4) * 0.035, 0)
-    apply('rightLowerArm', 0, -Math.sin(t * 0.75 + 1.0) * 0.035, 0)
+    const clamp = (n, min, max) => Math.min(max, Math.max(min, n))
+    motionBlend += ((motionPose ? 1 : 0) - motionBlend) * Math.min(1, dt * 7)
+    const m = motionBlend > 0.01 ? motionPose : null
+    const is = 1 - 0.55 * motionBlend
+
+    const breathe = Math.sin(t * 1.45) * is
+    const sway = Math.sin(t * 0.62) * is
+    const sway2 = Math.sin(t * 0.62 + 0.9) * is
+
+    let spineX = breathe * 0.012
+    let spineY = sway * 0.03
+    let spineZ = Math.sin(t * 0.5 + 0.4) * 0.012 * is
+    const chestX = breathe * 0.016
+    const chestY = sway * 0.025
+    let neckX = Math.sin(t * 0.8) * 0.018 * is
+    let neckY = sway * 0.045
+    let neckZ = Math.sin(t * 0.55 + 0.6) * 0.022 * is
+    let headX = Math.sin(t * 0.72 + 0.5) * 0.022 * is
+    let headY = sway2 * 0.075
+    let headZ = Math.sin(t * 0.5) * 0.03 * is
+    let leftArmX = 0
+    let leftArmY = Math.sin(t * 0.6) * 0.025 * is
+    let leftArmZ = Math.sin(t * 0.9) * 0.02 * is
+    let rightArmX = 0
+    let rightArmY = -Math.sin(t * 0.6) * 0.025 * is
+    let rightArmZ = -Math.sin(t * 0.9 + 0.7) * 0.02 * is
+    const leftForeY = Math.sin(t * 0.75 + 0.4) * 0.035 * is
+    let leftForeZ = 0
+    const rightForeY = -Math.sin(t * 0.75 + 1.0) * 0.035 * is
+    let rightForeZ = 0
+
+    let rootTargetX = 0
+    let rootTargetY = 0
+    if (m) {
+      const yaw = clamp(m.headYaw * 1.05, -0.7, 0.7)
+      const pitch = clamp(m.headPitch * 0.95, -0.45, 0.45)
+      const roll = clamp(m.headRoll * 0.9, -0.55, 0.55)
+      neckY += yaw * 0.35
+      neckX += pitch * 0.3
+      neckZ += roll * 0.3
+      headY += yaw * 0.65
+      headX += pitch * 0.7
+      headZ += roll * 0.7
+      spineZ += m.lean * 0.9
+
+      const lRaise = clamp(-m.leftArm.down * 1.25 + m.leftArm.out * 0.25, -0.3, 1.6)
+      const rRaise = clamp(-m.rightArm.down * 1.25 + m.rightArm.out * 0.25, -0.3, 1.6)
+      leftArmZ += -lRaise * 1.15
+      rightArmZ += rRaise * 1.15
+      leftArmX += clamp(m.leftArm.out * 0.25, -0.2, 0.2)
+      rightArmX += clamp(m.rightArm.out * 0.25, -0.2, 0.2)
+      leftForeZ += -clamp(m.leftArm.bend * 1.15, -0.25, 1.5)
+      rightForeZ += clamp(m.rightArm.bend * 1.15, -0.25, 1.5)
+
+      const visibleH = bones.visibleH || 1
+      const frameW = visibleH * (bones.aspect || 1)
+      rootTargetX = clamp(m.bodyX * frameW * 0.9, -frameW * 0.28, frameW * 0.28)
+      rootTargetY = clamp(-m.bodyY * visibleH * 1.4, -visibleH * 0.22, visibleH * 0.22)
+    }
+
+    apply('spine', spineX, spineY, spineZ)
+    apply('upperChest', chestX, chestY, 0)
+    apply('neck', neckX, neckY, neckZ)
+    apply('head', headX, headY, headZ)
+    apply('leftUpperArm', leftArmX, leftArmY, leftArmZ)
+    apply('rightUpperArm', rightArmX, rightArmY, rightArmZ)
+    apply('leftLowerArm', 0, leftForeY, leftForeZ)
+    apply('rightLowerArm', 0, rightForeY, rightForeZ)
+    avatarRoot.position.x += (rootTargetX - avatarRoot.position.x) * Math.min(1, dt * 7)
+    avatarRoot.position.y += (rootTargetY - avatarRoot.position.y) * Math.min(1, dt * 7)
 
     // Blink periodically
     const blinkCycle = 4.4
@@ -383,9 +483,10 @@ export function mountVrmAvatar({
     // Look toward the viewer with a gentle cursor-follow offset
     lookX += (pointerX - lookX) * Math.min(1, dt * 3.5)
     lookY += (pointerY - lookY) * Math.min(1, dt * 3.5)
+    const lookScale = 1 - motionBlend * 0.8
     lookTarget.position.set(
-      (bones.camX ?? 0) + lookX * bones.distance * 0.75,
-      (bones.camY ?? bones.focusY) - lookY * bones.distance * 0.35,
+      (bones.camX ?? 0) + lookX * bones.distance * 0.75 * lookScale,
+      (bones.camY ?? bones.focusY) - lookY * bones.distance * 0.35 * lookScale,
       Math.max(0.4, bones.distance * 0.55),
     )
   }
@@ -456,6 +557,11 @@ export function mountVrmAvatar({
     if (interactive) window.removeEventListener('pointermove', onPointerMove)
     if (resizeObserver) resizeObserver.disconnect()
     else window.removeEventListener('resize', resize)
+    try {
+      motionUnsub?.()
+    } catch (e) {}
+    motionUnsub = null
+    motionPose = null
     if (vrm) {
       try {
         VRMUtils.deepDispose(vrm.scene)
@@ -473,5 +579,10 @@ export function mountVrmAvatar({
     applyView(nextView)
   }
 
-  return { ready, dispose, setView }
+  const setMotion = (nextMotion) => {
+    if (disposed) return
+    applyMotion(nextMotion)
+  }
+
+  return { ready, dispose, setView, setMotion }
 }

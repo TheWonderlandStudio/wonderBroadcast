@@ -1,5 +1,6 @@
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -7,16 +8,12 @@ import DialogTitle from '@mui/material/DialogTitle'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
 import TextField from '@mui/material/TextField'
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
-import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
-import KeyIcon from '@mui/icons-material/Key'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import SendIcon from '@mui/icons-material/Send'
-import SmartToyIcon from '@mui/icons-material/SmartToy'
 import Typography from '@mui/material/Typography'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
@@ -135,37 +132,6 @@ const READY_MADE = [
         transform: { x: 0, y: 0, width: 1920, height: 1080, rotation: 0, opacity: 100 },
       },
     ],
-  },
-]
-
-const AI_GREETING =
-  'Hi! I can create scenes, add sources and overlay assets, arrange layers, and style your stream. Pick a quick start below or tell me what to set up. Try "Set up an aesthetic just chatting stream", "Create Starting Soon, Live, and BRB scenes", or "Move my camera to the top layer".'
-
-const AI_QUICK_PROMPTS = [
-  {
-    label: 'Aesthetic just chatting',
-    prompt:
-      'Set up an aesthetic just chatting stream with a matching theme pack, camera, chat, alerts, logo, captions, and clean layer order.',
-  },
-  {
-    label: 'Full stream scenes',
-    prompt:
-      'Create Starting Soon, Just Chatting, BRB, and Ending scenes with a matching aesthetic theme and arranged sources.',
-  },
-  {
-    label: 'Gameplay layout',
-    prompt:
-      'Set up a gameplay stream scene with a screen capture, facecam, alerts, captions, chat, and clean layer order.',
-  },
-  {
-    label: 'Vertical Shorts',
-    prompt:
-      'Switch the canvas to 1080x1920 vertical and set up a vertical stream layout with camera, captions, and alerts.',
-  },
-  {
-    label: 'Fix my layers',
-    prompt:
-      'Check my selected scene, fix the layer order so alerts and captions are on top and camera is above the background, and tell me what you changed.',
   },
 ]
 
@@ -390,7 +356,7 @@ const AI_TOOLS = [
     function: {
       name: 'add_source',
       description:
-        'Add a new text, image (URL), video (URL), audio (URL), browser, chat, or VTuber avatar source to the selected scene. For avatar, pass avatar "A", "B", or "C" (VRoidPreset_A-C sample models) or a custom VRM url. Avatar framing/pose is optional: pass framing ("full" full body, "upper" upper body, "bust" default, "head" close-up), zoom (0.5-3, default 1), offsetX (-100 to 100 percent, positive moves avatar right), offsetY (-100 to 100 percent, positive moves avatar up), and turn (-180 to 180 degrees). Do not use for camera, microphone, screen capture, window capture, or captions; call request_sources for those. Coordinates are canvas pixels, origin at top-left. Missing x, y, width, or height get centered or sensible defaults.',
+        'Add a new text, image (URL), video (URL), audio (URL), browser, chat, or VTuber avatar source to the selected scene. For avatar, pass avatar "A", "B", or "C" (VRoidPreset_A-C sample models) or a custom VRM url. Avatar framing/pose is optional: pass framing ("full" full body, "upper" upper body, "bust" default, "head" close-up), zoom (0.5-3, default 1), offsetX (-100 to 100 percent, positive moves avatar right), offsetY (-100 to 100 percent, positive moves avatar up), turn (-180 to 180 degrees), and bodyTracking (true to pose the avatar from a separate tracking webcam; camera sources stay separate), plus motionDeviceId to pick a tracking camera. Do not use for camera, microphone, screen capture, window capture, or captions; call request_sources for those. Coordinates are canvas pixels, origin at top-left. Missing x, y, width, or height get centered or sensible defaults.',
       parameters: {
         type: 'object',
         properties: {
@@ -411,6 +377,15 @@ const AI_TOOLS = [
           offsetX: { type: 'number', description: 'Avatar horizontal position -100 to 100 percent; positive moves it right.' },
           offsetY: { type: 'number', description: 'Avatar vertical position -100 to 100 percent; positive moves it up.' },
           turn: { type: 'number', description: 'Avatar body turn in degrees, -180 to 180.' },
+          bodyTracking: {
+            type: 'boolean',
+            description:
+              'For avatars: pose the avatar from a separate tracking webcam so it follows the streamer’s head, body, and arms. Camera sources stay independent.',
+          },
+          motionDeviceId: {
+            type: 'string',
+            description: 'Optional webcam device id for avatar body tracking; omit to use the default camera.',
+          },
           x: { type: 'number' },
           y: { type: 'number' },
           width: { type: 'number' },
@@ -437,7 +412,7 @@ const AI_TOOLS = [
     function: {
       name: 'update_source',
       description:
-        'Move, resize, rotate, rename, show/hide, lock, flip, set opacity, or edit the text and text style of an existing source in the selected scene. Only pass the fields to change. Call get_state first for ids and current values.',
+        'Move, resize, rotate, rename, show/hide, lock, flip, set opacity, edit the text and text style of an existing source, or adjust an avatar source’s framing (framing, zoom, offsetX, offsetY, turn) and bodyTracking. Only pass the fields to change. Call get_state first for ids and current values.',
       parameters: {
         type: 'object',
         properties: {
@@ -464,6 +439,23 @@ const AI_TOOLS = [
           bold: { type: 'boolean', description: 'Bold text.' },
           italic: { type: 'boolean', description: 'Italic text.' },
           textAlign: { type: 'string', enum: ['left', 'center', 'right'], description: 'Text alignment.' },
+          framing: {
+            type: 'string',
+            enum: ['full', 'upper', 'bust', 'head'],
+            description: 'For avatars: full (full body), upper (upper body), bust (default), or head (close-up).',
+          },
+          zoom: { type: 'number', description: 'For avatars: zoom multiplier 0.5-3.' },
+          offsetX: { type: 'number', description: 'For avatars: horizontal position -100 to 100 percent; positive moves right.' },
+          offsetY: { type: 'number', description: 'For avatars: vertical position -100 to 100 percent; positive moves up.' },
+          turn: { type: 'number', description: 'For avatars: body turn in degrees, -180 to 180.' },
+          bodyTracking: {
+            type: 'boolean',
+            description: 'For avatars: turn webcam body tracking on or off. Uses a separate tracking webcam; camera sources stay independent.',
+          },
+          motionDeviceId: {
+            type: 'string',
+            description: 'Optional webcam device id for avatar body tracking; omit to keep the current camera.',
+          },
         },
         required: ['id'],
       },
@@ -566,7 +558,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
       return ''
     }
   })
-  const [aiMessages, setAiMessages] = useState([{ role: 'assistant', content: AI_GREETING }])
+  const [aiMessages, setAiMessages] = useState([])
   const [aiInput, setAiInput] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState('')
@@ -576,10 +568,20 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
   const appliedRef = useRef(false)
   const aiScrollRef = useRef(null)
   const aiInputRef = useRef(null)
+  const aiAbortRef = useRef(null)
 
   useEffect(() => {
     if (aiScrollRef.current) aiScrollRef.current.scrollTop = aiScrollRef.current.scrollHeight
   }, [aiMessages, aiLoading])
+
+  useEffect(
+    () => () => {
+      try {
+        aiAbortRef.current?.abort()
+      } catch (e) {}
+    },
+    [],
+  )
 
   useEffect(() => {
     if (panelRef) {
@@ -775,6 +777,12 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
     }
   }
 
+  const stopAi = () => {
+    try {
+      aiAbortRef.current?.abort()
+    } catch (e) {}
+  }
+
   const sendAi = async (preset) => {
     const fromPreset = typeof preset === 'string'
     const text = (fromPreset ? preset : aiInput).trim()
@@ -792,6 +800,14 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
     if (!fromPreset) setAiInput('')
     setAiError('')
     setAiLoading(true)
+    const controller = new AbortController()
+    aiAbortRef.current = controller
+    const checkStopped = () => {
+      if (!controller.signal.aborted) return
+      const err = new Error('Aborted')
+      err.name = 'AbortError'
+      throw err
+    }
     try {
       const apiMessages = [
         { role: 'system', content: AI_SYSTEM_PROMPT },
@@ -799,8 +815,10 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
         { role: 'user', content: text },
       ]
       for (let step = 0; step < 12; step += 1) {
+        checkStopped()
         const res = await fetch('https://api.sarvam.ai/v2/chat/completions', {
           method: 'POST',
+          signal: controller.signal,
           headers: {
             'api-subscription-key': key,
             'Content-Type': 'application/json',
@@ -812,6 +830,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
             tool_choice: 'auto',
           }),
         })
+        checkStopped()
         if (!res.ok) {
           let detail = ''
           try {
@@ -821,6 +840,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
           throw new Error(`AI request failed (${res.status})${detail ? `: ${detail}` : ''}`)
         }
         const data = await res.json()
+        checkStopped()
         const msg = data?.choices?.[0]?.message
         if (!msg) throw new Error('No reply from AI.')
         const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
@@ -839,12 +859,14 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
           })),
         })
         for (const call of calls) {
+          checkStopped()
           const toolName = call.function?.name
           let toolArgs = {}
           try {
             toolArgs = JSON.parse(call.function?.arguments || '{}') || {}
           } catch (e) {}
           const result = await executeAiTool(toolName, toolArgs)
+          checkStopped()
           apiMessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
           if (toolName === 'get_state' || toolName === 'list_assets' || toolName === 'list_scenes') continue
           const ok = result?.ok !== false
@@ -857,8 +879,13 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
         { role: 'assistant', content: 'I stopped after several setup steps. Tell me if you want me to continue.' },
       ])
     } catch (e) {
-      setAiError(e?.message || 'AI request failed. Check your network and API key.')
+      if (controller.signal.aborted || e?.name === 'AbortError') {
+        setAiMessages((m) => [...m, { role: 'assistant', content: 'Stopped.' }])
+      } else {
+        setAiError(e?.message || 'AI request failed. Check your network and API key.')
+      }
     } finally {
+      if (aiAbortRef.current === controller) aiAbortRef.current = null
       setAiLoading(false)
     }
   }
@@ -1043,79 +1070,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
   return (
     <Box data-tour="presets" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, p: 1, gap: 1, bgcolor: '#141414' }}>
       {tab === 'ai' && (
-        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
-            <Box
-              sx={{
-                width: 24,
-                height: 24,
-                borderRadius: '50%',
-                display: 'grid',
-                placeItems: 'center',
-                flexShrink: 0,
-                color: '#ffffff',
-                background: 'linear-gradient(135deg, #6366f1, #a855f7)',
-                boxShadow: '0 2px 8px rgba(99, 102, 241, 0.35)',
-              }}
-            >
-              <AutoAwesomeIcon sx={{ fontSize: 14 }} />
-            </Box>
-            <Typography sx={{ flex: 1, minWidth: 0, fontSize: 11.5, fontWeight: 700, color: '#ffffff', lineHeight: 1.2 }}>
-              AI setup assistant
-            </Typography>
-            <Hint title={aiKey.trim() ? 'Sarvam API key ready' : 'Add your Sarvam API key to start'}>
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 0.4,
-                  px: 0.7,
-                  py: 0.3,
-                  borderRadius: 99,
-                  flexShrink: 0,
-                  bgcolor: aiKey.trim() ? 'rgba(102,187,106,0.12)' : 'rgba(255,183,77,0.12)',
-                  border: '1px solid',
-                  borderColor: aiKey.trim() ? 'rgba(102,187,106,0.28)' : 'rgba(255,183,77,0.28)',
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 5,
-                    height: 5,
-                    borderRadius: '50%',
-                    bgcolor: aiKey.trim() ? '#66bb6a' : '#ffb74d',
-                    boxShadow: aiKey.trim() ? '0 0 6px rgba(102, 187, 106, 0.8)' : 'none',
-                  }}
-                />
-                <Typography
-                  sx={{
-                    fontSize: 8.5,
-                    lineHeight: 1,
-                    fontWeight: 600,
-                    color: aiKey.trim() ? '#a5d6a7' : '#ffcc80',
-                  }}
-                >
-                  {aiKey.trim() ? 'Key ready' : 'No key'}
-                </Typography>
-              </Box>
-            </Hint>
-            <Hint title="Clear chat">
-              <span>
-                <IconButton
-                  size="small"
-                  aria-label="Clear chat"
-                  disabled={aiLoading}
-                  onClick={() => {
-                    setAiMessages([{ role: 'assistant', content: AI_GREETING }])
-                    setAiError('')
-                  }}
-                  sx={{ color: 'rgba(255,255,255,0.55)', p: 0.5, '&:hover': { color: '#ffffff' } }}
-                >
-                  <DeleteOutlineRoundedIcon sx={{ fontSize: 16 }} />
-                </IconButton>
-              </span>
-            </Hint>
-          </Box>
+        <Box data-ai-chat="" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
           <TextField
             size="small"
             fullWidth
@@ -1125,11 +1080,6 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
             onChange={(e) => aiKeyChange(e.target.value)}
             slotProps={{
               input: {
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <KeyIcon sx={{ fontSize: 15, color: 'rgba(255,255,255,0.45)' }} />
-                  </InputAdornment>
-                ),
                 endAdornment: (
                   <InputAdornment position="end">
                     <IconButton
@@ -1151,10 +1101,9 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
             }}
             sx={{
               flexShrink: 0,
-              mt: 1,
-              '& .MuiInputBase-root': { bgcolor: 'rgba(0,0,0,0.25)', fontSize: 11.5 },
-              '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.18)' },
-              '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.32)' },
+              '& .MuiInputBase-root': { bgcolor: '#18191d', fontSize: 11.5 },
+              '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.14)' },
+              '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.28)' },
             }}
           />
           <Box
@@ -1162,6 +1111,8 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
             role="log"
             aria-label="AI chat messages"
             aria-live="polite"
+            aria-busy={aiLoading}
+            data-ai-log=""
             sx={{
               flex: 1,
               minHeight: 0,
@@ -1170,7 +1121,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
               flexDirection: 'column',
               gap: 0.9,
               p: 1.1,
-              background: 'linear-gradient(180deg, rgba(15, 23, 42, 0.55), rgba(0, 0, 0, 0.28))',
+              bgcolor: '#18191d',
               border: '1px solid rgba(255,255,255,0.08)',
               borderRadius: 2,
             }}
@@ -1226,13 +1177,12 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
                       px: 1.1,
                       py: 0.65,
                       borderRadius: '12px 12px 3px 12px',
-                      background: 'linear-gradient(135deg, #2b5cff, #5b7cff)',
+                      bgcolor: '#2f5fd0',
                       color: '#ffffff',
                       fontSize: 11.5,
                       lineHeight: 1.45,
                       whiteSpace: 'pre-wrap',
                       wordBreak: 'break-word',
-                      boxShadow: '0 2px 8px rgba(43, 92, 255, 0.25)',
                     }}
                   >
                     {m.content}
@@ -1240,79 +1190,50 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
                 )
               }
               return (
-                <Box key={i} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, maxWidth: '96%' }}>
-                  <Box
-                    sx={{
-                      width: 22,
-                      height: 22,
-                      borderRadius: '50%',
-                      flexShrink: 0,
-                      display: 'grid',
-                      placeItems: 'center',
-                      mt: 0.15,
-                      color: '#ffffff',
-                      background: 'linear-gradient(135deg, #6366f1, #a855f7)',
-                      boxShadow: '0 2px 6px rgba(99, 102, 241, 0.3)',
-                    }}
-                  >
-                    <SmartToyIcon sx={{ fontSize: 13 }} />
-                  </Box>
-                  <Box
-                    sx={{
-                      px: 1,
-                      py: 0.65,
-                      borderRadius: '4px 12px 12px 12px',
-                      bgcolor: 'rgba(255,255,255,0.07)',
-                      border: '1px solid rgba(255,255,255,0.08)',
-                      color: 'rgba(255,255,255,0.94)',
-                      fontSize: 11.5,
-                      lineHeight: 1.45,
-                      minWidth: 0,
-                      wordBreak: 'break-word',
-                    }}
-                  >
-                    <Markdown text={m.content} />
-                  </Box>
+                <Box
+                  key={i}
+                  sx={{
+                    alignSelf: 'flex-start',
+                    maxWidth: '94%',
+                    px: 1,
+                    py: 0.65,
+                    borderRadius: '4px 12px 12px 12px',
+                    bgcolor: '#23252b',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    color: 'rgba(255,255,255,0.94)',
+                    fontSize: 11.5,
+                    lineHeight: 1.45,
+                    minWidth: 0,
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  <Markdown text={m.content} />
                 </Box>
               )
             })}
             {aiLoading && (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-                <Box
-                  sx={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: '50%',
-                    flexShrink: 0,
-                    display: 'grid',
-                    placeItems: 'center',
-                    color: '#ffffff',
-                    background: 'linear-gradient(135deg, #6366f1, #a855f7)',
-                  }}
-                >
-                  <SmartToyIcon sx={{ fontSize: 13 }} />
-                </Box>
-                <Box
-                  sx={{
-                    px: 1,
-                    py: 0.65,
-                    borderRadius: '4px 12px 12px 12px',
-                    bgcolor: 'rgba(255,255,255,0.07)',
-                    border: '1px solid rgba(255,255,255,0.08)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.75,
-                  }}
-                >
-                  <span className="ai-typing" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </span>
-                  <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>
-                    Working on your setup…
-                  </Typography>
-                </Box>
+              <Box
+                data-ai-working=""
+                sx={{
+                  alignSelf: 'flex-start',
+                  px: 1,
+                  py: 0.65,
+                  borderRadius: '4px 12px 12px 12px',
+                  bgcolor: '#23252b',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.75,
+                }}
+              >
+                <span className="ai-typing" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>
+                  Working on your setup…
+                </Typography>
               </Box>
             )}
           </Box>
@@ -1337,40 +1258,6 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
               </Typography>
             </Box>
           )}
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, flexShrink: 0 }}>
-            {AI_QUICK_PROMPTS.map((q) => (
-              <Box
-                key={q.label}
-                component="button"
-                type="button"
-                disabled={aiLoading}
-                title={q.prompt}
-                onClick={() => sendAi(q.prompt)}
-                sx={{
-                  flexShrink: 0,
-                  px: 0.85,
-                  py: 0.45,
-                  borderRadius: 99,
-                  border: '1px solid rgba(144,202,249,0.28)',
-                  bgcolor: 'rgba(144,202,249,0.08)',
-                  color: '#bbdefb',
-                  fontSize: 9.5,
-                  fontFamily: 'inherit',
-                  lineHeight: 1.2,
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  transition: 'background-color .15s, border-color .15s',
-                  '&:hover': {
-                    bgcolor: 'rgba(144,202,249,0.18)',
-                    borderColor: 'rgba(144,202,249,0.55)',
-                  },
-                  '&:disabled': { opacity: 0.45, cursor: 'default' },
-                }}
-              >
-                {q.label}
-              </Box>
-            ))}
-          </Box>
           <Box
             sx={{
               display: 'flex',
@@ -1381,10 +1268,10 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
               pl: 0.9,
               pr: 0.5,
               borderRadius: 2,
-              bgcolor: 'rgba(0,0,0,0.3)',
+              bgcolor: '#1b1c21',
               border: '1px solid rgba(255,255,255,0.12)',
               transition: 'border-color .15s',
-              '&:focus-within': { borderColor: 'rgba(144,202,249,0.6)' },
+              '&:focus-within': { borderColor: 'rgba(144,202,249,0.55)' },
             }}
           >
             <TextField
@@ -1410,38 +1297,65 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
                 '& .MuiInputBase-root::before, & .MuiInputBase-root::after': { display: 'none' },
               }}
             />
-            <Hint title="Send (Enter)">
-              <span>
-                <IconButton
-                  type="button"
-                  aria-label="Send message"
-                  onClick={() => sendAi()}
-                  disabled={aiLoading || !aiInput.trim()}
-                  sx={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 1.5,
-                    color: '#ffffff',
-                    background: 'linear-gradient(135deg, #2b5cff, #6d5dfc)',
-                    '&:hover': { background: 'linear-gradient(135deg, #3b6cff, #7d6dff)' },
-                    '&.Mui-disabled': {
-                      color: 'rgba(255,255,255,0.3)',
-                      background: 'rgba(255,255,255,0.08)',
-                    },
-                  }}
-                >
-                  <SendIcon sx={{ fontSize: 15 }} />
-                </IconButton>
-              </span>
-            </Hint>
-          </Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-            <Typography sx={{ fontSize: 9, color: 'rgba(255,255,255,0.4)', lineHeight: 1.2 }}>
-              Enter sends · Shift+Enter adds a line
-            </Typography>
-            <Typography sx={{ fontSize: 9, color: 'rgba(255,255,255,0.4)', lineHeight: 1.2, textAlign: 'right' }}>
-              Key kept for this session only
-            </Typography>
+            {aiLoading ? (
+              <Button
+                type="button"
+                size="small"
+                variant="contained"
+                aria-label="Stop generating"
+                data-ai-stop=""
+                onClick={stopAi}
+                startIcon={
+                  <CircularProgress size={11} thickness={5} sx={{ color: 'inherit' }} />
+                }
+                sx={{
+                  flexShrink: 0,
+                  minWidth: 0,
+                  height: 28,
+                  px: 1,
+                  py: 0,
+                  borderRadius: 1.5,
+                  gap: 0.25,
+                  textTransform: 'none',
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  lineHeight: 1,
+                  color: '#ffffff',
+                  bgcolor: '#bf4a4a',
+                  boxShadow: 'none',
+                  '&:hover': { bgcolor: '#cf5656', boxShadow: 'none' },
+                  '& .MuiButton-startIcon': { mr: 0.25, ml: 0 },
+                }}
+              >
+                Stop
+              </Button>
+            ) : (
+              <Hint title="Send (Enter)">
+                <span>
+                  <IconButton
+                    type="button"
+                    aria-label="Send message"
+                    data-ai-send=""
+                    onClick={() => sendAi()}
+                    disabled={!aiInput.trim()}
+                    sx={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 1.5,
+                      color: '#ffffff',
+                      bgcolor: '#2f5fd0',
+                      '&:hover': { bgcolor: '#3b6cdf' },
+                      '&.Mui-disabled': {
+                        color: 'rgba(255,255,255,0.28)',
+                        bgcolor: 'rgba(255,255,255,0.07)',
+                      },
+                    }}
+                  >
+                    <SendIcon sx={{ fontSize: 15 }} />
+                  </IconButton>
+                </span>
+              </Hint>
+            )}
           </Box>
         </Box>
       )}

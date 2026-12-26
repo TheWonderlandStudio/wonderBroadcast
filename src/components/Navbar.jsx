@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Divider from '@mui/material/Divider'
@@ -9,8 +8,6 @@ import Stack from '@mui/material/Stack'
 import Hint from './Hint.jsx'
 
 const OPTIONS = [
-  { label: 'File', title: 'File menu' },
-  { label: 'Edit', title: 'Edit menu' },
   { label: 'Profile', title: 'Profile menu' },
   { label: 'Settings', title: 'Open app settings' },
 ]
@@ -90,48 +87,6 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
         </Button>
       </Hint>
 
-      {session && (
-        <Box
-          component="button"
-          type="button"
-          onClick={(e) => setProfileAnchor(e.currentTarget)}
-          aria-label="Open account menu"
-          sx={{
-            ml: 'auto',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            px: 1,
-            py: 0.5,
-            bgcolor: 'transparent',
-            border: 0,
-            borderRadius: 3,
-            color: 'rgba(255, 255, 255, 0.85)',
-            font: 'inherit',
-            cursor: 'pointer',
-            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.08)' },
-          }}
-        >
-          <Avatar
-            src={session.picture}
-            alt={session.name}
-            sx={{ width: 28, height: 28, fontSize: 12 }}
-          />
-          <Box
-            component="span"
-            sx={{
-              fontSize: 13,
-              maxWidth: 160,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {session.name}
-          </Box>
-        </Box>
-      )}
-
       <Menu
         anchorEl={profileAnchor}
         open={Boolean(profileAnchor)}
@@ -151,11 +106,9 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
         }}
       >
         {session && (
-          <Box sx={{ px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5 }}>
-            <Avatar src={session.picture} alt={session.name} sx={{ width: 36, height: 36 }} />
-            <Box sx={{ minWidth: 0 }}>
-              <Box
-                sx={{
+          <Box sx={{ px: 2, py: 1.25 }}>
+            <Box
+              sx={{
                   fontSize: 13,
                   fontWeight: 600,
                   maxWidth: 160,
@@ -178,7 +131,6 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
               >
                 {session.email}
               </Box>
-            </Box>
           </Box>
         )}
         <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.08)' }} />

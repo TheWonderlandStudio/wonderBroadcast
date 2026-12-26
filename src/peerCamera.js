@@ -9,7 +9,10 @@ function encodeDescription(description) {
 }
 
 function decodeDescription(code, expectedType) {
-  const value = String(code || '').trim()
+  const value = String(code || '').replace(/[\s\u200B-\u200D\uFEFF]/g, '')
+  if (/^[a-f0-9]{32}$/i.test(value)) {
+    throw new Error('This is an older invite link. Create a new guest-camera source and share its fresh link.')
+  }
   if (!value || value.length > MAX_CODE_LENGTH || !/^[a-zA-Z0-9_-]+$/.test(value)) {
     throw new Error('Connection code is empty or invalid.')
   }

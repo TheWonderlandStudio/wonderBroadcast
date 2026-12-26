@@ -65,6 +65,7 @@ import LoginGate from './components/LoginGate.jsx'
 import AppTour from './components/AppTour.jsx'
 import AvatarCanvas from './components/AvatarCanvas.jsx'
 import RemoteCameraJoin from './components/RemoteCameraJoin.jsx'
+import RemoteCameraView from './components/RemoteCameraView.jsx'
 import {
   AVATAR_FRAMINGS,
   AVATAR_PRESETS,
@@ -452,6 +453,10 @@ function SourcePreview({ source }) {
       videoRef.current.srcObject = source.stream
     }
   }, [source.stream])
+
+  if (source.type === 'remote-camera') {
+    return <RemoteCameraView stream={source.stream} label={source.name || 'Guest camera'} compact />
+  }
 
   if (source.stream) {
     return (
@@ -3619,6 +3624,7 @@ function PanelToolbar({
           {sceneId != null &&
             sources.map((source, index) => {
               const hasThumb =
+                source.type === 'remote-camera' ||
                 (source.stream && source.type !== 'mic') ||
                 (source.url && (source.type === 'image' || source.type === 'video')) ||
                 (source.type === 'avatar' && Boolean(avatarPresetForSource(source)?.thumb))
@@ -4376,6 +4382,8 @@ function PreviewSource({
         {source.text}
       </Box>
     )
+  } else if (source.type === 'remote-camera') {
+    content = <RemoteCameraView stream={source.stream} label={source.name || 'Guest camera'} />
   } else if (source.stream && source.type !== 'mic') {
     content = (
       <Box

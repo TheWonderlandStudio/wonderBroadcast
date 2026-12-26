@@ -220,6 +220,7 @@ export function mountVrmAvatar({
   view,
   motion,
   interactive = true,
+  speaking: initialSpeaking = false,
   onFirstFrame,
   onMotionStatus,
 }) {
@@ -262,6 +263,7 @@ export function mountVrmAvatar({
   let bones = null
   let frame = null
   let currentView = normalizeAvatarView(view)
+  let speaking = Boolean(initialSpeaking)
   let lastTime = performance.now()
   let elapsed = 0
   let firstFrameSent = false
@@ -614,8 +616,17 @@ export function mountVrmAvatar({
       const ex = hasFace ? m.expressions : null
       const targetBlinkL = ex ? clamp(ex.blinkLeft, 0, 1) : autoBlink
       const targetBlinkR = ex ? clamp(ex.blinkRight, 0, 1) : autoBlink
-      const targetAa = ex ? clamp(ex.jawOpen * (1 - ex.mouthPucker * 0.45), 0, 1) : 0
-      const targetOh = ex ? clamp(Math.max(ex.mouthFunnel, ex.mouthPucker * 0.85), 0, 1) : 0
+      const speechMouth = speaking ? 0.22 + 0.16 * ((Math.sin(elapsed * 17) + 1) / 2) : 0
+      const targetAa = speaking
+        ? speechMouth
+        : ex
+          ? clamp(ex.jawOpen * (1 - ex.mouthPucker * 0.45), 0, 1)
+          : 0
+      const targetOh = speaking
+        ? speechMouth * 0.55
+        : ex
+          ? clamp(Math.max(ex.mouthFunnel, ex.mouthPucker * 0.85), 0, 1)
+          : 0
       const targetHappy = ex ? clamp(ex.mouthSmile * 0.85, 0, 1) : 0
       const targetSurprised = ex ? clamp(ex.browUp * 0.65, 0, 1) : 0
 
@@ -760,5 +771,10 @@ export function mountVrmAvatar({
       applyMotion(nextMotion)
     }
 
-    return { ready, dispose, setView, setMotion }
+    const setSpeaking = (nextSpeaking) => {
+      if (disposed) return
+      speaking = Boolean(nextSpeaking)
+    }
+
+    return { ready, dispose, setView, setMotion, setSpeaking }
   }

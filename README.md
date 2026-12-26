@@ -22,6 +22,7 @@ A dark, OBS-style control room that runs in your browser. Build scenes, mix audi
 
 - **Scenes** — Add, rename, reorder, and switch scenes. Each scene keeps its own sources.
 - **Sources** — Camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files from your desktop onto the preview to add them to the scene.
+- **AI VTuber chat reader** — Add a preset from the source panel to read YouTube Live Chat, generate short Sarvam replies, and speak them through a selected avatar.
 - **Live preview** — See the active scene in real time. Preview layering follows the source list order.
 - **Text tool** — Pick from installed fonts, set size, weight, alignment, and color.
 - **Audio mixer** — Real per-source level meters, master and per-source volume, mute, and listen controls.
@@ -89,6 +90,18 @@ The app uses the Sarvam realtime speech-to-text endpoint:
 
 > The Sarvam API key is stored in the browser for the current session only. Captions need microphone permission.
 
+## AI VTuber chat reader
+
+Open the **Presets** panel and choose **AI VTuber — Chat Reader**. Enter a Sarvam API key,
+select a built-in character and voice, then choose whether to answer all new chat messages
+automatically or only messages you select. Replies are spoken aloud and are not posted to
+YouTube chat. The avatar's mouth animates while it speaks. You can manually replay a message
+from the visible chat history.
+
+The Sarvam key for this preset is stored in this browser's local storage so the preset can be
+started quickly next time. It is not included in scene or preset exports. Avoid saving it in a
+shared browser profile and clear it from the preset dialog when you no longer want it stored.
+
 ## Quick start
 
 ```bash
@@ -114,9 +127,14 @@ npm run dev
 Google sign in is verified by the backend and stored in Postgres/Neon. Only the signed-in user's name and email are stored.
 
 1. Create a Google OAuth Web Client ID and add `http://localhost:5173` and `https://thewonderlandstudio.github.io` as authorized JavaScript origins.
-2. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`.
-3. Copy `backend/.env.example` to `backend/.env` and set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET`.
-4. Start the backend (`cd backend && npm install && npm start`) and the frontend (`npm run dev`).
+2. Enable **YouTube Data API v3** in the Google Cloud project. Configure the OAuth consent screen and allow the `youtube.readonly` scope; add test users if the app remains in testing.
+3. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`.
+4. Copy `backend/.env.example` to `backend/.env` and set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET`.
+5. Start the backend (`cd backend && npm install && npm start`) and the frontend (`npm run dev`).
+
+When starting the chat reader, Google asks the signed-in user for YouTube read-only access.
+The app uses that token to find the account's active broadcast and poll its live chat. No
+YouTube permission is needed unless this feature is used.
 
 See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
 

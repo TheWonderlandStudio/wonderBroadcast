@@ -22,6 +22,7 @@ export default function AvatarCanvas({
   interactive = true,
   label = 'VTuber avatar',
   compact = false,
+  speaking = false,
 }) {
   const boxRef = useRef(null)
   const canvasRef = useRef(null)
@@ -34,6 +35,8 @@ export default function AvatarCanvas({
   onMotionStatusRef.current = onMotionStatus
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
+  const latestSpeakingRef = useRef(speaking)
+  latestSpeakingRef.current = speaking
   const [status, setStatus] = useState('loading')
   const [error, setError] = useState('')
   const [motionStatus, setMotionStatus] = useState({ status: 'off', error: '' })
@@ -56,6 +59,7 @@ export default function AvatarCanvas({
         view: latestViewRef.current,
         motion: latestMotionRef.current,
         interactive,
+        speaking: latestSpeakingRef.current,
         onMotionStatus: (next) => {
           if (!active) return
           setMotionStatus(next)
@@ -98,6 +102,9 @@ export default function AvatarCanvas({
   useEffect(() => {
     instanceRef.current?.setMotion?.(latestMotionRef.current)
   }, [motionKey])
+  useEffect(() => {
+    instanceRef.current?.setSpeaking?.(latestSpeakingRef.current)
+  }, [speaking])
   const motionLabel = motionConfig.enabled ? avatarMotionStatusLabel(motionStatus) : ''
   const motionHasError = motionStatus.status === 'error' || Boolean(motionStatus.error)
 

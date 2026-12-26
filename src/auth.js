@@ -160,6 +160,43 @@ export async function mountGoogleButton(container, { onSuccess, onError }) {
   })
 }
 
+export async function requestYouTubeAccessToken() {
+  if (!CLIENT_ID) throw new Error('Google OAuth is not configured.')
+  await loadGoogleScript()
+  const oauth2 = window.google?.accounts?.oauth2
+  if (!oauth2) throw new Error('Google OAuth could not be loaded.')
+
+  return new Promise((resolve, reject) => {
+    let client
+    try {
+      client = oauth2.initTokenClient({
+        client_id: CLIENT_ID,
+        scope: 'https://www.googleapis.com/auth/youtube.readonly',
+        callback: (response) => {
+          if (response?.error) {
+            reject(new Error(response.error_description || response.error))
+            return
+          }
+          if (!response?.access_token) {
+            reject(new Error('Google did not return a YouTube access token.'))
+            return
+          }
+          resolve({
+            accessToken: response.access_token,
+            expiresIn: Number(response.expires_in) || 3600,
+          })
+        },
+        error_callback: (error) => {
+          reject(new Error(error?.message || 'YouTube authorization was cancelled.'))
+        },
+      })
+      client.requestAccessToken({ prompt: '' })
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('Could not start YouTube authorization.'))
+    }
+  })
+}
+
 export function signOut() {
   try {
     window.google?.accounts?.id?.disableAutoSelect()

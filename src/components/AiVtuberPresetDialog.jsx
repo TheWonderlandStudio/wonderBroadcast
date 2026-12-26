@@ -1,0 +1,310 @@
+import { useState } from 'react'
+import Box from '@mui/material/Box'
+import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
+import FormControl from '@mui/material/FormControl'
+import IconButton from '@mui/material/IconButton'
+import InputAdornment from '@mui/material/InputAdornment'
+import InputLabel from '@mui/material/InputLabel'
+import MenuItem from '@mui/material/MenuItem'
+import Select from '@mui/material/Select'
+import StopIcon from '@mui/icons-material/Stop'
+import TextField from '@mui/material/TextField'
+import ToggleButton from '@mui/material/ToggleButton'
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
+import Typography from '@mui/material/Typography'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
+import { AVATAR_PRESETS } from '../vrmAvatar.js'
+import { connectAiVtuberReader } from '../aiVtuberReader.js'
+
+const CONFIG_KEY = 'broadcast.aiVtuberPreset'
+const VOICES = [
+  { id: 'shubh', speaker: 'shubh', label: 'Shubh — Hinglish', language: 'hi-IN' },
+  { id: 'ishita', speaker: 'ishita', label: 'Ishita — Hindi', language: 'hi-IN' },
+  { id: 'simran', speaker: 'simran', label: 'Simran — English (India)', language: 'en-IN' },
+]
+
+const loadConfig = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}')
+    return {
+      apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
+      avatarId: AVATAR_PRESETS.some((p) => p.id === saved.avatarId)
+        ? saved.avatarId
+        : AVATAR_PRESETS[0]?.id || '',
+      voiceId: VOICES.some((v) => v.id === saved.voiceId) ? saved.voiceId : VOICES[0].id,
+      mode: saved.mode === 'all' ? 'all' : 'selected',
+    }
+  } catch (e) {
+    return {
+      apiKey: '',
+      avatarId: AVATAR_PRESETS[0]?.id || '',
+      voiceId: VOICES[0].id,
+      mode: 'selected',
+    }
+  }
+}
+
+export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop }) {
+  const [config, setConfig] = useState(loadConfig)
+  const [showKey, setShowKey] = useState(false)
+  const [storageError, setStorageError] = useState('')
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState('')
+  const [messages, setMessages] = useState([])
+  const [reader, setReader] = useState(null)
+  const [sourceId, setSourceId] = useState(null)
+  const [starting, setStarting] = useState(false)
+
+  const updateConfig = (patch) => {
+    const next = { ...config, ...patch }
+    setConfig(next)
+    try {
+      localStorage.setItem(CONFIG_KEY, JSON.stringify(next))
+      setStorageError('')
+    } catch (e) {
+      setStorageError('Could not save this preset in browser storage.')
+    }
+    if (patch.mode) reader?.setMode(patch.mode)
+  }
+
+  const selectedAvatar = AVATAR_PRESETS.find((p) => p.id === config.avatarId)
+  const selectedVoice = VOICES.find((v) => v.id === config.voiceId) || VOICES[0]
+  const running = Boolean(reader && status !== 'Chat reader stopped.')
+
+  const start = async () => {
+    if (starting || running) return
+    setStarting(true)
+    setError('')
+    setStatus('Connecting to YouTube…')
+    setMessages([])
+    let controller = null
+    try {
+      if (!selectedAvatar) throw new Error('Choose a VTuber character.')
+      if (typeof onStart !== 'function') throw new Error('The scene is not ready to add an AI VTuber source.')
+      controller = await connectAiVtuberReader({
+        apiKey: config.apiKey,
+        mode: config.mode,
+        voice: selectedVoice,
+        onMessages: setMessages,
+        onStatus: setStatus,
+      })
+      const nextSourceId = await onStart({
+        controller,
+        avatar: selectedAvatar,
+      })
+      setReader(controller)
+      setSourceId(nextSourceId)
+      controller.start()
+    } catch (e) {
+      controller?.stop()
+      setStatus('')
+      setError(e?.message || 'Could not start the AI VTuber chat reader.')
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  const stop = () => {
+    reader?.stop()
+    if (sourceId != null) onStop?.(sourceId)
+    setReader(null)
+    setSourceId(null)
+    setMessages([])
+  }
+
+  return (
+    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>
+        AI VTuber — Chat Reader
+      </DialogTitle>
+      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+        <Typography sx={{ fontSize: 11, color: 'rgba(255,255,255,0.65)' }}>
+          Connect your YouTube account, choose a character, and the VTuber will answer chat
+          aloud. Replies are not posted to chat.
+        </Typography>
+        <TextField
+          fullWidth
+          size="small"
+          label="Your Sarvam API key"
+          type={showKey ? 'text' : 'password'}
+          value={config.apiKey}
+          onChange={(e) => updateConfig({ apiKey: e.target.value })}
+          autoComplete="off"
+          helperText="Saved only in this browser; it is not included in the scene or preset export."
+          InputProps={{
+            endAdornment: (
+              <InputAdornment position="end">
+                <IconButton
+                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                  onClick={() => setShowKey((visible) => !visible)}
+                  edge="end"
+                >
+                  {showKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                </IconButton>
+              </InputAdornment>
+            ),
+          }}
+        />
+        {storageError && (
+          <Typography role="alert" sx={{ fontSize: 10, color: '#ff8a80' }}>
+            {storageError}
+          </Typography>
+        )}
+
+        <Typography sx={{ fontSize: 11, fontWeight: 600, color: 'rgba(255,255,255,0.72)' }}>
+          Choose a character
+        </Typography>
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
+          {AVATAR_PRESETS.map((avatar) => {
+            const selected = avatar.id === config.avatarId
+            return (
+              <Box
+                key={avatar.id}
+                component="button"
+                type="button"
+                aria-pressed={selected}
+                onClick={() => updateConfig({ avatarId: avatar.id })}
+                sx={{
+                  p: 0,
+                  overflow: 'hidden',
+                  textAlign: 'left',
+                  color: '#fff',
+                  font: 'inherit',
+                  cursor: 'pointer',
+                  border: '1px solid',
+                  borderColor: selected ? '#90caf9' : 'rgba(255,255,255,0.14)',
+                  borderRadius: 1.5,
+                  bgcolor: selected ? 'rgba(59,88,117,0.55)' : 'rgba(255,255,255,0.04)',
+                }}
+              >
+                <Box
+                  component="img"
+                  src={avatar.thumb}
+                  alt=""
+                  sx={{ display: 'block', width: '100%', height: 110, objectFit: 'cover', objectPosition: 'center top' }}
+                />
+                <Typography sx={{ px: 0.75, py: 0.6, fontSize: 10.5 }}>
+                  {avatar.name}
+                </Typography>
+              </Box>
+            )
+          })}
+        </Box>
+
+        <FormControl size="small" fullWidth>
+          <InputLabel id="ai-vtuber-voice-label">Voice</InputLabel>
+          <Select
+            labelId="ai-vtuber-voice-label"
+            label="Voice"
+            value={config.voiceId}
+            onChange={(e) => updateConfig({ voiceId: e.target.value })}
+          >
+            {VOICES.map((voice) => (
+              <MenuItem key={voice.id} value={voice.id}>
+                {voice.label}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        <Box>
+          <Typography sx={{ fontSize: 11, mb: 0.5, color: 'rgba(255,255,255,0.72)' }}>
+            Chat reply mode
+          </Typography>
+          <ToggleButtonGroup
+            exclusive
+            fullWidth
+            size="small"
+            value={config.mode}
+            onChange={(_, mode) => mode && updateConfig({ mode })}
+          >
+            <ToggleButton value="all" sx={{ textTransform: 'none', fontSize: 11 }}>
+              All new messages
+            </ToggleButton>
+            <ToggleButton value="selected" sx={{ textTransform: 'none', fontSize: 11 }}>
+              Selected messages
+            </ToggleButton>
+          </ToggleButtonGroup>
+        </Box>
+        <Typography sx={{ fontSize: 10, color: 'rgba(255,255,255,0.5)' }}>
+          Google asks for YouTube read-only access. The active live chat is discovered from the
+          signed-in channel. Previous messages appear below for manual replay; all-mode applies
+          to new messages only.
+        </Typography>
+
+        {(error || status) && (
+          <Typography
+            role={error ? 'alert' : 'status'}
+            sx={{ fontSize: 11, color: error ? '#ff8a80' : 'rgba(255,255,255,0.75)' }}
+          >
+            {error || status}
+          </Typography>
+        )}
+
+        {messages.length > 0 && (
+          <Box
+            aria-label="YouTube chat messages"
+            sx={{
+              maxHeight: 230,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 0.75,
+              p: 1,
+              borderRadius: 1.5,
+              bgcolor: 'rgba(0,0,0,0.25)',
+            }}
+          >
+            {[...messages].reverse().map((message) => (
+              <Box
+                key={message.id}
+                sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, minWidth: 0 }}
+              >
+                <Typography sx={{ flex: 1, minWidth: 0, fontSize: 10.5, overflowWrap: 'anywhere' }}>
+                  <Box component="span" sx={{ fontWeight: 700 }}>{message.author}: </Box>
+                  {message.text}
+                </Typography>
+                {reader && (
+                  <Button
+                    size="small"
+                    onClick={() => {
+                      if (!reader.replyToMessage(message.id)) {
+                        setStatus('That message is already in the reply queue or was answered.')
+                      }
+                    }}
+                    sx={{ minWidth: 0, px: 0.75, py: 0.1, fontSize: 9, textTransform: 'none' }}
+                  >
+                    {config.mode === 'selected' ? 'Reply aloud' : 'Replay'}
+                  </Button>
+                )}
+              </Box>
+            ))}
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        {running ? (
+          <Button color="error" onClick={stop} startIcon={<StopIcon />}>
+            Stop reader
+          </Button>
+        ) : (
+          <Button
+            variant="contained"
+            onClick={start}
+            disabled={starting || !config.apiKey.trim() || !selectedAvatar}
+            startIcon={starting ? <CircularProgress size={15} color="inherit" /> : undefined}
+          >
+            {starting ? 'Connecting…' : 'Connect YouTube and start'}
+          </Button>
+        )}
+        <Button onClick={onClose}>{running ? 'Close' : 'Cancel'}</Button>
+      </DialogActions>
+    </Dialog>
+  )
+}

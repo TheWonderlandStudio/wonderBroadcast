@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from 'react'
 import Hint from './Hint.jsx'
 import Markdown from './Markdown.jsx'
 import AssetEditorDialog from './AssetEditorDialog.jsx'
+import AiVtuberPresetDialog from './AiVtuberPresetDialog.jsx'
 import {
   assetToDataURL,
   buildImageAsset,
@@ -539,9 +540,19 @@ const AI_TOOLS = [
   },
 ]
 
-export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, aiBridge, panelRef }) {
+export default function PresetsPanel({
+  canvas,
+  onApply,
+  onConnect,
+  onAddAsset,
+  onStartAiVtuber,
+  onStopAiVtuber,
+  aiBridge,
+  panelRef,
+}) {
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState('presets')
+  const [aiVtuberOpen, setAiVtuberOpen] = useState(false)
   const [openPack, setOpenPack] = useState(null)
   const [draft, setDraft] = useState([])
   const [presetName, setPresetName] = useState('')
@@ -1389,6 +1400,35 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
               </Hint>
             </Box>
           ))}
+          <Box
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 0.75,
+              p: 0.75,
+              flexShrink: 0,
+              bgcolor: 'rgba(86, 124, 191, 0.12)',
+              border: '1px solid rgba(144, 202, 249, 0.24)',
+              borderRadius: 1.5,
+            }}
+          >
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography sx={{ fontSize: 11.5, color: 'rgba(255,255,255,0.9)', fontWeight: 600 }}>
+                AI VTuber — Chat Reader
+              </Typography>
+              <Typography sx={{ fontSize: 9.5, color: 'rgba(255,255,255,0.52)' }}>
+                YouTube chat, spoken AI replies, avatar and voice
+              </Typography>
+            </Box>
+            <Button
+              size="small"
+              onClick={() => setAiVtuberOpen(true)}
+              startIcon={<PlayArrowIcon />}
+              sx={{ textTransform: 'none', minWidth: 0, px: 1 }}
+            >
+              Configure
+            </Button>
+          </Box>
         </Box>
       )}
 
@@ -1755,6 +1795,13 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
           </Button>
         </DialogActions>
       </Dialog>
+
+      <AiVtuberPresetDialog
+        open={aiVtuberOpen}
+        onClose={() => setAiVtuberOpen(false)}
+        onStart={onStartAiVtuber}
+        onStop={onStopAiVtuber}
+      />
 
       {assetEditor && (
         <AssetEditorDialog

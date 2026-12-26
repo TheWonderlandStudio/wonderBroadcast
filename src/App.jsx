@@ -468,7 +468,7 @@ function SourcePreview({ source }) {
     )
   }
 
-  if (source.stream) {
+  if (source.stream && source.type !== 'avatar') {
     return (
       <Box
         component="video"
@@ -4518,7 +4518,7 @@ function PreviewSource({
     )
   } else if (source.type === 'remote-camera') {
     content = <RemoteCameraView stream={source.stream} label={source.name || 'Guest camera'} />
-  } else if (source.stream && source.type !== 'mic') {
+  } else if (source.stream && source.type !== 'mic' && source.type !== 'avatar') {
     content = (
       <Box
         component="video"
@@ -4544,6 +4544,7 @@ function PreviewSource({
         fallbackUrl={source.avatarFallbackUrl}
         view={source.avatarView}
         motion={source.avatarMotion}
+        speaking={source.speaking === true}
         label={source.name || 'VTuber avatar'}
       />
     )
@@ -5835,6 +5836,7 @@ function Parts({
 }
 
 function releaseSource(source) {
+  source.aiVtuberController?.stop?.()
   source.peerSession?.close?.()
   source.stream?._stopBg?.()
   source.stream?.getTracks().forEach((t) => t.stop())
@@ -7518,6 +7520,40 @@ function BroadcastApp({ session, onSignOut }) {
     return id
   }
 
+  const startAiVtuberSource = ({ controller, avatar }) => {
+    const targetSceneId = selectedSceneIdRef.current
+    if (targetSceneId == null) throw new Error('Select a scene before starting the AI VTuber.')
+    const width = Math.min(480, (canvasRef.current || DEFAULT_CANVAS).width * 0.48)
+    const height = Math.min(640, (canvasRef.current || DEFAULT_CANVAS).height * 0.8)
+    const id = addSource(targetSceneId, {
+      type: 'avatar',
+      name: `AI VTuber — ${avatar.name}`,
+      avatarId: avatar.id,
+      avatarUrl: avatar.url,
+      avatarFallbackUrl: avatar.fallbackUrl,
+      avatarView: { ...DEFAULT_AVATAR_VIEW },
+      avatarMotion: { ...DEFAULT_AVATAR_MOTION, enabled: false },
+      stream: controller.stream,
+      aiVtuberController: controller,
+      speaking: false,
+      muted: false,
+      volume: 1,
+      transform: { width, height },
+    })
+    if (id == null) throw new Error('Could not add the AI VTuber to the selected scene.')
+    controller.setOnSpeaking?.((speaking) => {
+      updateSource(targetSceneId, id, { speaking })
+    })
+    return id
+  }
+
+  const stopAiVtuberSource = (sourceId) => {
+    const targetScene = scenesRef.current.find((scene) =>
+      scene.sources.some((source) => source.id === sourceId),
+    )
+    if (targetScene) removeSource(targetScene.id, sourceId)
+  }
+
   const updateSource = (sceneId, sourceId, patch) => {
     updateSources(sceneId, (list) =>
       list.map((x) =>
@@ -8241,6 +8277,8 @@ function BroadcastApp({ session, onSignOut }) {
               onApply={applyPreset}
               onConnect={(type, index) => setPresetSetup({ type, index })}
               onAddAsset={addAssetSource}
+              onStartAiVtuber={startAiVtuberSource}
+              onStopAiVtuber={stopAiVtuberSource}
               aiBridge={{
                 getState: aiGetState,
                 listScenes: aiListScenes,

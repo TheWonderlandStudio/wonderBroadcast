@@ -3345,7 +3345,7 @@ function PanelToolbar({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
-  const [cameraGroupOpen, setCameraGroupOpen] = useState(true)
+  const [cameraSubmenuOpen, setCameraSubmenuOpen] = useState(false)
   const addMenuRef = useRef(null)
   const addBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
@@ -3356,12 +3356,19 @@ function PanelToolbar({
       if (e.target?.closest?.('[data-tour-tooltip]')) return
       if (addMenuRef.current && !addMenuRef.current.contains(e.target)) {
         setAddMenu(null)
+        setCameraSubmenuOpen(false)
       }
     }
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setAddMenu(null)
+      if (e.key === 'Escape') {
+        setAddMenu(null)
+        setCameraSubmenuOpen(false)
+      }
     }
-    const onClose = () => setAddMenu(null)
+    const onClose = () => {
+      setAddMenu(null)
+      setCameraSubmenuOpen(false)
+    }
     window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('resize', onClose)
@@ -3400,14 +3407,12 @@ function PanelToolbar({
   const addSource = (source) => {
     if (sceneId == null) return
     onAddSource(sceneId, source)
-    if (source.type === 'camera' || source.type === 'remote-camera') {
-      setCameraGroupOpen(true)
-    }
     setError('')
   }
 
   const handleOption = (type) => {
     setAddMenu(null)
+    setCameraSubmenuOpen(false)
     if (sceneId == null) return
     setError('')
     setDialogType(type)
@@ -3464,6 +3469,7 @@ function PanelToolbar({
     const sourceId = row ? Number(row.dataset.sourceId) : null
     if (sourceId != null) onSelect(sourceId)
     setAddMenu(null)
+    setCameraSubmenuOpen(false)
     setCtxMenu({
       x: Math.max(8, Math.min(e.clientX, window.innerWidth - 160)),
       y: Math.max(8, Math.min(e.clientY, window.innerHeight - 190)),
@@ -3485,11 +3491,9 @@ function PanelToolbar({
       const els = rowEls()
       for (let i = 0; i < els.length; i += 1) {
         const r = els[i].getBoundingClientRect()
-        if (y < r.top + r.height / 2) {
-          return sources.findIndex((source) => source.id === Number(els[i].dataset.sourceId))
-        }
+        if (y < r.top + r.height / 2) return i
       }
-      return sources.length
+      return els.length
     }
     const cleanup = () => {
       window.removeEventListener('pointermove', onMove)
@@ -3532,7 +3536,8 @@ function PanelToolbar({
     const el = addBtnRef.current
     if (!el || sceneId == null) return
     const r = el.getBoundingClientRect()
-    const menuHeight = SOURCE_OPTIONS.length * 34 + 8
+    const menuHeight = (SOURCE_OPTIONS.length - 1) * 34 + 8
+    setCameraSubmenuOpen(false)
     setAddMenu({
       x: Math.max(8, Math.min(r.left, window.innerWidth - 170)),
       y: Math.max(8, r.top - menuHeight - 4),
@@ -3545,11 +3550,8 @@ function PanelToolbar({
       return () => clearTimeout(t)
     }
     setAddMenu(null)
+    setCameraSubmenuOpen(false)
   }, [forceAddMenu, sceneId])
-
-  const cameraSources = sources
-    .map((source, index) => ({ source, index }))
-    .filter(({ source }) => source.type === 'camera' || source.type === 'remote-camera')
 
   const renderSourceRow = (source, index) => {
     const hasThumb =
@@ -3707,60 +3709,7 @@ function PanelToolbar({
               No sources yet. Click + to add one.
             </Box>
           )}
-          {sceneId != null &&
-            sources.map((source, index) => {
-              if (source.type !== 'camera' && source.type !== 'remote-camera') {
-                return renderSourceRow(source, index)
-              }
-              if (cameraSources[0]?.source.id !== source.id) return null
-              return (
-                <Fragment key="camera-source-group">
-                  <Box
-                    component="button"
-                    type="button"
-                    aria-expanded={cameraGroupOpen}
-                    aria-label={`${cameraGroupOpen ? 'Collapse' : 'Expand'} Camera group`}
-                    onClick={() => setCameraGroupOpen((open) => !open)}
-                    sx={{
-                      ...sourceRowSx,
-                      py: 0.65,
-                      bgcolor: 'rgba(255,255,255,0.07)',
-                    }}
-                  >
-                    <KeyboardArrowRightIcon
-                      sx={{
-                        fontSize: 17,
-                        transition: 'transform 120ms ease',
-                        transform: cameraGroupOpen ? 'rotate(90deg)' : 'none',
-                      }}
-                    />
-                    <VideocamIcon sx={{ fontSize: 15 }} />
-                    <Box component="span" sx={{ flex: 1 }}>
-                      Camera
-                    </Box>
-                    <Box component="span" sx={{ color: 'rgba(255,255,255,0.48)' }}>
-                      {cameraSources.length}
-                    </Box>
-                  </Box>
-                  {cameraGroupOpen && (
-                    <Box
-                      sx={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 0.75,
-                        ml: 1.5,
-                        pl: 0.75,
-                        borderLeft: '1px solid rgba(255,255,255,0.16)',
-                      }}
-                    >
-                      {cameraSources.map(({ source: cameraSource, index: cameraIndex }) =>
-                        renderSourceRow(cameraSource, cameraIndex),
-                      )}
-                    </Box>
-                  )}
-                </Fragment>
-              )
-            })}
+          {sceneId != null && sources.map((source, index) => renderSourceRow(source, index))}
         </Box>
         {error && (
           <Box
@@ -3928,7 +3877,68 @@ function PanelToolbar({
             boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
           }}
         >
-          {SOURCE_OPTIONS.map((o) => (
+          <Box
+            sx={{ position: 'relative' }}
+            onMouseEnter={() => setCameraSubmenuOpen(true)}
+            onMouseLeave={() => setCameraSubmenuOpen(false)}
+          >
+            <Box
+              component="button"
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={cameraSubmenuOpen}
+              onClick={() => setCameraSubmenuOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  setCameraSubmenuOpen(true)
+                }
+                if (e.key === 'ArrowLeft') setCameraSubmenuOpen(false)
+              }}
+              sx={{ ...menuItemSx, gap: 1 }}
+            >
+              <VideocamIcon fontSize="small" />
+              Camera
+              <KeyboardArrowRightIcon sx={{ ml: 'auto', fontSize: 17 }} />
+            </Box>
+            {cameraSubmenuOpen && (
+              <Box
+                role="menu"
+                aria-label="Camera sources"
+                sx={{
+                  position: 'absolute',
+                  top: -4,
+                  left: 'calc(100% - 4px)',
+                  zIndex: 1,
+                  minWidth: 160,
+                  py: 0.5,
+                  bgcolor: '#1e1e1e',
+                  color: 'rgba(255, 255, 255, 0.92)',
+                  borderRadius: 2,
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                }}
+              >
+                {[
+                  { type: 'camera', label: 'Camera' },
+                  { type: 'remote-camera', label: 'Guest camera' },
+                ].map((o) => (
+                  <Box
+                    key={o.type}
+                    component="button"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleOption(o.type)}
+                    sx={{ ...menuItemSx, gap: 1 }}
+                  >
+                    {SOURCE_ICONS[o.type]}
+                    {o.label}
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
+          {SOURCE_OPTIONS.filter((o) => o.type !== 'camera' && o.type !== 'remote-camera').map((o) => (
             <Box
               key={o.type}
               component="button"
@@ -3968,6 +3978,7 @@ function PanelToolbar({
             onClick={() => {
               const m = ctxMenu
               setCtxMenu(null)
+              setCameraSubmenuOpen(false)
               setAddMenu({ x: m.x, y: m.y })
             }}
             sx={menuItemSx}

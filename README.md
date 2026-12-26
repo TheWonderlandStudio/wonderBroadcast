@@ -122,12 +122,11 @@ See [backend/README.md](backend/README.md) for backend auth details and deployme
 
 ### Guest camera (peer-to-peer)
 
-In the Sources panel, choose **Guest camera (P2P)** and copy the invite link. The guest opens it,
-previews their camera, grants permission, and generates a response code. They send that code back
-to the host, who pastes it into the invite dialog and connects the source. Camera video travels
-directly between browsers; no signaling backend is used. Both browsers use Google's public STUN
-server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside localhost. Very
-restrictive networks may still block direct peer connections.
+In the Sources panel, choose **Guest camera (P2P)** and share the short invite link. The guest
+opens it, previews their camera, grants permission, and connects. PeerJS's public service exchanges
+connection setup messages; camera video travels directly between browsers. Both browsers use
+Google's public STUN server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside
+localhost. Very restrictive networks may still block direct peer connections.
 
 ### Build
 

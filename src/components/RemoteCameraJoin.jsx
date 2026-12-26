@@ -2,28 +2,23 @@ import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Paper from '@mui/material/Paper'
-import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import VideocamIcon from '@mui/icons-material/Videocam'
-import FileCopyIcon from '@mui/icons-material/FileCopy'
 import { createGuestCameraSession } from '../peerCamera.js'
 
 const statusText = {
-  connecting: 'Preparing a private connection code…',
-  'answer-ready': 'Send this connection code back to the host. Video connects after they paste it.',
+  connecting: 'Connecting to the host through PeerJS…',
   connected: 'Camera is connected and being shared.',
-  disconnected: 'The connection was interrupted. You can generate a new code.',
+  disconnected: 'The connection was interrupted. You can try connecting again.',
 }
 
-export default function RemoteCameraJoin({ offerCode }) {
+export default function RemoteCameraJoin({ peerId }) {
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const sessionRef = useRef(null)
   const sessionGeneration = useRef(0)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
-  const [answerCode, setAnswerCode] = useState('')
-  const [copied, setCopied] = useState(false)
   const [previewReady, setPreviewReady] = useState(false)
 
   useEffect(() => {
@@ -61,16 +56,14 @@ export default function RemoteCameraJoin({ offerCode }) {
   }
 
   const connectCamera = async () => {
-    if (!offerCode || !streamRef.current) return
+    if (!peerId || !streamRef.current) return
     sessionRef.current?.close()
     setError('')
-    setAnswerCode('')
-    setCopied(false)
     setStatus('connecting')
     const generation = ++sessionGeneration.current
     try {
       const session = await createGuestCameraSession(
-        offerCode,
+        peerId,
         streamRef.current,
         (next, message) => {
           if (generation !== sessionGeneration.current) return
@@ -83,11 +76,9 @@ export default function RemoteCameraJoin({ offerCode }) {
         return
       }
       sessionRef.current = session
-      setAnswerCode(session.answerCode)
-      setStatus('answer-ready')
     } catch (err) {
       setStatus('error')
-      setError(err?.message || 'Peer-to-peer camera is not supported in this browser.')
+      setError(err?.message || 'Could not connect through PeerJS.')
     }
   }
 
@@ -100,11 +91,9 @@ export default function RemoteCameraJoin({ offerCode }) {
     setPreviewReady(false)
     setStatus('')
     setError('')
-    setAnswerCode('')
-    setCopied(false)
   }
 
-  const canConnect = previewReady && !['connecting', 'answer-ready', 'connected'].includes(status)
+  const canConnect = previewReady && !['connecting', 'connected'].includes(status)
 
   return (
     <Box
@@ -173,51 +162,21 @@ export default function RemoteCameraJoin({ offerCode }) {
             {statusText[status] || status}
           </Typography>
         )}
-        {answerCode && (
-          <TextField
-            fullWidth
-            multiline
-            minRows={3}
-            maxRows={6}
-            size="small"
-            label="Connection code to send back to host"
-            value={answerCode}
-            InputProps={{ readOnly: true }}
-            sx={{ mb: 1.25, '& textarea': { fontFamily: 'monospace', fontSize: 10 } }}
-          />
-        )}
-        {!offerCode && (
+        {!peerId && (
           <Typography role="alert" sx={{ color: '#ff8a80', fontSize: 12, mb: 1.25 }}>
             This camera invite link is invalid.
           </Typography>
         )}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {!previewReady ? (
-            <Button variant="contained" onClick={startPreview} disabled={!offerCode}>
+            <Button variant="contained" onClick={startPreview} disabled={!peerId}>
               Preview camera
             </Button>
           ) : (
             <>
               <Button variant="contained" onClick={connectCamera} disabled={!canConnect}>
-                {status === 'error' || status === 'disconnected' ? 'Generate a new code' : 'Connect camera'}
+                {status === 'error' || status === 'disconnected' ? 'Try connecting again' : 'Connect camera'}
               </Button>
-              {answerCode && (
-                <Button
-                  color="inherit"
-                  startIcon={<FileCopyIcon />}
-                  onClick={async () => {
-                    try {
-                      await navigator.clipboard.writeText(answerCode)
-                      setCopied(true)
-                      setError('')
-                    } catch {
-                      setError('Could not copy the code. Select and copy it manually.')
-                    }
-                  }}
-                >
-                  {copied ? 'Copied' : 'Copy code'}
-                </Button>
-              )}
               <Button color="inherit" onClick={stopSharing}>
                 Stop camera
               </Button>
@@ -225,8 +184,8 @@ export default function RemoteCameraJoin({ offerCode }) {
           )}
         </Box>
         <Typography sx={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, mt: 2 }}>
-          Keep this tab open while sharing. Send the code above to the host so the browsers can
-          finish connecting. Video stays peer-to-peer; no signaling server is used.
+          Keep this tab open while sharing. PeerJS helps the browsers find each other; camera video
+          travels directly between them using WebRTC.
         </Typography>
       </Paper>
     </Box>

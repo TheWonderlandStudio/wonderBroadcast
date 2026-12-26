@@ -1569,7 +1569,6 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [remoteStatus, setRemoteStatus] = useState('starting')
   const [inviteUrl, setInviteUrl] = useState('')
   const [inviteCopied, setInviteCopied] = useState(false)
-  const [guestAnswer, setGuestAnswer] = useState('')
   const [removeBg, setRemoveBg] = useState(false)
   const [apiKey, setApiKey] = useState('')
   const [captionLanguage, setCaptionLanguage] = useState('auto')
@@ -1621,10 +1620,10 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       })
       setRemoteSession(session)
       session.ready
-        .then((offerCode) => {
+        .then((peerId) => {
           if (!active) return
           setInviteUrl(
-            `${window.location.origin}${window.location.pathname}#guest-camera=${offerCode}`,
+            `${window.location.origin}${window.location.pathname}#guest-camera=${encodeURIComponent(peerId)}`,
           )
         })
         .catch((err) => {
@@ -1948,18 +1947,6 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     }
   }
 
-  const connectGuestCamera = async () => {
-    if (!remoteSession || !guestAnswer.trim()) return
-    setError('')
-    setRemoteStatus('connecting')
-    try {
-      await remoteSession.connect(guestAnswer)
-    } catch (err) {
-      setRemoteStatus('ready')
-      setError(err?.message || 'Could not connect the guest camera. Check the code and try again.')
-    }
-  }
-
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs">
       <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
@@ -1969,8 +1956,8 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         {type === 'remote-camera' && (
           <Box sx={{ pt: 0.5 }}>
             <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.72)', mb: 1.25 }}>
-              Send this private invite link to your guest. They can preview their camera and must
-              approve camera access before sharing. Keep this dialog open while they join.
+              Send this short invite link to your guest. They can preview their camera and approve
+              access before sharing. Keep this dialog open while they connect.
             </Typography>
             <TextField
               fullWidth
@@ -2003,47 +1990,22 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
             />
             <Typography aria-live="polite" sx={{ fontSize: 11, mt: 1, color: '#90caf9' }}>
               {remoteStatus === 'starting'
-                ? 'Preparing a direct connection offer with Google STUN…'
+                ? 'Connecting to PeerJS to create a short invite…'
                 : remoteStatus === 'ready'
                   ? inviteCopied
-                    ? 'Invite copied. Waiting for the guest connection code.'
-                    : 'Invite ready — send it to your guest, then paste their connection code below.'
+                    ? 'Invite copied. Waiting for your guest to connect.'
+                    : 'Invite ready — send it to your guest.'
                   : remoteStatus === 'connected'
                     ? 'Guest camera connected.'
                     : remoteStatus === 'connecting'
                       ? 'Connecting to guest camera…'
                       : remoteStatus === 'disconnected'
-                        ? 'Connection interrupted. Add a new guest-camera source to reconnect.'
+                        ? 'Connection interrupted. Your guest can try connecting again.'
                         : ''}
             </Typography>
-            <Typography sx={{ fontSize: 11, color: 'rgba(255,255,255,0.68)', mt: 1.5, mb: 0.75 }}>
-              After your guest previews their camera and generates a response code, ask them to
-              send it to you and paste it here.
-            </Typography>
-            <TextField
-              fullWidth
-              multiline
-              minRows={3}
-              maxRows={6}
-              size="small"
-              label="Guest connection code"
-              value={guestAnswer}
-              onChange={(e) => setGuestAnswer(e.target.value)}
-              placeholder="Paste the code your guest sends you"
-              sx={{ '& textarea': { fontFamily: 'monospace', fontSize: 10 } }}
-            />
-            <Button
-              variant="outlined"
-              size="small"
-              disabled={remoteStatus !== 'ready' || !guestAnswer.trim()}
-              onClick={connectGuestCamera}
-              sx={{ mt: 1 }}
-            >
-              Connect guest camera
-            </Button>
             <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.48)', mt: 1 }}>
-              Video stays on the client and travels directly between browsers. Both browsers use
-              Google STUN. HTTPS is required; very restrictive networks can still block P2P.
+              PeerJS helps exchange connection setup; video stays direct between browsers. Google
+              STUN is used. HTTPS is required; very restrictive networks can still block P2P.
             </Typography>
             {error && (
               <Box role="alert" sx={{ color: '#ff8a80', fontSize: 11.5, mt: 1 }}>
@@ -7000,7 +6962,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
 }
 
 export default function App() {
-  const [guestOffer, setGuestOffer] = useState(() =>
+  const [guestPeerId, setGuestPeerId] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '',
   )
   const [session, setSession] = useState(() => loadSession())
@@ -7010,7 +6972,7 @@ export default function App() {
   }
   useEffect(() => {
     const updateGuestOffer = () => {
-      setGuestOffer(new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '')
+      setGuestPeerId(new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '')
     }
     window.addEventListener('hashchange', updateGuestOffer)
     return () => window.removeEventListener('hashchange', updateGuestOffer)
@@ -7048,7 +7010,7 @@ export default function App() {
       window.removeEventListener('drop', onDrop)
     }
   }, [])
-  if (guestOffer) return <RemoteCameraJoin offerCode={guestOffer} />
+  if (guestPeerId) return <RemoteCameraJoin peerId={guestPeerId} />
   if (!session) return <LoginGate onSignIn={setSession} />
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }

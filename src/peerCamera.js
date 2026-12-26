@@ -1,128 +1,190 @@
-const ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }]
-const MAX_CODE_LENGTH = 24_000
+import Peer from 'peerjs'
 
-function encodeDescription(description) {
-  const bytes = new TextEncoder().encode(JSON.stringify(description))
-  let binary = ''
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const PEER_OPTIONS = {
+  host: '0.peerjs.com',
+  port: 443,
+  path: '/',
+  secure: true,
+  config: {
+    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  },
 }
 
-function decodeDescription(code, expectedType) {
-  const value = String(code || '').replace(/[\s\u200B-\u200D\uFEFF]/g, '')
-  if (/^[a-f0-9]{32}$/i.test(value)) {
-    throw new Error('This is an older invite link. Create a new guest-camera source and share its fresh link.')
+function getPeerErrorMessage(error) {
+  if (error?.type === 'peer-unavailable') {
+    return 'This guest invite is not active. Ask the host to create and send a fresh invite.'
   }
-  if (!value || value.length > MAX_CODE_LENGTH || !/^[a-zA-Z0-9_-]+$/.test(value)) {
-    throw new Error('Connection code is empty or invalid.')
+  if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(error?.type)) {
+    return 'Could not reach PeerJS signaling. Check your internet connection and try again.'
   }
-  let description
-  try {
-    const base64 = value.replace(/-/g, '+').replace(/_/g, '/')
-    const binary = atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, '='))
-    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
-    description = JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    throw new Error('Could not read the connection code. Copy the full code and try again.')
+  if (error?.type === 'webrtc') {
+    return 'A direct camera connection could not be established. Check both network connections.'
   }
-  if (description?.type !== expectedType || typeof description.sdp !== 'string') {
-    throw new Error('This is not a valid camera connection code.')
-  }
-  return description
+  return error?.message || 'Peer-to-peer camera connection failed.'
 }
 
-function waitForIceGathering(pc) {
-  if (pc.iceGatheringState === 'complete') return Promise.resolve()
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      pc.removeEventListener('icegatheringstatechange', onStateChange)
-      reject(new Error('Could not finish gathering network details. Check your connection and try again.'))
-    }, 20_000)
-    const onStateChange = () => {
-      if (pc.iceGatheringState !== 'complete') return
-      clearTimeout(timeout)
-      pc.removeEventListener('icegatheringstatechange', onStateChange)
-      resolve()
-    }
-    pc.addEventListener('icegatheringstatechange', onStateChange)
-    onStateChange()
-  })
-}
-
-function watchConnection(pc, onStatus) {
-  pc.addEventListener('connectionstatechange', () => {
-    if (pc.connectionState === 'connected') onStatus('connected')
-    else if (pc.connectionState === 'failed') {
-      onStatus('error', 'Peer connection failed. Check both networks and try again.')
-    } else if (pc.connectionState === 'disconnected') {
+function watchIceState(call, onStatus) {
+  let connected = false
+  call.on('iceStateChanged', (state) => {
+    if (state === 'connected' || state === 'completed') {
+      connected = true
+      onStatus('connected')
+    } else if (state === 'failed') {
+      connected = false
+      onStatus('error', 'A direct camera connection could not be established. Check both networks.')
+    } else if (state === 'disconnected') {
+      connected = false
       onStatus('disconnected', 'The camera connection was interrupted.')
+    } else if (state === 'checking' && !connected) {
+      onStatus('connecting')
     }
   })
+  return () => {
+    connected = true
+    onStatus('connected')
+  }
 }
 
 export function createHostCameraSession(onStatus = () => {}) {
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
+  const peer = new Peer(PEER_OPTIONS)
   const stream = new MediaStream()
+  let activeCall = null
   let closed = false
-  pc.addTransceiver('video', { direction: 'recvonly' })
-  watchConnection(pc, onStatus)
-  pc.addEventListener('track', (event) => {
-    const tracks = event.streams[0]?.getTracks() || [event.track]
-    for (const track of tracks) {
-      if (!stream.getTrackById(track.id)) stream.addTrack(track)
+  let resolveReady
+  let rejectReady
+  let readySettled = false
+  const ready = new Promise((resolve, reject) => {
+    resolveReady = resolve
+    rejectReady = reject
+  })
+  const readyTimeout = setTimeout(() => {
+    if (readySettled || closed) return
+    readySettled = true
+    peer.destroy()
+    rejectReady(new Error('PeerJS signaling did not respond. Check your internet connection.'))
+  }, 20_000)
+
+  const clearRemoteStream = () => {
+    for (const track of stream.getTracks()) stream.removeTrack(track)
+  }
+
+  peer.on('open', (peerId) => {
+    if (readySettled) return
+    readySettled = true
+    clearTimeout(readyTimeout)
+    onStatus('ready')
+    resolveReady(peerId)
+  })
+
+  peer.on('call', (call) => {
+    if (closed || activeCall) {
+      call.close()
+      return
+    }
+    activeCall = call
+    onStatus('connecting')
+    const markConnected = watchIceState(call, onStatus)
+    call.on('stream', (remoteStream) => {
+      clearRemoteStream()
+      for (const track of remoteStream.getVideoTracks()) stream.addTrack(track)
+      markConnected()
+    })
+    call.on('close', () => {
+      if (activeCall !== call) return
+      activeCall = null
+      clearRemoteStream()
+      if (!closed) onStatus('ready')
+    })
+    call.on('error', (error) => onStatus('error', getPeerErrorMessage(error)))
+    try {
+      call.answer()
+    } catch (error) {
+      activeCall = null
+      call.close()
+      onStatus('error', getPeerErrorMessage(error))
     }
   })
 
-  const ready = (async () => {
-    try {
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
-      await waitForIceGathering(pc)
-      if (closed) throw new Error('The camera invite was closed.')
-      onStatus('ready')
-      return encodeDescription(pc.localDescription)
-    } catch (error) {
-      pc.close()
-      throw error
+  peer.on('error', (error) => {
+    const message = getPeerErrorMessage(error)
+    onStatus('error', message)
+    if (!readySettled) {
+      readySettled = true
+      clearTimeout(readyTimeout)
+      rejectReady(new Error(message))
     }
-  })()
+  })
 
   return {
     stream,
     ready,
-    async connect(answerCode) {
-      const answer = decodeDescription(answerCode, 'answer')
-      await pc.setRemoteDescription(answer)
-      onStatus('connecting')
-    },
     close() {
+      if (closed) return
       closed = true
-      pc.close()
-      for (const track of stream.getTracks()) stream.removeTrack(track)
+      clearTimeout(readyTimeout)
+      activeCall?.close()
+      activeCall = null
+      peer.destroy()
+      clearRemoteStream()
     },
   }
 }
 
-export async function createGuestCameraSession(offerCode, localStream, onStatus = () => {}) {
-  const offer = decodeDescription(offerCode, 'offer')
-  const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS })
-  watchConnection(pc, onStatus)
-  for (const track of localStream.getVideoTracks()) {
-    pc.addTrack(track, localStream)
+export function createGuestCameraSession(peerId, localStream, onStatus = () => {}) {
+  if (!peerId || !/^[a-zA-Z0-9_-]+$/.test(peerId)) {
+    throw new Error('This guest camera invite is invalid. Ask the host to send a fresh link.')
   }
-  try {
-    await pc.setRemoteDescription(offer)
-    const answer = await pc.createAnswer()
-    await pc.setLocalDescription(answer)
-    await waitForIceGathering(pc)
-    return {
-      answerCode: encodeDescription(pc.localDescription),
-      close() {
-        pc.close()
-      },
-    }
-  } catch (error) {
-    pc.close()
-    throw error
-  }
+
+  const peer = new Peer(PEER_OPTIONS)
+  let call = null
+  let closed = false
+
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const timeout = setTimeout(() => {
+      if (settled || closed) return
+      settled = true
+      peer.destroy()
+      reject(new Error('PeerJS signaling did not respond. Check your internet connection.'))
+    }, 20_000)
+
+    peer.on('open', () => {
+      if (closed) return
+      call = peer.call(peerId, localStream)
+      if (!call) {
+        settled = true
+        clearTimeout(timeout)
+        peer.destroy()
+        reject(new Error('Could not start the peer-to-peer camera call.'))
+        return
+      }
+
+      watchIceState(call, onStatus)
+      call.on('close', () => {
+        if (!closed) onStatus('disconnected')
+      })
+      call.on('error', (error) => onStatus('error', getPeerErrorMessage(error)))
+      onStatus('connecting')
+      settled = true
+      clearTimeout(timeout)
+      resolve({
+        close() {
+          if (closed) return
+          closed = true
+          call?.close()
+          peer.destroy()
+        },
+      })
+    })
+
+    peer.on('error', (error) => {
+      const message = getPeerErrorMessage(error)
+      onStatus('error', message)
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      peer.destroy()
+      reject(new Error(message))
+    })
+  })
 }

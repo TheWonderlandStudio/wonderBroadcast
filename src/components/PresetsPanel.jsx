@@ -147,7 +147,7 @@ Tools:
 - rename_scene: rename a scene by id (or the selected scene when id is omitted).
 - delete_scene: delete a scene by id. The last remaining scene cannot be deleted.
 - update_canvas: change the canvas width, height, and/or background color. Use before arranging sources when the user wants vertical, square, or a specific resolution, then reposition sources for the new size.
-- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, guest camera invite and manual connection-code exchange, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
+- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, short PeerJS guest-camera invite, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
 - add_source: add a text, image (from URL), video (from URL), audio (from URL), browser, chat, or VTuber avatar source. Image, video, audio, browser, and chat sources need a full http(s) URL. Avatar sources use the VRoid presets A, B, or C (pass avatar: "A" / "B" / "C") or a full custom VRM url. Text sources accept styling fields: fontSize (px), color, fontFamily, bold, italic, textAlign.
 - update_source: move, resize, rotate, rename, show/hide, lock, flip, set opacity, or change the text and text style (fontSize, color, fontFamily, bold, italic, textAlign) of an existing source by id.
 - reorder_source: change the layer order (z-order) of a source: up, down, top, bottom, or a 1-based slot number. 1 is the top-most layer.
@@ -335,7 +335,7 @@ const AI_TOOLS = [
     function: {
       name: 'request_sources',
       description:
-        'Open a form with a grid of all source types so the user can tick what to add. Each ticked source opens its connect dialog (camera, guest camera invite and manual connection-code exchange, microphone, screen or window permission, captions key, file picker) and is added to the selected scene. Use for camera, guest camera, microphone, screen capture, window capture, captions, and general setup requests.',
+        'Open a form with a grid of all source types so the user can tick what to add. Each ticked source opens its connect dialog (camera, short PeerJS guest-camera invite, microphone, screen or window permission, captions key, file picker) and is added to the selected scene. Use for camera, guest camera, microphone, screen capture, window capture, captions, and general setup requests.',
       parameters: {
         type: 'object',
         properties: {

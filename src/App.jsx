@@ -455,7 +455,15 @@ function SourcePreview({ source }) {
   }, [source.stream])
 
   if (source.type === 'remote-camera') {
-    return <RemoteCameraView stream={source.stream} label={source.name || 'Guest camera'} compact />
+    return (
+      <Box sx={{ ...thumbSx, overflow: 'hidden' }}>
+        <RemoteCameraView
+          stream={source.stream}
+          label={source.name || 'Guest camera'}
+          compact
+        />
+      </Box>
+    )
   }
 
   if (source.stream) {

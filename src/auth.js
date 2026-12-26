@@ -174,6 +174,14 @@ export async function requestYouTubeAccessToken() {
         scope: 'https://www.googleapis.com/auth/youtube.readonly',
         callback: (response) => {
           if (response?.error) {
+            if (response.error === 'access_denied') {
+              reject(
+                new Error(
+                  'Google blocked YouTube access. If this OAuth app is in Testing, add this Google account under Google Auth Platform > Audience > Test users, then try again.',
+                ),
+              )
+              return
+            }
             reject(new Error(response.error_description || response.error))
             return
           }

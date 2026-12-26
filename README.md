@@ -51,6 +51,22 @@ A dark, OBS-style control room that runs in your browser. Build scenes, mix audi
 
 > Server URLs can change. Always confirm the current URL and key in your platform's live dashboard.
 
+## What Sarvam AI is used for
+
+Wonder Broadcast currently uses Sarvam for these features:
+
+- **Live captions / speech recognition:** Sarvam Saaras V4 realtime speech-to-text transcribes
+  microphone audio in the selected language. The resulting captions appear on the preview and
+  broadcast output.
+- **AI VTuber chat replies:** Sarvam `sarvam-105b` generates a short spoken response to YouTube
+  Live Chat messages, either automatically for new messages or when selected by the streamer.
+- **AI VTuber voice:** Sarvam Bulbul `bulbul:v4-flash` turns that reply text into audio, which is
+  added to the scene's audio mix. The avatar's mouth animation is handled by the app while the
+  generated audio plays.
+
+Both AI VTuber text generation and voice synthesis use the user's Sarvam API key. YouTube chat
+reading itself uses Google OAuth and the YouTube Data API, not Sarvam.
+
 ## Live captions (Sarvam)
 
 Add the **Captions (Sarvam)** source from the source panel **+** menu. Enter your Sarvam API key, pick a language, and set the caption font style. Captions update in the preview and in the stream in real time.
@@ -127,14 +143,17 @@ npm run dev
 Google sign in is verified by the backend and stored in Postgres/Neon. Only the signed-in user's name and email are stored.
 
 1. Create a Google OAuth Web Client ID and add `http://localhost:5173` and `https://thewonderlandstudio.github.io` as authorized JavaScript origins.
-2. Enable **YouTube Data API v3** in the Google Cloud project. Configure the OAuth consent screen and allow the `youtube.readonly` scope; add test users if the app remains in testing.
-3. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`.
-4. Copy `backend/.env.example` to `backend/.env` and set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET`.
-5. Start the backend (`cd backend && npm install && npm start`) and the frontend (`npm run dev`).
+2. Enable **YouTube Data API v3** in the same Google Cloud project. Configure the OAuth consent screen and allow the `youtube.readonly` scope.
+3. If the OAuth app is in **Testing** mode, open **Google Auth Platform → Audience → Test users → Add users** and add the exact Google account that will authorize YouTube access. Otherwise Google blocks the permission request with `Error 403: access_denied`.
+4. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`. Make sure this client ID belongs to the project configured above.
+5. Copy `backend/.env.example` to `backend/.env` and set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET`.
+6. Start the backend (`cd backend && npm install && npm start`) and the frontend (`npm run dev`).
 
 When starting the chat reader, Google asks the signed-in user for YouTube read-only access.
 The app uses that token to find the account's active broadcast and poll its live chat. No
 YouTube permission is needed unless this feature is used.
+For access by people outside the test-user list, publish the OAuth app and complete Google's
+verification requirements for the requested YouTube scope.
 
 See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
 

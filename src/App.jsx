@@ -3356,6 +3356,7 @@ function PanelToolbar({
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [cameraSubmenuOpen, setCameraSubmenuOpen] = useState(false)
+  const [vtuberSubmenuOpen, setVtuberSubmenuOpen] = useState(false)
   const addMenuRef = useRef(null)
   const addBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
@@ -3367,17 +3368,20 @@ function PanelToolbar({
       if (addMenuRef.current && !addMenuRef.current.contains(e.target)) {
         setAddMenu(null)
         setCameraSubmenuOpen(false)
+        setVtuberSubmenuOpen(false)
       }
     }
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
         setAddMenu(null)
         setCameraSubmenuOpen(false)
+        setVtuberSubmenuOpen(false)
       }
     }
     const onClose = () => {
       setAddMenu(null)
       setCameraSubmenuOpen(false)
+      setVtuberSubmenuOpen(false)
     }
     window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKeyDown)
@@ -3423,6 +3427,7 @@ function PanelToolbar({
   const handleOption = (type) => {
     setAddMenu(null)
     setCameraSubmenuOpen(false)
+    setVtuberSubmenuOpen(false)
     if (sceneId == null) return
     setError('')
     setDialogType(type)
@@ -3480,6 +3485,7 @@ function PanelToolbar({
     if (sourceId != null) onSelect(sourceId)
     setAddMenu(null)
     setCameraSubmenuOpen(false)
+    setVtuberSubmenuOpen(false)
     setCtxMenu({
       x: Math.max(8, Math.min(e.clientX, window.innerWidth - 160)),
       y: Math.max(8, Math.min(e.clientY, window.innerHeight - 190)),
@@ -3548,6 +3554,7 @@ function PanelToolbar({
     const r = el.getBoundingClientRect()
     const menuHeight = (SOURCE_OPTIONS.length - 1) * 34 + 8
     setCameraSubmenuOpen(false)
+    setVtuberSubmenuOpen(false)
     setAddMenu({
       x: Math.max(8, Math.min(r.left, window.innerWidth - 170)),
       y: Math.max(8, r.top - menuHeight - 4),
@@ -3561,6 +3568,7 @@ function PanelToolbar({
     }
     setAddMenu(null)
     setCameraSubmenuOpen(false)
+    setVtuberSubmenuOpen(false)
   }, [forceAddMenu, sceneId])
 
   const renderSourceRow = (source, index) => {
@@ -3889,7 +3897,10 @@ function PanelToolbar({
         >
           <Box
             sx={{ position: 'relative' }}
-            onMouseEnter={() => setCameraSubmenuOpen(true)}
+            onMouseEnter={() => {
+              setCameraSubmenuOpen(true)
+              setVtuberSubmenuOpen(false)
+            }}
             onMouseLeave={() => setCameraSubmenuOpen(false)}
           >
             <Box
@@ -3903,8 +3914,12 @@ function PanelToolbar({
                 if (e.key === 'ArrowRight') {
                   e.preventDefault()
                   setCameraSubmenuOpen(true)
+                  setVtuberSubmenuOpen(false)
                 }
-                if (e.key === 'ArrowLeft') setCameraSubmenuOpen(false)
+                if (e.key === 'ArrowLeft') {
+                  setCameraSubmenuOpen(false)
+                  setVtuberSubmenuOpen(false)
+                }
               }}
               sx={{ ...menuItemSx, gap: 1 }}
             >
@@ -3932,6 +3947,73 @@ function PanelToolbar({
                 {[
                   { type: 'camera', label: 'Camera' },
                   { type: 'remote-camera', label: 'Guest camera' },
+                ].map((o) => (
+                  <Box
+                    key={o.type}
+                    component="button"
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleOption(o.type)}
+                    sx={{ ...menuItemSx, gap: 1 }}
+                  >
+                    {SOURCE_ICONS[o.type]}
+                    {o.label}
+                  </Box>
+                ))}
+              </Box>
+            )}
+          </Box>
+          <Box
+            sx={{ position: 'relative' }}
+            onMouseEnter={() => {
+              setVtuberSubmenuOpen(true)
+              setCameraSubmenuOpen(false)
+            }}
+            onMouseLeave={() => setVtuberSubmenuOpen(false)}
+          >
+            <Box
+              component="button"
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={vtuberSubmenuOpen}
+              onClick={() => setVtuberSubmenuOpen(true)}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault()
+                  setVtuberSubmenuOpen(true)
+                  setCameraSubmenuOpen(false)
+                }
+                if (e.key === 'ArrowLeft') {
+                  setVtuberSubmenuOpen(false)
+                  setCameraSubmenuOpen(false)
+                }
+              }}
+              sx={{ ...menuItemSx, gap: 1 }}
+            >
+              <FaceIcon fontSize="small" />
+              VTuber
+              <KeyboardArrowRightIcon sx={{ ml: 'auto', fontSize: 17 }} />
+            </Box>
+            {vtuberSubmenuOpen && (
+              <Box
+                role="menu"
+                aria-label="VTuber sources"
+                sx={{
+                  position: 'absolute',
+                  top: -4,
+                  left: 'calc(100% - 4px)',
+                  zIndex: 1,
+                  minWidth: 160,
+                  py: 0.5,
+                  bgcolor: '#1e1e1e',
+                  color: 'rgba(255, 255, 255, 0.92)',
+                  borderRadius: 2,
+                  boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                }}
+              >
+                {[
+                  { type: 'avatar', label: 'VTuber avatar' },
                   { type: 'remote-vtuber', label: 'Guest VTuber' },
                 ].map((o) => (
                   <Box
@@ -3949,7 +4031,9 @@ function PanelToolbar({
               </Box>
             )}
           </Box>
-          {SOURCE_OPTIONS.filter((o) => o.type !== 'camera' && o.type !== 'remote-camera').map((o) => (
+          {SOURCE_OPTIONS.filter(
+            (o) => o.type !== 'camera' && o.type !== 'remote-camera' && o.type !== 'avatar',
+          ).map((o) => (
             <Box
               key={o.type}
               component="button"
@@ -3990,6 +4074,7 @@ function PanelToolbar({
               const m = ctxMenu
               setCtxMenu(null)
               setCameraSubmenuOpen(false)
+              setVtuberSubmenuOpen(false)
               setAddMenu({ x: m.x, y: m.y })
             }}
             sx={menuItemSx}

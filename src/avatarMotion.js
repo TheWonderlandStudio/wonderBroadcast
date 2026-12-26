@@ -185,7 +185,7 @@ function jointCurl(a, b, c, maxRad = 1.55) {
   return clamp(Math.acos(cos) / maxRad, 0, 1)
 }
 
-function computeHandState(handWorld, isLeft, confidence = 1) {
+function computeHandState(handWorld, isLeft) {
   if (!Array.isArray(handWorld) || handWorld.length < 21) return null
   const h = (i) => handWorld[i]
   const w = h(0)
@@ -216,7 +216,7 @@ function computeHandState(handWorld, isLeft, confidence = 1) {
   const wristRoll = clamp(Math.atan2(palmAcross[2], Math.abs(acrossX) + 0.02), -1.0, 1.0)
 
   return {
-    present: clamp((confidence - 0.35) / 0.65, 0, 1),
+    present: 1,
     wristPitch,
     wristRoll,
     fingers: {
@@ -240,7 +240,6 @@ function assignHands(handResult, poseLandmarks) {
     wl: wls[i] || lm,
     wrist: lm?.[0],
     label: handed[i]?.[0]?.categoryName || '',
-    confidence: clamp(handed[i]?.[0]?.score ?? 1, 0, 1),
   }))
 
   let left = null
@@ -305,7 +304,7 @@ function filterHand(rawHand, handBank, tSec) {
     }
   }
   return {
-    present: handBank.present.filter(1, tSec),
+    present: handBank.present.filter(rawHand.present ?? 1, tSec),
     wristPitch: handBank.wristPitch.filter(rawHand.wristPitch, tSec, true),
     wristRoll: handBank.wristRoll.filter(rawHand.wristRoll, tSec, true),
     fingers: {
@@ -386,12 +385,14 @@ function computeArm3D(
   const uy = elbow.y - shoulder.y
   const uz = elbow.z - shoulder.z
   const uLen = Math.hypot(ux, uy, uz)
-  if (!(uLen > 0.04)) return { ...ZERO_ARM }
+  const imageUx = elbow2d && shoulder2d ? elbow2d.x - shoulder2d.x : 0
+  const imageUy = elbow2d && shoulder2d ? elbow2d.y - shoulder2d.y : 0
+  const imageULen = Math.hypot(imageUx, imageUy)
+  if (!(uLen > 0.04) && !(imageULen > 0.001)) return { ...ZERO_ARM }
 
-  const unx = ux / uLen
-  const uny = uy / uLen
-  const unz = uz / uLen
-  // In MediaPipe coordinates, +x is viewer-right, +y is down, -z is toward camera.
+  const unx = imageULen > 0.001 ? imageUx / imageULen : ux / uLen
+  const uny = imageULen > 0.001 ? imageUy / imageULen : uy / uLen
+  const unz = uLen > 0.04 ? uz / uLen : 0
   let out = unx * outSign
   let down = uny
   let forward = -unz
@@ -399,19 +400,28 @@ function computeArm3D(
   let bend = 0
   let elbowFlex = 0
   const useHandAssist = Boolean(handWrist2d && shoulder2d && span > 0.02)
-  const wristVis = wrist ? smoothstep(0.16, 0.45, vis(wrist2d || wrist)) : 0
-  if (wrist && wristVis > 0.01) {
-    const fx = wrist.x - elbow.x
-    const fy = wrist.y - elbow.y
-    const fz = wrist.z - elbow.z
-    const fLen = Math.hypot(fx, fy, fz)
-    if (fLen > 0.04) {
-      const fOut = (fx / fLen) * outSign
-      const fDown = fy / fLen
+  const trackedWrist2d = handWrist2d || wrist2d
+  const wristVis = handWrist2d ? 1 : wrist2d ? smoothstep(0.16, 0.45, vis(wrist2d)) : 0
+  if (trackedWrist2d && elbow2d && wristVis > 0.01) {
+    const imageFx = trackedWrist2d.x - elbow2d.x
+    const imageFy = trackedWrist2d.y - elbow2d.y
+    const imageFLen = Math.hypot(imageFx, imageFy)
+    if (imageFLen > 0.001) {
+      const fOut = (imageFx / imageFLen) * outSign
+      const fDown = imageFy / imageFLen
       const forearmAngle = Math.atan2(fOut, fDown)
       const upperAngle = Math.atan2(out, down)
       bend = wrapAngle(forearmAngle - upperAngle) * wristVis
+    }
+    const fx = wrist ? wrist.x - elbow.x : 0
+    const fy = wrist ? wrist.y - elbow.y : 0
+    const fz = wrist ? wrist.z - elbow.z : 0
+    const fLen = Math.hypot(fx, fy, fz)
+    if (!handWrist2d && wrist && fLen > 0.04 && uLen > 0.04) {
       const dot = clamp((ux * fx + uy * fy + uz * fz) / (uLen * fLen), -1, 1)
+      elbowFlex = Math.acos(dot) * wristVis
+    } else if (imageULen > 0.001 && imageFLen > 0.001) {
+      const dot = clamp((imageUx * imageFx + imageUy * imageFy) / (imageULen * imageFLen), -1, 1)
       elbowFlex = Math.acos(dot) * wristVis
     }
   }
@@ -447,6 +457,11 @@ function computeRawPose(landmarks, worldLandmarks, faceHead, hands) {
   if (!(span > 0.02)) return null
   const centerX = (lSh2.x + rSh2.x) / 2
   const centerY = (lSh2.y + rSh2.y) / 2
+  const lHip2 = p2(23)
+  const rHip2 = p2(24)
+  const hipsVisible = vis(lHip2) > 0.35 && vis(rHip2) > 0.35
+  const bodyCenterX = hipsVisible ? (centerX + (lHip2.x + rHip2.x) / 2) / 2 : centerX
+  const bodyCenterY = hipsVisible ? (centerY + (lHip2.y + rHip2.y) / 2) / 2 : centerY
 
   const hasWorld = Array.isArray(worldLandmarks) && worldLandmarks.length >= 25
   const pw = (i) => (hasWorld ? worldLandmarks[i] : landmarks[i])
@@ -485,8 +500,8 @@ function computeRawPose(landmarks, worldLandmarks, faceHead, hands) {
     headPitch,
     headRoll,
     hasFaceHead: Boolean(faceHead),
-    bodyX: centerX - 0.5,
-    bodyY: centerY - 0.5,
+    bodyX: bodyCenterX - 0.5,
+    bodyY: bodyCenterY - 0.5,
     lean,
     spineYaw,
     spinePitch,
@@ -995,10 +1010,10 @@ async function startSession(deviceId) {
       const assignedHands = assignHands(s.handResult, landmarks)
       const handStates = {
         left: assignedHands.left
-          ? computeHandState(assignedHands.left.wl, true, assignedHands.left.confidence)
+          ? computeHandState(assignedHands.left.wl, true)
           : null,
         right: assignedHands.right
-          ? computeHandState(assignedHands.right.wl, false, assignedHands.right.confidence)
+          ? computeHandState(assignedHands.right.wl, false)
           : null,
       }
 

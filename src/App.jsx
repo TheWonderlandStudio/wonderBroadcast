@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
+import Typography from '@mui/material/Typography'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -30,6 +32,7 @@ import MonitorIcon from '@mui/icons-material/Monitor'
 import MovieIcon from '@mui/icons-material/Movie'
 import SettingsIcon from '@mui/icons-material/Settings'
 import TextFieldsIcon from '@mui/icons-material/TextFields'
+import ChatBubbleIcon from '@mui/icons-material/ChatBubble'
 import VideocamIcon from '@mui/icons-material/Videocam'
 import WindowIcon from '@mui/icons-material/Window'
 import VisibilityIcon from '@mui/icons-material/Visibility'
@@ -371,6 +374,7 @@ const SOURCE_ICONS = {
   mic: <MicIcon fontSize="small" />,
   audio: <AudiotrackIcon fontSize="small" />,
   browser: <LanguageIcon fontSize="small" />,
+  chat: <ChatBubbleIcon fontSize="small" />,
 }
 
 const SOURCE_OPTIONS = [
@@ -384,6 +388,7 @@ const SOURCE_OPTIONS = [
   { type: 'mic', label: 'Microphone' },
   { type: 'text', label: 'Text' },
   { type: 'browser', label: 'Browser' },
+  { type: 'chat', label: 'Chat' },
 ]
 
 const sourceRowSx = {
@@ -460,6 +465,7 @@ const SOURCE_TITLES = {
   mic: 'Add microphone',
   text: 'Add text',
   browser: 'Add browser',
+  chat: 'Add chat',
 }
 
 const previewBoxSx = {
@@ -743,11 +749,188 @@ function TextFormatControls({ value, onChange }) {
   )
 }
 
+function SourcePickerDialog({ initialTypes = [], onCancel, onConfirm }) {
+  const [picked, setPicked] = useState(() => new Set(initialTypes))
+
+  const toggle = (type) => {
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(type)) next.delete(type)
+      else next.add(type)
+      return next
+    })
+  }
+
+  return (
+    <Dialog open onClose={onCancel} fullWidth maxWidth="sm">
+      <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>What do you want to add?</DialogTitle>
+      <DialogContent>
+        <Typography sx={{ fontSize: 11.5, color: 'rgba(255, 255, 255, 0.65)', mb: 1.5 }}>
+          Tick the sources to add. Each ticked source opens its connect dialog to allow permissions
+          and pick files.
+        </Typography>
+        <Box
+          role="group"
+          aria-label="Source types"
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+            gap: 1,
+          }}
+        >
+          {SOURCE_OPTIONS.map((opt) => {
+            const on = picked.has(opt.type)
+            return (
+              <Box
+                key={opt.type}
+                role="checkbox"
+                tabIndex={0}
+                aria-checked={on}
+                aria-label={opt.label}
+                onClick={() => toggle(opt.type)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    toggle(opt.type)
+                  }
+                }}
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.75,
+                  p: 1,
+                  bgcolor: on ? 'rgba(59, 88, 117, 0.55)' : 'rgba(255, 255, 255, 0.04)',
+                  border: '1px solid',
+                  borderColor: on ? '#90caf9' : 'rgba(255, 255, 255, 0.12)',
+                  borderRadius: 1.5,
+                  color: '#ffffff',
+                  fontSize: 11,
+                  lineHeight: 1.2,
+                  cursor: 'pointer',
+                  userSelect: 'none',
+                  outline: 'none',
+                  '&:hover': { borderColor: 'rgba(255, 255, 255, 0.4)' },
+                  '&:focus-visible': { borderColor: '#90caf9' },
+                }}
+              >
+                <Checkbox
+                  checked={on}
+                  size="small"
+                  tabIndex={-1}
+                  disableRipple
+                  sx={{
+                    p: 0,
+                    pointerEvents: 'none',
+                    color: 'rgba(255, 255, 255, 0.5)',
+                    '&.Mui-checked': { color: '#90caf9' },
+                  }}
+                />
+                {SOURCE_ICONS[opt.type]}
+                <Box component="span" sx={{ flex: 1 }}>
+                  {opt.label}
+                </Box>
+              </Box>
+            )
+          })}
+        </Box>
+      </DialogContent>
+      <DialogActions>
+        <Button color="inherit" size="small" onClick={onCancel} sx={{ textTransform: 'none' }}>
+          Cancel
+        </Button>
+        <Button
+          variant="contained"
+          size="small"
+          disabled={!picked.size}
+          onClick={() => onConfirm([...picked])}
+          sx={{ textTransform: 'none' }}
+        >
+          {picked.size ? `Continue (${picked.size})` : 'Continue'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+function detectChatUrl(input) {
+  const value = String(input || '').trim()
+  if (!value) return null
+  let url
+  try {
+    url = new URL(value.startsWith('http') ? value : `https://${value}`)
+  } catch (e) {
+    return null
+  }
+  const host = url.hostname.toLowerCase()
+  const domain = typeof window !== 'undefined' ? window.location.hostname : 'localhost'
+
+  if (host.includes('youtube.com') || host.includes('youtu.be')) {
+    let videoId = url.searchParams.get('v')
+    if (!videoId && host.includes('youtu.be')) videoId = url.pathname.replace(/^\/+/, '').split('/')[0]
+    if (!videoId) {
+      const m = url.pathname.match(/\/(?:live|shorts|embed)\/([^/?]+)/)
+      if (m) videoId = m[1]
+    }
+    if (videoId) {
+      return { url: `https://www.youtube.com/live_chat?v=${videoId}&embed_domain=${domain}`, embed: true }
+    }
+    return null
+  }
+
+  if (host.includes('twitch.tv')) {
+    const parts = url.pathname.replace(/^\/+/, '').split('/').filter(Boolean)
+    if (parts[0] === 'embed' || parts[0] === 'popout') {
+      const channel = parts[1]
+      if (channel) return { url: `https://www.twitch.tv/embed/${channel}/chat?parent=${domain}`, embed: true }
+    }
+    const channel = parts[0]
+    if (channel) return { url: `https://www.twitch.tv/embed/${channel}/chat?parent=${domain}`, embed: true }
+    return null
+  }
+
+  if (host.includes('kick.com')) {
+    const parts = url.pathname.replace(/^\/+/, '').split('/').filter(Boolean)
+    const channel = parts[0] === 'popout' ? parts[1] : parts[0]
+    if (channel) return { url: `https://kick.com/popout/${channel}/chat`, embed: true }
+    return null
+  }
+
+  if (host.includes('facebook.com') || host.includes('fb.watch')) {
+    if (url.pathname.includes('/plugins/')) return { url: url.href, embed: true }
+    if (host.includes('fb.watch') || /\/videos?\//.test(url.pathname) || url.pathname.includes('/live') || url.searchParams.has('v')) {
+      return {
+        url: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url.href)}&show_text=true&width=400`,
+        embed: true,
+      }
+    }
+    return { url: url.href, embed: false }
+  }
+
+  return { url: url.href, embed: true }
+}
+
+function applyChatTheme(url, theme) {
+  try {
+    const u = new URL(url)
+    if (u.hostname.includes('youtube.com')) {
+      if (theme === 'dark') u.searchParams.set('dark_theme', '1')
+      else u.searchParams.delete('dark_theme')
+    } else if (u.hostname.includes('twitch.tv')) {
+      u.searchParams.delete('darkpopout')
+      if (theme === 'dark') u.searchParams.set('darkpopout', '')
+    }
+    return u.toString()
+  } catch (e) {
+    return url
+  }
+}
+
 function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [stream, setStream] = useState(null)
   const [error, setError] = useState('')
   const [file, setFile] = useState(null)
   const [url, setUrl] = useState('')
+  const [chatTheme, setChatTheme] = useState('dark')
   const [dropActive, setDropActive] = useState(false)
   const [text, setText] = useState('')
   const [textStyle, setTextStyle] = useState(DEFAULT_TEXT_STYLE)
@@ -776,7 +959,10 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     if (naturalSize?.width && naturalSize?.height) {
       setWidth(String(naturalSize.width))
       setHeight(String(naturalSize.height))
-    } else if (type === 'browser') {
+    } else if (type === 'captions') {
+      setWidth('840')
+      setHeight('200')
+    } else if (type === 'browser' || type === 'chat') {
       setWidth('800')
       setHeight('600')
     } else {
@@ -904,10 +1090,16 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   }
 
   const acceptsDrop = (f) => {
-    const kind = String(f?.type || '')
-    if (type === 'image') return kind.startsWith('image/')
-    if (type === 'video') return kind.startsWith('video/')
-    if (type === 'audio') return kind.startsWith('audio/')
+    const kind = String(f?.type || '').toLowerCase()
+    const name = String(f?.name || '')
+    if (type === 'image') {
+      return (
+        (kind.startsWith('image/') && !kind.includes('photoshop')) ||
+        /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i.test(name)
+      )
+    }
+    if (type === 'video') return kind.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(name)
+    if (type === 'audio') return kind.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(name)
     return false
   }
 
@@ -942,7 +1134,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     loadFile(f)
   }
 
-  const isBrowser = type === 'browser'
+  const isBrowser = type === 'browser' || type === 'chat'
   const sizeOk =
     width.trim() !== '' &&
     height.trim() !== '' &&
@@ -991,6 +1183,20 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           height: Number(height) || size.height || 360,
         },
       })
+    } else if (type === 'chat') {
+      committed.current = true
+      const detected = detectChatUrl(url)
+      const base = detected ? detected.url : url
+      onAdd({
+        type,
+        name: 'Chat',
+        url: applyChatTheme(base, chatTheme),
+        theme: chatTheme,
+        transform: {
+          width: Number(width) || 800,
+          height: Number(height) || 600,
+        },
+      })
     } else if (type === 'browser') {
       committed.current = true
       onAdd({
@@ -1021,8 +1227,8 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         language: captionLanguage,
         captionWindow: Number(captionWindow) || 5,
         transform: {
-          width: Number(width) || 480,
-          height: Number(height) || 120,
+          width: Number(width) || 840,
+          height: Number(height) || 200,
         },
       })
     } else {
@@ -1053,7 +1259,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>
         {SOURCE_TITLES[type]}
       </DialogTitle>
-      <DialogContent>
+      <DialogContent onDragOver={onDropDragOver} onDragLeave={onDropDragLeave} onDrop={onDropFile}>
         {(isStream || isMic) && (
           <>
             <Box sx={previewBoxSx}>
@@ -1157,9 +1363,6 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         )}
         {(type === 'image' || type === 'video' || isAudio) && (
           <Box
-            onDragOver={onDropDragOver}
-            onDragLeave={onDropDragLeave}
-            onDrop={onDropFile}
             sx={{
               borderRadius: 1,
               outline: dropActive ? '2px dashed rgba(255, 255, 255, 0.6)' : '2px dashed transparent',
@@ -1309,7 +1512,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
             )}
           </Box>
         )}
-        {type === 'browser' && (
+        {(type === 'browser' || type === 'chat') && (
           <>
             <TextField
               autoFocus
@@ -1320,6 +1523,18 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
               onChange={(e) => setUrl(e.target.value)}
               sx={{ mt: 1.5 }}
             />
+            {type === 'chat' && (
+              <Select
+                size="small"
+                value={chatTheme}
+                onChange={(e) => setChatTheme(e.target.value)}
+                sx={{ mt: 1.5, minWidth: 120 }}
+                label="Theme"
+              >
+                <MenuItem value="dark">Dark</MenuItem>
+                <MenuItem value="light">Light</MenuItem>
+              </Select>
+            )}
           </>
         )}
         {type === 'text' && (
@@ -1496,6 +1711,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [streamType, setStreamType] = useState(source.type)
   const [newUrl, setNewUrl] = useState('')
   const [browserUrl, setBrowserUrl] = useState(source.url || '')
+  const [chatTheme, setChatTheme] = useState(source.theme || 'dark')
   const [error, setError] = useState('')
   const [sizeTouched, setSizeTouched] = useState(false)
   const [mediaLoop, setMediaLoop] = useState(source.loop !== false)
@@ -1711,8 +1927,13 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       patch.url = newUrl
       newUrlRef.current = ''
     }
-    if (source.type === 'browser') {
-      patch.url = browserUrl
+    if (source.type === 'browser' || source.type === 'chat') {
+      const base =
+        source.type === 'chat'
+          ? detectChatUrl(browserUrl)?.url || browserUrl
+          : browserUrl
+      patch.url = source.type === 'chat' ? applyChatTheme(base, chatTheme) : base
+      if (source.type === 'chat') patch.theme = chatTheme
     }
     savedRef.current = true
     onSave(patch)
@@ -2086,15 +2307,29 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
             </Box>
           </>
         )}
-        {source.type === 'browser' && (
-          <TextField
-            fullWidth
-            size="small"
-            label="URL"
-            value={browserUrl}
-            onChange={(e) => setBrowserUrl(e.target.value)}
-            sx={{ mt: 1.5 }}
-          />
+        {(source.type === 'browser' || source.type === 'chat') && (
+          <>
+            <TextField
+              fullWidth
+              size="small"
+              label="URL"
+              value={browserUrl}
+              onChange={(e) => setBrowserUrl(e.target.value)}
+              sx={{ mt: 1.5 }}
+            />
+            {source.type === 'chat' && (
+              <Select
+                size="small"
+                value={chatTheme}
+                onChange={(e) => setChatTheme(e.target.value)}
+                sx={{ mt: 1.5, minWidth: 120 }}
+                label="Theme"
+              >
+                <MenuItem value="dark">Dark</MenuItem>
+                <MenuItem value="light">Light</MenuItem>
+              </Select>
+            )}
+          </>
         )}
         <Box sx={sectionLabelSx}>Position</Box>
         <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, mt: 1 }}>
@@ -3007,16 +3242,6 @@ function PreviewSource({
   const contentW = t.width + crop.left + crop.right
   const contentH = t.height + crop.top + crop.bottom
   const textStyle = { ...DEFAULT_TEXT_STYLE, ...(source.style || {}) }
-  const natural = useMemo(
-    () =>
-      source.type === 'text' || source.type === 'captions'
-        ? measureTextSize(source.text || '', textStyle)
-        : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [source.type, source.text, source.style],
-  )
-  const textScaleX = natural ? Math.max(0.01, contentW / natural.width) : 1
-  const textScaleY = natural ? Math.max(0.01, contentH / natural.height) : 1
   const handleSize = 10 / scale
   const borderW = 2 / scale
   const rotateOffset = 24 / scale
@@ -3101,13 +3326,13 @@ function PreviewSource({
           }
         }}
         sx={{
-          width: natural.width,
-          height: natural.height,
-          transform: `scale(${textScaleX}, ${textScaleY})`,
-          transformOrigin: 'top left',
+          width: '100%',
+          height: '100%',
+          boxSizing: 'border-box',
           ...textStyle,
           lineHeight: 1.25,
           whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
           wordBreak: 'break-word',
           p: 0,
           m: 0,
@@ -3128,14 +3353,15 @@ function PreviewSource({
       <Box
         data-preview-text
         sx={{
-          width: natural.width,
-          height: natural.height,
-          transform: `scale(${textScaleX}, ${textScaleY})`,
-          transformOrigin: 'top left',
+          width: '100%',
+          height: '100%',
+          boxSizing: 'border-box',
           ...textStyle,
           lineHeight: 1.25,
           whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
           wordBreak: 'break-word',
+          overflow: 'hidden',
         }}
       >
         {source.text}
@@ -3219,7 +3445,7 @@ function PreviewSource({
         </>
       )
     }
-  } else if (source.type === 'browser' && source.url) {
+  } else if ((source.type === 'browser' || source.type === 'chat') && source.url) {
     content = (
       <Box
         component="iframe"
@@ -3470,7 +3696,8 @@ function Preview({
 
   const applyTransform = (id, transform) => {
     if (!scene) return
-    onUpdateSource(scene.id, id, {
+    const source = scene.sources.find((s) => s.id === id)
+    const patch = {
       transform: {
         x: Math.round(transform.x),
         y: Math.round(transform.y),
@@ -3489,7 +3716,22 @@ function Preview({
             }
           : { left: 0, right: 0, top: 0, bottom: 0 },
       },
-    })
+    }
+    if (
+      source &&
+      (source.type === 'text' || source.type === 'captions') &&
+      source.style?.fontSize
+    ) {
+      const oldHeight = source.transform?.height || 1
+      const ratio = transform.height / oldHeight
+      if (Number.isFinite(ratio) && ratio > 0 && Math.abs(ratio - 1) > 0.001) {
+        patch.style = {
+          ...source.style,
+          fontSize: Math.max(8, Math.round(source.style.fontSize * ratio)),
+        }
+      }
+    }
+    onUpdateSource(scene.id, id, patch)
   }
 
   const startDrag = (drag) => {
@@ -5697,6 +5939,21 @@ export default function App() {
       active = false
     }
   }, [])
+  useEffect(() => {
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files')
+    const onDragOver = (e) => {
+      if (hasFiles(e)) e.preventDefault()
+    }
+    const onDrop = (e) => {
+      if (hasFiles(e)) e.preventDefault()
+    }
+    window.addEventListener('dragover', onDragOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragover', onDragOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [])
   if (!session) return <LoginGate onSignIn={setSession} />
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }
@@ -5714,6 +5971,9 @@ function BroadcastApp({ session, onSignOut }) {
   const [canvas, setCanvas] = useState(DEFAULT_CANVAS)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [presetSetup, setPresetSetup] = useState(null)
+  const [sourcePicker, setSourcePicker] = useState(null)
+  const [setupQueue, setSetupQueue] = useState(null)
+  const setupQueueRef = useRef(null)
   const presetPanelRef = useRef(null)
   const [activePanel, setActivePanel] = useState('scenes')
   const [selectedSourceId, setSelectedSourceId] = useState(null)
@@ -5721,6 +5981,12 @@ function BroadcastApp({ session, onSignOut }) {
   const [tourOpen, setTourOpen] = useState(false)
   const [tourMode, setTourMode] = useState('full')
   const [tourAddMenuOpen, setTourAddMenuOpen] = useState(false)
+  const scenesRef = useRef(scenes)
+  scenesRef.current = scenes
+  const selectedSceneIdRef = useRef(selectedSceneId)
+  selectedSceneIdRef.current = selectedSceneId
+  const canvasRef = useRef(canvas)
+  canvasRef.current = canvas
   useEffect(() => {
     if (!session || session.guest) return
     const key = `broadcast.tourSeen.${session.email || 'user'}`
@@ -5780,17 +6046,21 @@ function BroadcastApp({ session, onSignOut }) {
         transform: { ...DEFAULT_TRANSFORM, ...(s.transform || {}) },
       }
     })
-    setScenes((s) => [...s, { id, name: name || `Scene ${id}`, sources: newSources }])
+    const nextScenes = [...scenesRef.current, { id, name: name || `Scene ${id}`, sources: newSources }]
+    scenesRef.current = nextScenes
+    setScenes(nextScenes)
     setSelectedSceneId(id)
+    selectedSceneIdRef.current = id
+    return id
   }
 
 
   const updateSources = (sceneId, updater) => {
-    setScenes((s) =>
-      s.map((scene) =>
-        scene.id === sceneId ? { ...scene, sources: updater(scene.sources) } : scene,
-      ),
+    const nextScenes = scenesRef.current.map((scene) =>
+      scene.id === sceneId ? { ...scene, sources: updater(scene.sources) } : scene,
     )
+    scenesRef.current = nextScenes
+    setScenes(nextScenes)
   }
 
   const addSource = (sceneId, source) => {
@@ -5826,43 +6096,312 @@ function BroadcastApp({ session, onSignOut }) {
   }
 
   const addAssetSource = (asset) => {
-    if (selectedSceneId == null || !asset?.url) return
-    const add = (naturalWidth, naturalHeight) => {
-      const cw = canvas?.width || 1920
-      const ch = canvas?.height || 1080
-      let transform = asset.transform
-      if (!transform) {
-        const iw = naturalWidth || cw
-        const ih = naturalHeight || ch
-        const scale = Math.min(1, cw / iw, ch / ih)
-        const width = Math.round(iw * scale)
-        const height = Math.round(ih * scale)
-        transform = {
-          x: Math.round((cw - width) / 2),
-          y: Math.round((ch - height) / 2),
-          width,
-          height,
-        }
-      }
-      const id = addSource(selectedSceneId, {
-        type: 'image',
-        name: asset.name || 'Asset',
-        url: asset.url,
-        transform,
-      })
-      if (id != null) {
-        setSelectedSourceId(id)
-        setActivePanel('sources')
+    if (!asset?.url) return { ok: false, error: 'Asset URL is missing.' }
+    const sceneId = selectedSceneIdRef.current
+    if (sceneId == null) return { ok: false, error: 'No scene is selected.' }
+    const c = canvasRef.current || DEFAULT_CANVAS
+    const cw = c.width || 1920
+    const ch = c.height || 1080
+    let transform = asset.transform
+    if (!transform) {
+      const iw = asset.naturalWidth || cw
+      const ih = asset.naturalHeight || ch
+      const scale = Math.min(1, cw / iw, ch / ih)
+      const width = Math.round(iw * scale)
+      const height = Math.round(ih * scale)
+      transform = {
+        x: Math.round((cw - width) / 2),
+        y: Math.round((ch - height) / 2),
+        width,
+        height,
       }
     }
-    if (asset.transform) {
-      add()
+    const id = addSource(sceneId, {
+      type: 'image',
+      name: asset.name || 'Asset',
+      url: asset.url,
+      transform,
+    })
+    if (id != null) {
+      setSelectedSourceId(id)
+      setActivePanel('sources')
+    }
+    return {
+      ok: true,
+      id,
+      message: `Added image "${asset.name || 'Asset'}" (id ${id}) to the selected scene.`,
+    }
+  }
+
+  const finishSetupQueue = (added) => {
+    const q = setupQueueRef.current
+    setupQueueRef.current = null
+    setSetupQueue(null)
+    q?.resolve?.(added)
+  }
+
+  const advanceSetupQueue = (source) => {
+    const q = setupQueueRef.current
+    if (!q) return
+    let added = q.added
+    if (source) {
+      const id = addSource(q.sceneId, source)
+      setSelectedSourceId(id)
+      setActivePanel('sources')
+      added = [...added, { id, type: source.type, name: source.name }]
+    }
+    if (source && q.types.length > 1) {
+      const next = { ...q, types: q.types.slice(1), added }
+      setupQueueRef.current = next
+      setSetupQueue(next)
       return
     }
-    const img = new Image()
-    img.onload = () => add(img.naturalWidth, img.naturalHeight)
-    img.onerror = () => add(0, 0)
-    img.src = asset.url
+    finishSetupQueue(added)
+  }
+
+  const confirmSourcePicker = (types) => {
+    const picker = sourcePicker
+    if (!picker) return
+    setSourcePicker(null)
+    if (!types?.length) {
+      picker.resolve({ ok: true, added: [], message: 'No sources were ticked, so nothing was added.' })
+      return
+    }
+    const q = {
+      types: [...types],
+      added: [],
+      sceneId: picker.sceneId,
+      resolve: (added) => {
+        const list = added.map((a) => `${a.type} "${a.name}" (id ${a.id})`).join(', ')
+        picker.resolve(
+          added.length
+            ? {
+                ok: true,
+                added,
+                message: `Connected and added ${added.length} source(s) to the scene: ${list}.`,
+              }
+            : { ok: true, added: [], message: 'The user closed the setup dialog. No sources were added.' },
+        )
+      },
+    }
+    setupQueueRef.current = q
+    setSetupQueue(q)
+  }
+
+  const aiPickSources = (args = {}) => {
+    const sceneId = selectedSceneIdRef.current
+    if (sceneId == null) return Promise.resolve({ ok: false, error: 'No scene is selected.' })
+    return new Promise((resolve) => {
+      setSourcePicker({ initial: [], sceneId, resolve })
+    })
+  }
+
+  const numOr = (v, fallback) =>
+    v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? fallback : Number(v)
+
+  const aiGetState = () => {
+    const sceneId = selectedSceneIdRef.current
+    const scene = scenesRef.current.find((s) => s.id === sceneId) || null
+    const c = canvasRef.current || DEFAULT_CANVAS
+    return {
+      scene: scene ? { id: scene.id, name: scene.name } : null,
+      canvas: { width: c.width, height: c.height },
+      sources: scene
+        ? scene.sources.map((s, index) => ({
+            id: s.id,
+            layer: index + 1,
+            layerCount: scene.sources.length,
+            type: s.type,
+            name: s.name,
+            ...(s.type === 'text' || s.type === 'captions' ? { text: s.text || '' } : {}),
+            x: Math.round(s.transform?.x ?? 0),
+            y: Math.round(s.transform?.y ?? 0),
+            width: Math.round(s.transform?.width ?? 0),
+            height: Math.round(s.transform?.height ?? 0),
+            rotation: s.transform?.rotation ?? 0,
+            opacity: s.transform?.opacity ?? 100,
+            flipH: s.transform?.flipH === true,
+            flipV: s.transform?.flipV === true,
+            visible: s.visible !== false,
+            locked: s.locked === true,
+          }))
+        : [],
+    }
+  }
+
+  const aiAddSource = (args = {}) => {
+    const sceneId = selectedSceneIdRef.current
+    const scene = scenesRef.current.find((s) => s.id === sceneId)
+    if (!scene) return { ok: false, error: 'No scene is selected.' }
+    const c = canvasRef.current || DEFAULT_CANVAS
+    const cw = c.width || 1920
+    const ch = c.height || 1080
+    const type = String(args.type || '').toLowerCase()
+    if (!['text', 'image', 'video', 'audio', 'browser', 'chat'].includes(type)) {
+      return { ok: false, error: 'Supported source types: text, image, video, audio, browser, chat.' }
+    }
+    if (type !== 'text' && !String(args.url || '').trim()) {
+      return { ok: false, error: 'The url field is required for this source type.' }
+    }
+    const source = {
+      type,
+      name: String(args.name || '').trim() || type.charAt(0).toUpperCase() + type.slice(1),
+    }
+    if (type === 'text') {
+      source.text = String(args.text ?? 'Text')
+      source.style = { ...DEFAULT_TEXT_STYLE }
+    } else {
+      source.url = String(args.url).trim()
+    }
+    if (type === 'chat') {
+      source.theme = String(args.theme || 'dark')
+      source.url = applyChatTheme(source.url, source.theme)
+    }
+    if (type === 'video' || type === 'audio') {
+      source.loop = true
+      source.muted = false
+      source.controls = false
+      source.autoplay = true
+      source.volume = 1
+    }
+    let width = numOr(args.width, 0)
+    let height = numOr(args.height, 0)
+    if (type === 'text') {
+      const size = measureTextSize(source.text, source.style)
+      if (!width) width = size.width
+      if (!height) height = size.height
+    } else {
+      if (!width) width = Math.round(cw * 0.4)
+      if (!height) height = Math.round((width * 9) / 16)
+    }
+    width = Math.max(10, Math.round(width))
+    height = Math.max(10, Math.round(height))
+    const x = Math.round(numOr(args.x, (cw - width) / 2))
+    const y = Math.round(numOr(args.y, (ch - height) / 2))
+    const transform = {
+      x,
+      y,
+      width,
+      height,
+      rotation: numOr(args.rotation, 0),
+      opacity: Math.min(100, Math.max(0, numOr(args.opacity, 100))),
+    }
+    const id = addSource(sceneId, { ...source, transform })
+    setSelectedSourceId(id)
+    setActivePanel('sources')
+    return {
+      ok: true,
+      id,
+      message: `Added ${type} source "${source.name}" (id ${id}) at x=${x}, y=${y}, ${width}x${height} in scene "${scene.name}".`,
+    }
+  }
+
+  const aiUpdateSource = (args = {}) => {
+    const sceneId = selectedSceneIdRef.current
+    const scene = scenesRef.current.find((s) => s.id === sceneId)
+    const id = Number(args.id)
+    const target = scene?.sources.find((s) => s.id === id)
+    if (!scene || !target) {
+      return {
+        ok: false,
+        error: `Source id ${args.id} was not found in the selected scene. Call get_state for valid ids.`,
+      }
+    }
+    const cur = { ...DEFAULT_TRANSFORM, ...(target.transform || {}) }
+    const patch = {
+      transform: {
+        x: Math.round(numOr(args.x, cur.x)),
+        y: Math.round(numOr(args.y, cur.y)),
+        width: Math.max(10, Math.round(numOr(args.width, cur.width))),
+        height: Math.max(10, Math.round(numOr(args.height, cur.height))),
+        rotation: numOr(args.rotation, cur.rotation),
+        opacity: Math.min(100, Math.max(0, numOr(args.opacity, cur.opacity))),
+        flipH: args.flipH !== undefined ? Boolean(args.flipH) : Boolean(cur.flipH),
+        flipV: args.flipV !== undefined ? Boolean(args.flipV) : Boolean(cur.flipV),
+      },
+    }
+    if (args.name !== undefined) patch.name = String(args.name)
+    if (args.visible !== undefined) patch.visible = Boolean(args.visible)
+    if (args.locked !== undefined) patch.locked = Boolean(args.locked)
+    if (args.text !== undefined && (target.type === 'text' || target.type === 'captions')) {
+      patch.text = String(args.text)
+    }
+    updateSource(sceneId, id, patch)
+    setSelectedSourceId(id)
+    setActivePanel('sources')
+    const t = patch.transform
+    return {
+      ok: true,
+      message: `Updated source "${patch.name || target.name}" (id ${id}): x=${t.x}, y=${t.y}, ${t.width}x${t.height}.`,
+    }
+  }
+
+  const aiRemoveSource = (args = {}) => {
+    const sceneId = selectedSceneIdRef.current
+    const scene = scenesRef.current.find((s) => s.id === sceneId)
+    const id = Number(args.id)
+    const target = scene?.sources.find((s) => s.id === id)
+    if (!scene || !target) {
+      return {
+        ok: false,
+        error: `Source id ${args.id} was not found in the selected scene. Call get_state for valid ids.`,
+      }
+    }
+    releaseSource(target)
+    updateSources(sceneId, (list) => list.filter((x) => x.id !== id))
+    setSelectedSourceId((cur) => (cur === id ? null : cur))
+    return { ok: true, message: `Removed source "${target.name}" (id ${id}).` }
+  }
+
+  const aiReorderSource = (args = {}) => {
+    const sceneId = selectedSceneIdRef.current
+    const scene = scenesRef.current.find((s) => s.id === sceneId)
+    const id = Number(args.id)
+    const from = scene ? scene.sources.findIndex((s) => s.id === id) : -1
+    if (!scene || from < 0) {
+      return {
+        ok: false,
+        error: `Source id ${args.id} was not found in the selected scene. Call get_state for valid ids.`,
+      }
+    }
+    const list = scene.sources
+    const direction = String(args.direction || '').toLowerCase()
+    const hasOrder =
+      args.order !== undefined &&
+      args.order !== null &&
+      args.order !== '' &&
+      Number.isFinite(Number(args.order))
+    let to = from
+    if (hasOrder) {
+      to = Math.min(list.length - 1, Math.max(0, Math.round(Number(args.order)) - 1))
+    } else if (direction === 'up') {
+      to = Math.max(0, from - 1)
+    } else if (direction === 'down') {
+      to = Math.min(list.length - 1, from + 1)
+    } else if (direction === 'top') {
+      to = 0
+    } else if (direction === 'bottom') {
+      to = list.length - 1
+    } else {
+      return { ok: false, error: 'Provide direction (up, down, top, bottom) or order (1-based slot).' }
+    }
+    if (to !== from) {
+      updateSources(sceneId, (sources) => {
+        const next = [...sources]
+        const [item] = next.splice(from, 1)
+        next.splice(to, 0, item)
+        return next
+      })
+    }
+    const target = list[from]
+    setSelectedSourceId(id)
+    setActivePanel('sources')
+    const where =
+      to === 0 ? ' (top layer)' : to === list.length - 1 ? ' (bottom layer)' : ''
+    return {
+      ok: true,
+      message: `Moved source "${target.name}" (id ${id}) to layer ${to + 1} of ${list.length}${where} in scene "${scene.name}".`,
+    }
   }
 
   const moveSource = (sceneId, sourceId, dir) => {
@@ -5961,7 +6500,23 @@ function BroadcastApp({ session, onSignOut }) {
           names={[null, 'Preview', 'Live chat']}
           weights={TOP_PANEL_WEIGHTS}
           panelBg="#141414"
-          firstPanel={<PresetsPanel canvas={canvas} onApply={applyPreset} onConnect={(type, index) => setPresetSetup({ type, index })} onAddAsset={addAssetSource} panelRef={presetPanelRef} />}
+          firstPanel={
+            <PresetsPanel
+              canvas={canvas}
+              onApply={applyPreset}
+              onConnect={(type, index) => setPresetSetup({ type, index })}
+              onAddAsset={addAssetSource}
+              aiBridge={{
+                getState: aiGetState,
+                addSource: aiAddSource,
+                updateSource: aiUpdateSource,
+                removeSource: aiRemoveSource,
+                reorderSource: aiReorderSource,
+                pickSources: aiPickSources,
+              }}
+              panelRef={presetPanelRef}
+            />
+          }
           secondPanel={
             <Preview
               scene={selectedScene}
@@ -6082,6 +6637,34 @@ function BroadcastApp({ session, onSignOut }) {
             setCanvas(next)
             setSettingsOpen(false)
           }}
+        />
+      )}
+      {sourcePicker && (
+        <SourcePickerDialog
+          key={`source-picker-${sourcePicker.sceneId}-${sourcePicker.initial.join('-')}`}
+          initialTypes={sourcePicker.initial}
+          onCancel={() => {
+            const picker = sourcePicker
+            setSourcePicker(null)
+            picker.resolve({
+              ok: true,
+              added: [],
+              message: 'The user closed the source form. No sources were added.',
+            })
+          }}
+          onConfirm={confirmSourcePicker}
+        />
+      )}
+      {setupQueue && (
+        <SourceSetupDialog
+          key={`setup-queue-${setupQueue.sceneId}-${setupQueue.types[0]}`}
+          type={setupQueue.types[0]}
+          defaultTextName={`Text ${
+            (scenes.find((s) => s.id === setupQueue.sceneId)?.sources.filter((s) => s.type === 'text')
+              .length || 0) + 1
+          }`}
+          onClose={() => advanceSetupQueue(null)}
+          onAdd={advanceSetupQueue}
         />
       )}
       {presetSetup && (

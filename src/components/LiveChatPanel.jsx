@@ -10,6 +10,7 @@ import FacebookIcon from '@mui/icons-material/Facebook'
 import InstagramIcon from '@mui/icons-material/Instagram'
 import LanguageIcon from '@mui/icons-material/Language'
 import LinkedInIcon from '@mui/icons-material/LinkedIn'
+import Select from '@mui/material/Select'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import XIcon from '@mui/icons-material/X'
@@ -161,13 +162,31 @@ const detectChat = (input, platformId) => {
   return { url: url.href, embed: false }
 }
 
+const applyChatTheme = (url, theme) => {
+  try {
+    const u = new URL(url)
+    if (u.hostname.includes('youtube.com')) {
+      if (theme === 'dark') u.searchParams.set('dark_theme', '1')
+      else u.searchParams.delete('dark_theme')
+    } else if (u.hostname.includes('twitch.tv')) {
+      // Twitch uses the darkpopout flag for a dark chat.
+      const params = u.searchParams
+      params.delete('darkpopout')
+      if (theme === 'dark') params.set('darkpopout', '')
+    }
+    return u.toString()
+  } catch (e) {
+    return url
+  }
+}
+
 const loadChats = () => {
   const chats = {}
   try {
     const parsed = JSON.parse(localStorage.getItem(CHATS_KEY) || '{}')
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       Object.entries(parsed).forEach(([id, c]) => {
-        if (c && c.url) chats[id] = { url: c.url, embed: c.embed !== false }
+        if (c && c.url) chats[id] = { url: c.url, embed: c.embed !== false, theme: c.theme || 'dark' }
       })
     }
   } catch (e) {}
@@ -177,7 +196,7 @@ const loadChats = () => {
     if (Array.isArray(old)) {
       old.forEach((c) => {
         if (c && c.id && c.chatUrl && !chats[c.id]) {
-          chats[c.id] = { url: c.chatUrl, embed: c.chatEmbed !== false }
+          chats[c.id] = { url: c.chatUrl, embed: c.chatEmbed !== false, theme: 'dark' }
         }
       })
     }
@@ -201,6 +220,11 @@ export default function LiveChatPanel() {
     const saved = loadChats()
     const first = Object.keys(saved)[0]
     return first ? saved[first].url : ''
+  })
+  const [theme, setTheme] = useState(() => {
+    const saved = loadChats()
+    const first = Object.keys(saved)[0]
+    return first ? saved[first].theme || 'dark' : 'dark'
   })
   const [controlsVisible, setControlsVisible] = useState(() => Object.keys(loadChats()).length === 0)
   const [message, setMessage] = useState('')
@@ -227,6 +251,7 @@ export default function LiveChatPanel() {
 
   useEffect(() => {
     setUrlInput(chats[selectedId]?.url || '')
+    setTheme(chats[selectedId]?.theme || 'dark')
   }, [chats, selectedId])
 
   const activePlatforms = PLATFORMS.filter((p) => chats[p.id]?.url)
@@ -257,7 +282,8 @@ export default function LiveChatPanel() {
       setMessage('Enter a valid stream, channel, or chat URL.')
       return
     }
-    const next = { ...chats, [selectedId]: { url: result.url, embed: result.embed } }
+    const themedUrl = applyChatTheme(result.url, selectedId, theme)
+    const next = { ...chats, [selectedId]: { url: themedUrl, embed: result.embed, theme } }
     saveChats(next)
     setChats(next)
     setControlsVisible(false)
@@ -270,6 +296,16 @@ export default function LiveChatPanel() {
   const selectedMeta = platformMeta(selectedId)
   const SelectedIcon = selectedMeta.Icon
   const guide = CHAT_GUIDES[selectedId] || CHAT_GUIDES.custom
+
+  const changeTheme = (nextTheme) => {
+    setTheme(nextTheme)
+    const current = chats[selectedId]
+    if (!current?.url) return
+    const themedUrl = applyChatTheme(current.url.replace(/[?&]dark_theme=\d*/, '').replace(/[?&]darkpopout(=)?/, ''), selectedId, nextTheme)
+    const next = { ...chats, [selectedId]: { ...current, url: themedUrl, theme: nextTheme } }
+    saveChats(next)
+    setChats(next)
+  }
 
   const openExternal = () => {
     if (!chatUrl) return
@@ -340,19 +376,36 @@ export default function LiveChatPanel() {
           <SelectedIcon />
           <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>{selectedMeta.name}</Typography>
           {chatUrl && (
-            <Hint title="Edit chat link">
-              <IconButton
+            <>
+              <Select
                 size="small"
-                onClick={() => {
-                  setControlsVisible(true)
-                  setMessage('')
+                value={theme}
+                onChange={(e) => changeTheme(e.target.value)}
+                sx={{
+                  height: 30,
+                  fontSize: 11,
+                  color: 'rgba(255,255,255,0.85)',
+                  '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.2)' },
+                  '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
                 }}
-                aria-label="Edit chat link"
-                sx={{ color: 'rgba(255,255,255,0.75)' }}
               >
-                <EditIcon fontSize="small" />
-              </IconButton>
-            </Hint>
+                <MenuItem value="dark" sx={{ fontSize: 11 }}>Dark</MenuItem>
+                <MenuItem value="light" sx={{ fontSize: 11 }}>Light</MenuItem>
+              </Select>
+              <Hint title="Edit chat link">
+                <IconButton
+                  size="small"
+                  onClick={() => {
+                    setControlsVisible(true)
+                    setMessage('')
+                  }}
+                  aria-label="Edit chat link"
+                  sx={{ color: 'rgba(255,255,255,0.75)' }}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+              </Hint>
+            </>
           )}
           <Hint title="Pop out chat">
             <IconButton size="small" onClick={handlePopout} aria-label="Pop out chat" sx={{ color: 'rgba(255,255,255,0.75)' }}>
@@ -393,6 +446,15 @@ export default function LiveChatPanel() {
               }}
               sx={{ flex: 1, minWidth: 160, fontSize: 12 }}
             />
+            <Select
+              size="small"
+              value={theme}
+              onChange={(e) => setTheme(e.target.value)}
+              sx={{ height: 32, fontSize: 11, minWidth: 72 }}
+            >
+              <MenuItem value="dark" sx={{ fontSize: 11 }}>Dark</MenuItem>
+              <MenuItem value="light" sx={{ fontSize: 11 }}>Light</MenuItem>
+            </Select>
             <Button size="small" variant="contained" onClick={handleLoad} sx={{ textTransform: 'none' }}>
               Load
             </Button>

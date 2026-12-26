@@ -7,6 +7,43 @@ const DEFAULT_TEXT = {
   textAlign: 'left',
 }
 
+function wrapText(ctx, text, maxWidth) {
+  const out = []
+  const splitLong = (word) => {
+    let chunk = ''
+    for (const ch of word) {
+      if (chunk && ctx.measureText(chunk + ch).width > maxWidth) {
+        out.push(chunk)
+        chunk = ch
+      } else {
+        chunk += ch
+      }
+    }
+    return chunk
+  }
+  String(text || '')
+    .split('\n')
+    .forEach((paragraph) => {
+      const words = paragraph.split(/\s+/).filter(Boolean)
+      if (!words.length) {
+        out.push('')
+        return
+      }
+      let line = ''
+      words.forEach((word) => {
+        const candidate = line ? `${line} ${word}` : word
+        if (ctx.measureText(candidate).width <= maxWidth) {
+          line = candidate
+          return
+        }
+        if (line) out.push(line)
+        line = ctx.measureText(word).width <= maxWidth ? word : splitLong(word)
+      })
+      if (line) out.push(line)
+    })
+  return out
+}
+
 function drawText(ctx, source) {
   const style = { ...DEFAULT_TEXT, ...(source.style || {}) }
   const weight = style.fontWeight >= 600 ? 700 : 400
@@ -81,22 +118,24 @@ function drawSource(ctx, source, previewEl) {
 
   if (source.type === 'text' || source.type === 'captions') {
     const style = { ...DEFAULT_TEXT, ...(source.style || {}) }
-    const lines = String(source.text || '').split('\n')
+    const weight = style.fontWeight >= 600 ? 700 : 400
     ctx.save()
-    const measure = document.createElement('canvas').getContext('2d')
-    measure.font = `${style.fontStyle} ${style.fontWeight >= 600 ? 700 : 400} ${style.fontSize}px ${style.fontFamily}`
-    let maxW = 1
-    lines.forEach((line) => {
-      maxW = Math.max(maxW, measure.measureText(line).width)
+    ctx.font = `${style.fontStyle} ${weight} ${style.fontSize}px ${style.fontFamily}`
+    ctx.fillStyle = style.color
+    ctx.textBaseline = 'top'
+    ctx.textAlign = style.textAlign || 'left'
+    const lineHeight = style.fontSize * 1.25
+    const ax = style.textAlign === 'center' ? contentW / 2 : style.textAlign === 'right' ? contentW : 0
+    const maxW = Math.max(1, contentW)
+    wrapText(ctx, source.text, maxW).forEach((line, i) => {
+      const y = i * lineHeight
+      if (y >= contentH) return
+      ctx.fillText(line, ax, y)
     })
-    const naturalW = Math.max(1, Math.ceil(maxW))
-    const naturalH = Math.max(1, Math.ceil(lines.length * style.fontSize * 1.25))
-    ctx.scale(contentW / naturalW, contentH / naturalH)
-    drawText(ctx, source)
     ctx.restore()
   } else if (source.type === 'audio' || source.type === 'mic') {
     drawBadge(ctx, source, contentW, contentH)
-  } else if (source.type === 'browser') {
+  } else if (source.type === 'browser' || source.type === 'chat') {
     drawBrowserPlaceholder(ctx, source, contentW, contentH)
   } else {
     const el = previewEl?.querySelector(

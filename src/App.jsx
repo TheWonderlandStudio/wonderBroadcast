@@ -1828,7 +1828,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         name: 'Guest camera',
         stream: remoteSession.stream,
         peerSession: remoteSession,
-        muted: true,
+        muted: false,
         volume: 1,
         transform: {
           width: Number(width) || 640,
@@ -4598,11 +4598,52 @@ function PreviewSource({
   )
 }
 
+function droppedMediaType(file) {
+  const name = String(file?.name || '').toLowerCase()
+  const mime = String(file?.type || '').toLowerCase()
+  if (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/.test(name)) {
+    return 'image'
+  }
+  if (mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv)$/.test(name)) {
+    return 'video'
+  }
+  if (mime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|opus)$/.test(name)) {
+    return 'audio'
+  }
+  return ''
+}
+
+function readDroppedMediaSize(type, url) {
+  if (type === 'audio') return Promise.resolve(null)
+  return new Promise((resolve) => {
+    let media
+    let finished = false
+    const finish = (size) => {
+      if (finished) return
+      finished = true
+      clearTimeout(timeout)
+      resolve(size)
+    }
+    const timeout = setTimeout(() => finish(null), 5000)
+    if (type === 'image') {
+      media = new Image()
+      media.onload = () => finish({ width: media.naturalWidth, height: media.naturalHeight })
+    } else {
+      media = document.createElement('video')
+      media.preload = 'metadata'
+      media.onloadedmetadata = () => finish({ width: media.videoWidth, height: media.videoHeight })
+    }
+    media.onerror = () => finish(null)
+    media.src = url
+  })
+}
+
 function Preview({
   scene,
   canvas,
   selectedId,
   onSelect,
+  onAddSource,
   onUpdateSource,
   onMoveSource,
   onRemoveSource,
@@ -4616,6 +4657,8 @@ function Preview({
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [editingTextId, setEditingTextId] = useState(null)
+  const [fileDropActive, setFileDropActive] = useState(false)
+  const [fileDropError, setFileDropError] = useState('')
 
   useEffect(() => {
     const el = ref.current
@@ -4950,12 +4993,120 @@ function Preview({
     })
   }
 
+  const carriesFiles = (e) =>
+    Array.from(e.dataTransfer?.types || []).includes('Files') ||
+    Array.from(e.dataTransfer?.items || []).some((item) => item.kind === 'file')
+
+  const handleFileDragEnter = (e) => {
+    if (!carriesFiles(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    setFileDropActive(true)
+    setFileDropError('')
+  }
+
+  const handleFileDragOver = (e) => {
+    if (!carriesFiles(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'copy'
+    setFileDropActive(true)
+  }
+
+  const handleFileDragLeave = (e) => {
+    if (!carriesFiles(e) || e.currentTarget.contains(e.relatedTarget)) return
+    setFileDropActive(false)
+  }
+
+  const handleFileDrop = async (e) => {
+    const files = Array.from(e.dataTransfer?.files || [])
+    if (!files.length && !carriesFiles(e)) return
+    e.preventDefault()
+    e.stopPropagation()
+    setFileDropActive(false)
+    setFileDropError('')
+    if (!scene) {
+      setFileDropError('Select a scene before dropping media.')
+      return
+    }
+
+    const supported = files
+      .map((file) => ({ file, type: droppedMediaType(file) }))
+      .filter((entry) => entry.type)
+    const skipped = files.length - supported.length
+    if (!supported.length) {
+      setFileDropError('Drop a supported image, video, or audio file.')
+      return
+    }
+
+    const rect = canvasRef.current?.getBoundingClientRect()
+    if (!rect || !scale) {
+      setFileDropError('The preview is not ready to receive files.')
+      return
+    }
+    const centerX = (e.clientX - rect.left) / scale
+    const centerY = (e.clientY - rect.top) / scale
+
+    for (const { file, type } of supported) {
+      const url = URL.createObjectURL(file)
+      try {
+        const natural = await readDroppedMediaSize(type, url)
+        const initial = natural?.width > 0 && natural?.height > 0
+          ? natural
+          : type === 'audio'
+            ? { width: 360, height: 80 }
+            : { width: 640, height: 360 }
+        const maxWidth = Math.min(640, canvas.width * 0.72)
+        const maxHeight = Math.min(360, canvas.height * 0.72)
+        const fit = type === 'audio'
+          ? 1
+          : Math.min(1, maxWidth / initial.width, maxHeight / initial.height)
+        const width = Math.max(80, Math.round(initial.width * fit))
+        const height = Math.max(80, Math.round(initial.height * fit))
+        const source = {
+          type,
+          name: file.name || (type === 'image' ? 'Dropped image' : type === 'video' ? 'Dropped video' : 'Dropped audio'),
+          url,
+          transform: {
+            x: Math.round(Math.max(0, Math.min(canvas.width - width, centerX - width / 2))),
+            y: Math.round(Math.max(0, Math.min(canvas.height - height, centerY - height / 2))),
+            width,
+            height,
+          },
+          ...(type === 'video'
+            ? { loop: true, autoplay: true, muted: false, controls: false, volume: 1 }
+            : {}),
+          ...(type === 'audio'
+            ? { loop: false, autoplay: true, muted: false, controls: false, volume: 1 }
+            : {}),
+        }
+        const id = onAddSource(scene.id, source)
+        if (id == null) {
+          URL.revokeObjectURL(url)
+          setFileDropError(`Could not add ${file.name || 'the dropped file'} to the scene.`)
+          continue
+        }
+        onSelect(id)
+      } catch (error) {
+        URL.revokeObjectURL(url)
+        setFileDropError(`Could not load ${file.name || 'the dropped file'}: ${error.message || 'unsupported media file.'}`)
+      }
+    }
+    if (skipped) {
+      setFileDropError(`${skipped} unsupported file${skipped === 1 ? '' : 's'} skipped. Images, videos, and audio files are supported.`)
+    }
+  }
+
   return (
     <>
     <Box
       ref={ref}
       data-preview=""
       data-tour="preview"
+      onDragEnter={handleFileDragEnter}
+      onDragOver={handleFileDragOver}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
       sx={{
         position: 'relative',
         width: '100%',
@@ -4970,6 +5121,49 @@ function Preview({
       {!scene && (
         <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
           Select a scene to see the preview.
+        </Box>
+      )}
+      {fileDropActive && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 8,
+            zIndex: 20,
+            display: 'grid',
+            placeItems: 'center',
+            border: '2px dashed #90caf9',
+            borderRadius: 2,
+            bgcolor: 'rgba(24, 43, 68, 0.72)',
+            color: '#ffffff',
+            fontSize: 13,
+            fontWeight: 600,
+            pointerEvents: 'none',
+          }}
+        >
+          Drop image, video, or audio to add it to the scene
+        </Box>
+      )}
+      {fileDropError && (
+        <Box
+          role="alert"
+          sx={{
+            position: 'absolute',
+            top: 8,
+            left: '50%',
+            zIndex: 21,
+            px: 1.25,
+            py: 0.75,
+            maxWidth: '90%',
+            transform: 'translateX(-50%)',
+            borderRadius: 1,
+            bgcolor: 'rgba(82, 30, 30, 0.94)',
+            color: '#ffcdd2',
+            fontSize: 11,
+            textAlign: 'center',
+            pointerEvents: 'none',
+          }}
+        >
+          {fileDropError}
         </Box>
       )}
       {scene && scale > 0 && (
@@ -7893,6 +8087,7 @@ function BroadcastApp({ session, onSignOut }) {
                 setSelectedSourceId(id)
                 if (id != null) setActivePanel('sources')
               }}
+              onAddSource={addSource}
               onUpdateSource={updateSource}
               onMoveSource={moveSource}
               onRemoveSource={removeSource}

@@ -7,6 +7,10 @@ function hasActiveVideo(stream) {
   return Boolean(stream?.getVideoTracks().some((track) => track.readyState === 'live' && !track.muted))
 }
 
+function hasLiveVideo(stream) {
+  return Boolean(stream?.getVideoTracks().some((track) => track.readyState === 'live'))
+}
+
 export default function RemoteCameraView({ stream, label = 'Guest camera', compact = false }) {
   const videoRef = useRef(null)
   const [connected, setConnected] = useState(() => hasActiveVideo(stream))
@@ -78,7 +82,11 @@ export default function RemoteCameraView({ stream, label = 'Guest camera', compa
     )
   }
 
-  const message = wasConnected ? 'Guest camera disconnected' : 'Waiting for guest camera'
+  const message = hasLiveVideo(stream)
+    ? 'Guest camera off'
+    : wasConnected
+      ? 'Guest camera disconnected'
+      : 'Waiting for guest camera'
   return (
     <Box
       role="img"
@@ -98,8 +106,7 @@ export default function RemoteCameraView({ stream, label = 'Guest camera', compa
         gap: compact ? 0 : 1,
         overflow: 'hidden',
         color: 'rgba(222,232,255,0.82)',
-        background:
-          'radial-gradient(circle at 50% 42%, rgba(80,115,180,0.2), transparent 44%), linear-gradient(145deg, #1a2030, #0d1018 72%)',
+        backgroundColor: '#000000',
         border: '1px solid rgba(150,180,235,0.2)',
       }}
     >

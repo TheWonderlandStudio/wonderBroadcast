@@ -21,7 +21,7 @@ A dark, OBS-style control room that runs in your browser. Build scenes, mix audi
 ## Features
 
 - **Scenes** — Add, rename, reorder, and switch scenes. Each scene keeps its own sources.
-- **Sources** — Camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam).
+- **Sources** — Camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files from your desktop onto the preview to add them to the scene.
 - **Live preview** — See the active scene in real time. Preview layering follows the source list order.
 - **Text tool** — Pick from installed fonts, set size, weight, alignment, and color.
 - **Audio mixer** — Real per-source level meters, master and per-source volume, mute, and listen controls.
@@ -123,8 +123,9 @@ See [backend/README.md](backend/README.md) for backend auth details and deployme
 ### Guest camera (peer-to-peer)
 
 In the Sources panel, choose **Guest camera (P2P)** and share the short invite link. The guest
-opens it, previews their camera, grants permission, and connects. PeerJS's public service exchanges
-connection setup messages; camera video travels directly between browsers. Both browsers use
+opens it, previews their camera, grants permission, and connects. They can turn their camera and
+microphone on or off from the guest page. PeerJS's public service exchanges connection setup
+messages; camera and microphone media travel directly between browsers. Both browsers use
 Google's public STUN server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside
 localhost. Very restrictive networks may still block direct peer connections.
 

@@ -5,7 +5,7 @@ import {
   PoseLandmarker,
 } from '@mediapipe/tasks-vision'
 
-const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm'
+const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm'
 const POSE_MODEL_FULL_URL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task'
 const POSE_MODEL_LITE_URL =
@@ -689,9 +689,9 @@ async function createHandLandmarker(fileset, delegate) {
     baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
     runningMode: 'VIDEO',
     numHands: 2,
-    minHandDetectionConfidence: 0.45,
-    minHandPresenceConfidence: 0.45,
-    minTrackingConfidence: 0.45,
+    minHandDetectionConfidence: 0.25,
+    minHandPresenceConfidence: 0.25,
+    minTrackingConfidence: 0.3,
   })
 }
 
@@ -753,9 +753,9 @@ function getHandLandmarker() {
       } catch (e) {
         return await createHandLandmarker(fileset, 'CPU')
       }
-    })().catch(() => {
+    })().catch((err) => {
       handLandmarkerPromise = null
-      return null
+      throw err
     })
   }
   return handLandmarkerPromise
@@ -928,6 +928,9 @@ async function startSession(deviceId) {
       raf: 0,
       lastVideoTime: -1,
       lastDetect: 0,
+      lastHandDetect: 0,
+      handResult: null,
+      handError: '',
       lastPoseAt: 0,
       baseline: null,
       baselineHasFaceHead: false,
@@ -969,18 +972,27 @@ async function startSession(deviceId) {
         } catch (e) {}
       }
 
-      let handResult = null
-      if (s.handLandmarker) {
+      if (s.handLandmarker && now - s.lastHandDetect >= 45) {
+        s.lastHandDetect = now
         try {
-          handResult = s.handLandmarker.detectForVideo(v, now)
-        } catch (e) {}
+          s.handResult = s.handLandmarker.detectForVideo(v, now)
+          if (s.handError) {
+            s.handError = ''
+            setSnapshot({ error: '' })
+          }
+        } catch (err) {
+          if (!s.handError) {
+            s.handError = motionErrorMessage(err)
+            setSnapshot({ status: 'active', error: `Hand tracking: ${s.handError}` })
+          }
+        }
       }
 
       const faceHead = extractHeadFromMatrix(faceResult?.facialTransformationMatrixes?.[0])
       const faceData = extractFaceExpressions(faceResult?.faceBlendshapes?.[0])
       const landmarks = poseResult?.landmarks?.[0]
       const worldLandmarks = poseResult?.worldLandmarks?.[0]
-      const assignedHands = assignHands(handResult, landmarks)
+      const assignedHands = assignHands(s.handResult, landmarks)
       const handStates = {
         left: assignedHands.left
           ? computeHandState(assignedHands.left.wl, true, assignedHands.left.confidence)
@@ -1043,7 +1055,11 @@ async function startSession(deviceId) {
       }
 
       if (pose) {
-        setSnapshot({ status: 'active', error: '', pose })
+        setSnapshot({
+          status: 'active',
+          error: s.handError ? `Hand tracking: ${s.handError}` : '',
+          pose,
+        })
       } else if (snapshot.pose && now - s.lastPoseAt > 500) {
         setSnapshot({ pose: null })
       }
@@ -1097,7 +1113,7 @@ export function recenterAvatarMotion() {
 
 export function avatarMotionStatusLabel(status) {
   if (status?.status === 'loading') return 'Starting body tracking…'
-  if (status?.status === 'active') return 'Body tracking on'
+  if (status?.status === 'active') return status.error || 'Body tracking on'
   if (status?.status === 'error') return status.error || 'Body tracking failed'
   return ''
 }

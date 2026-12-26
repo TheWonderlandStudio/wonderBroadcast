@@ -86,7 +86,7 @@ export function createHostCameraSession(onStatus = () => {}) {
     const markConnected = watchIceState(call, onStatus)
     call.on('stream', (remoteStream) => {
       clearRemoteStream()
-      for (const track of remoteStream.getVideoTracks()) stream.addTrack(track)
+      for (const track of remoteStream.getTracks()) stream.addTrack(track)
       markConnected()
     })
     call.on('close', () => {

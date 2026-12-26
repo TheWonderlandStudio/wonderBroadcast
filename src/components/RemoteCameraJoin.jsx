@@ -4,6 +4,9 @@ import Button from '@mui/material/Button'
 import Paper from '@mui/material/Paper'
 import Typography from '@mui/material/Typography'
 import VideocamIcon from '@mui/icons-material/Videocam'
+import VideocamOffIcon from '@mui/icons-material/VideocamOff'
+import MicIcon from '@mui/icons-material/Mic'
+import MicOffIcon from '@mui/icons-material/MicOff'
 import { createGuestCameraSession } from '../peerCamera.js'
 
 const statusText = {
@@ -20,6 +23,8 @@ export default function RemoteCameraJoin({ peerId }) {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [previewReady, setPreviewReady] = useState(false)
+  const [cameraEnabled, setCameraEnabled] = useState(true)
+  const [microphoneEnabled, setMicrophoneEnabled] = useState(false)
 
   useEffect(() => {
     if (videoRef.current && streamRef.current) videoRef.current.srcObject = streamRef.current
@@ -43,6 +48,8 @@ export default function RemoteCameraJoin({ peerId }) {
       })
       streamRef.current?.getTracks().forEach((track) => track.stop())
       streamRef.current = stream
+      setCameraEnabled(true)
+      setMicrophoneEnabled(false)
       setPreviewReady(true)
     } catch (err) {
       setError(
@@ -58,6 +65,7 @@ export default function RemoteCameraJoin({ peerId }) {
   const connectCamera = async () => {
     if (!peerId || !streamRef.current) return
     sessionRef.current?.close()
+    sessionRef.current = null
     setError('')
     setStatus('connecting')
     const generation = ++sessionGeneration.current
@@ -82,6 +90,45 @@ export default function RemoteCameraJoin({ peerId }) {
     }
   }
 
+  const toggleCamera = () => {
+    const track = streamRef.current?.getVideoTracks()[0]
+    if (!track || track.readyState !== 'live') return
+    track.enabled = !track.enabled
+    setCameraEnabled(track.enabled)
+  }
+
+  const toggleMicrophone = async () => {
+    const currentTrack = streamRef.current?.getAudioTracks()[0]
+    if (currentTrack?.readyState === 'live') {
+      currentTrack.enabled = !currentTrack.enabled
+      setMicrophoneEnabled(currentTrack.enabled)
+      return
+    }
+
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+      const track = audioStream.getAudioTracks()[0]
+      if (!track || !streamRef.current) {
+        audioStream.getTracks().forEach((item) => item.stop())
+        throw new Error('No microphone track was returned by the browser.')
+      }
+      track.enabled = true
+      streamRef.current.addTrack(track)
+      setMicrophoneEnabled(true)
+      if (sessionRef.current || status === 'connecting' || status === 'connected') {
+        await connectCamera()
+      }
+    } catch (err) {
+      setError(
+        err?.name === 'NotAllowedError'
+          ? 'Microphone permission was denied. Allow microphone access and try again.'
+          : err?.name === 'NotFoundError'
+            ? 'No microphone was found on this device.'
+            : err?.message || 'Could not start the microphone.',
+      )
+    }
+  }
+
   const stopSharing = () => {
     sessionGeneration.current += 1
     sessionRef.current?.close()
@@ -89,6 +136,8 @@ export default function RemoteCameraJoin({ peerId }) {
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
     setPreviewReady(false)
+    setCameraEnabled(true)
+    setMicrophoneEnabled(false)
     setStatus('')
     setError('')
   }
@@ -177,6 +226,20 @@ export default function RemoteCameraJoin({ peerId }) {
               <Button variant="contained" onClick={connectCamera} disabled={!canConnect}>
                 {status === 'error' || status === 'disconnected' ? 'Try connecting again' : 'Connect camera'}
               </Button>
+              <Button
+                color={cameraEnabled ? 'inherit' : 'warning'}
+                onClick={toggleCamera}
+                startIcon={cameraEnabled ? <VideocamIcon /> : <VideocamOffIcon />}
+              >
+                {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+              </Button>
+              <Button
+                color={microphoneEnabled ? 'inherit' : 'warning'}
+                onClick={toggleMicrophone}
+                startIcon={microphoneEnabled ? <MicIcon /> : <MicOffIcon />}
+              >
+                {microphoneEnabled ? 'Turn mic off' : 'Turn mic on'}
+              </Button>
               <Button color="inherit" onClick={stopSharing}>
                 Stop camera
               </Button>
@@ -184,8 +247,9 @@ export default function RemoteCameraJoin({ peerId }) {
           )}
         </Box>
         <Typography sx={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, mt: 2 }}>
-          Keep this tab open while sharing. PeerJS helps the browsers find each other; camera video
-          travels directly between them using WebRTC.
+          Keep this tab open while sharing. PeerJS helps the browsers find each other; camera and
+          microphone media travel directly between them using WebRTC. Turning on the mic after
+          connecting briefly reconnects so its audio track can be added.
         </Typography>
       </Paper>
     </Box>

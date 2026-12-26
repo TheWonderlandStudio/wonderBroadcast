@@ -95,6 +95,7 @@ export default function AvatarCanvas({
     instanceRef.current?.setMotion?.(latestMotionRef.current)
   }, [motionKey])
   const motionLabel = motionConfig.enabled ? avatarMotionStatusLabel(motionStatus) : ''
+  const motionHasError = motionStatus.status === 'error' || Boolean(motionStatus.error)
 
   return (
     <Box
@@ -177,13 +178,13 @@ export default function AvatarCanvas({
             py: 0.35,
             borderRadius: 99,
             bgcolor:
-              motionStatus.status === 'error'
+              motionHasError
                 ? 'rgba(120, 24, 24, 0.85)'
                 : 'rgba(18, 20, 26, 0.82)',
-            color: motionStatus.status === 'error' ? '#ffcdd2' : 'rgba(255,255,255,0.82)',
+            color: motionHasError ? '#ffcdd2' : 'rgba(255,255,255,0.82)',
             border: '1px solid',
             borderColor:
-              motionStatus.status === 'error'
+              motionHasError
                 ? 'rgba(244, 67, 54, 0.45)'
                 : 'rgba(255,255,255,0.16)',
             fontSize: compact ? 8.5 : 9.5,

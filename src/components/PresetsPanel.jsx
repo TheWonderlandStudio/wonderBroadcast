@@ -166,7 +166,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, panelRef }) {
   }
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, p: 1, gap: 1, bgcolor: '#141414' }}>
+    <Box data-tour="presets" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, p: 1, gap: 1, bgcolor: '#141414' }}>
       <Typography sx={{ fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.85)' }}>
         Presets
       </Typography>

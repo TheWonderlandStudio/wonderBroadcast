@@ -57,6 +57,7 @@ import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
+import AppTour from './components/AppTour.jsx'
 import { loadSession, signOut, verifySession } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
 import { startSarvamCaptions, SARVAM_LANGUAGES } from './sarvamCaptions.js'
@@ -211,6 +212,7 @@ function SceneGrid({
   return (
     <>
       <Box
+        data-tour="scenes"
         onPointerDown={() => onActivate?.()}
         onContextMenu={handleContextMenu}
         sx={{
@@ -2159,6 +2161,7 @@ function PanelToolbar({
   onActivate,
   selectedId,
   onSelect,
+  forceAddMenu = false,
 }) {
   const [drag, setDrag] = useState(null)
   const listRef = useRef(null)
@@ -2170,11 +2173,13 @@ function PanelToolbar({
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const addMenuRef = useRef(null)
+  const addBtnRef = useRef(null)
   const ctxMenuRef = useRef(null)
 
   useEffect(() => {
     if (!addMenu) return
     const onPointerDown = (e) => {
+      if (e.target?.closest?.('[data-tour-tooltip]')) return
       if (addMenuRef.current && !addMenuRef.current.contains(e.target)) {
         setAddMenu(null)
       }
@@ -2344,8 +2349,10 @@ function PanelToolbar({
 
   const ctxSourceIndex = ctxMenu ? sources.findIndex((x) => x.id === ctxMenu.sourceId) : -1
 
-  const openAddMenu = (e) => {
-    const r = e.currentTarget.getBoundingClientRect()
+  const openAddMenu = () => {
+    const el = addBtnRef.current
+    if (!el || sceneId == null) return
+    const r = el.getBoundingClientRect()
     const menuHeight = SOURCE_OPTIONS.length * 34 + 8
     setAddMenu({
       x: Math.max(8, Math.min(r.left, window.innerWidth - 170)),
@@ -2353,9 +2360,18 @@ function PanelToolbar({
     })
   }
 
+  useEffect(() => {
+    if (forceAddMenu) {
+      const t = setTimeout(openAddMenu, 100)
+      return () => clearTimeout(t)
+    }
+    setAddMenu(null)
+  }, [forceAddMenu, sceneId])
+
   return (
     <>
       <Box
+        data-tour="sources"
         onPointerDown={() => onActivate?.()}
         sx={{
           display: 'flex',
@@ -2543,12 +2559,14 @@ function PanelToolbar({
           <Hint title="Add source">
             <Box component="span" sx={{ display: 'inline-flex' }}>
               <IconButton
+                ref={addBtnRef}
                 size="small"
                 aria-label="Add"
+                data-tour="add-source"
                 aria-haspopup="menu"
                 aria-expanded={Boolean(addMenu)}
                 disabled={sceneId == null}
-                onClick={openAddMenu}
+                onClick={() => openAddMenu()}
                 sx={{ ...toolbarBtnSx, p: 0.25 }}
               >
                 <AddIcon fontSize="small" />
@@ -2670,7 +2688,7 @@ function PanelToolbar({
             position: 'fixed',
             top: addMenu.y,
             left: addMenu.x,
-            zIndex: 1300,
+            zIndex: forceAddMenu ? 1405 : 1300,
             minWidth: 160,
             py: 0.5,
             bgcolor: '#1e1e1e',
@@ -3606,6 +3624,7 @@ function Preview({
     <Box
       ref={ref}
       data-preview=""
+      data-tour="preview"
       sx={{
         position: 'relative',
         width: '100%',
@@ -4460,6 +4479,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   return (
     <>
     <Box
+      data-tour="audio"
       sx={{
         height: '100%',
         display: 'flex',
@@ -4896,7 +4916,7 @@ const InfoRow = ({ label, value }) => (
   </Box>
 )
 
-function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
+function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStreamStarted = null }) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
   const recordingRef = useRef(null)
@@ -5080,6 +5100,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
           onEvent: handleStreamEvent,
         })
       }
+      onStreamStarted?.()
     } catch (e) {
       teardownStream()
       setStreaming(false)
@@ -5162,7 +5183,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null }) {
 
   return (
     <>
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: '#141414', color: '#fff', overflow: 'hidden' }}>
+    <Box data-tour="controls" sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1, p: 1, bgcolor: '#141414', color: '#fff', overflow: 'hidden' }}>
       <Box sx={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>Controls</Box>
       <Button
         variant="contained"
@@ -5625,6 +5646,31 @@ function BroadcastApp({ session, onSignOut }) {
   const [activePanel, setActivePanel] = useState('scenes')
   const [selectedSourceId, setSelectedSourceId] = useState(null)
   const [audioStream, setAudioStream] = useState(null)
+  const [tourOpen, setTourOpen] = useState(false)
+  const [tourMode, setTourMode] = useState('full')
+  const [tourAddMenuOpen, setTourAddMenuOpen] = useState(false)
+  useEffect(() => {
+    if (!session || session.guest) return
+    const key = `broadcast.tourSeen.${session.email || 'user'}`
+    try {
+      if (localStorage.getItem(key) === '1') return
+    } catch (e) {}
+    setTourMode('full')
+    const t = setTimeout(() => setTourOpen(true), 800)
+    return () => clearTimeout(t)
+  }, [session])
+
+  const openChatTour = () => {
+    if (!session || session.guest) return
+    const key = `broadcast.chatTourSeen.${session.email || 'user'}`
+    try {
+      if (localStorage.getItem(key) === '1') return
+    } catch (e) {}
+    window.dispatchEvent(new CustomEvent('broadcast:chat-tour'))
+    setTourAddMenuOpen(false)
+    setTourMode('chat')
+    setTourOpen(true)
+  }
 
   useEffect(() => {
     setSelectedSourceId(null)
@@ -5751,10 +5797,31 @@ function BroadcastApp({ session, onSignOut }) {
     drag.current = null
   }
 
+  const tourSteps = [
+    { target: '[data-tour="navbar"]', title: 'Top menu', text: 'File, Edit and Profile menus. Open Settings for canvas and stream options. Your account avatar is on the right.' },
+    { target: '[data-tour="presets"]', title: 'Presets', text: 'Quick layouts. Apply a preset to add sources to a scene.' },
+    { target: '[data-tour="preview"]', title: 'Preview', text: 'See your scene here. Click a source to select it. Drag to move or resize.' },
+    { target: '[data-tour="livechat"]', title: 'Live chat', text: 'Add your stream, channel, or chat URL here to load chat from your platform.' },
+    { target: '[data-tour="scenes"]', title: 'Scenes', text: 'Create and switch scenes. Right-click a scene to rename or delete.' },
+    { target: '[data-tour="sources"]', title: 'Sources', text: 'Add and manage sources for the selected scene. Use the + button to add.' },
+    { target: '[data-tour="audio"]', title: 'Audio mixer', text: 'Control volume and mute for each source.' },
+    { target: '[data-tour="controls"]', title: 'Controls', text: 'Start or stop streaming, record, and manage stream connections.' },
+    { target: '[data-tour="add-source"]', title: 'Add source', text: 'Use the + button to add a source. Choose Camera, Screen capture, Text, Captions (Sarvam), and more. The + menu is open now.' },
+  ]
+  const chatTourSteps = [
+    { target: '[data-tour="livechat"]', title: 'Add your chat URL', text: 'Your stream is starting. Paste your stream, channel, or chat URL in the chat box and click Load. Your live chat will show here.' },
+  ]
+  const activeTourSteps = tourMode === 'chat' ? chatTourSteps : tourSteps
+
   return (
     <Frame>
       <Navbar
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenTour={() => {
+          setTourAddMenuOpen(false)
+          setTourMode('full')
+          setTourOpen(true)
+        }}
         session={session}
         onSignOut={onSignOut}
       />
@@ -5873,7 +5940,7 @@ function BroadcastApp({ session, onSignOut }) {
             />
           }
           fourthPanel={
-            <ControlsPanel scene={selectedScene} canvas={canvas} audioStream={audioStream} />
+            <ControlsPanel scene={selectedScene} canvas={canvas} audioStream={audioStream} onStreamStarted={openChatTour} />
           }
           secondPanel={
             <PanelToolbar
@@ -5889,6 +5956,7 @@ function BroadcastApp({ session, onSignOut }) {
               onActivate={() => setActivePanel('sources')}
               selectedId={selectedSourceId}
               onSelect={setSelectedSourceId}
+              forceAddMenu={tourAddMenuOpen}
             />
           }
         />
@@ -5915,6 +5983,24 @@ function BroadcastApp({ session, onSignOut }) {
           }}
         />
       )}
+      <AppTour
+        key={tourMode}
+        open={tourOpen}
+        steps={activeTourSteps}
+        onStepChange={(index) => {
+          if (tourMode === 'full') setTourAddMenuOpen(index === tourSteps.length - 1)
+        }}
+        onClose={() => {
+          setTourOpen(false)
+          if (session && !session.guest) {
+            const email = session.email || 'user'
+            try {
+              if (tourMode === 'chat') localStorage.setItem(`broadcast.chatTourSeen.${email}`, '1')
+              else localStorage.setItem(`broadcast.tourSeen.${email}`, '1')
+            } catch (e) {}
+          }
+        }}
+      />
     </Frame>
   )
 }

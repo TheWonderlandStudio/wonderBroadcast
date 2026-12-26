@@ -15,13 +15,14 @@ const OPTIONS = [
   { label: 'Settings', title: 'Open app settings' },
 ]
 
-export default function Navbar({ onOpenSettings, session, onSignOut }) {
+export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut }) {
   const [profileAnchor, setProfileAnchor] = useState(null)
 
   return (
-    <Box
-      component="nav"
-      aria-label="Main menu"
+          <Box
+        component="nav"
+        data-tour="navbar"
+        aria-label="Main menu"
       sx={{
         m: 2,
         mb: 0,
@@ -68,6 +69,26 @@ export default function Navbar({ onOpenSettings, session, onSignOut }) {
           </Hint>
         ))}
       </Stack>
+
+      <Hint title="Start app tour">
+        <Button
+          color="inherit"
+          size="small"
+          onClick={onOpenTour}
+          sx={{
+            textTransform: 'none',
+            fontWeight: 500,
+            fontSize: 16,
+            px: 1.5,
+            py: 0.75,
+            borderRadius: 3,
+            color: 'rgba(255, 255, 255, 0.85)',
+            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)', borderRadius: 3 },
+          }}
+        >
+          Tour
+        </Button>
+      </Hint>
 
       {session && (
         <Box

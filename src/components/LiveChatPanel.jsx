@@ -10,27 +10,11 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import XIcon from '@mui/icons-material/X'
 import YouTubeIcon from '@mui/icons-material/YouTube'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Hint from './Hint.jsx'
 
-const STORAGE_KEY = 'broadcast.connections'
-
-const loadConnections = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed.filter((c) => c && c.id)
-    }
-  } catch (e) {}
-  return []
-}
-
-const saveConnections = (list) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
-  } catch (e) {}
-}
+const CHATS_KEY = 'broadcast.chats'
+const CONNECTIONS_KEY = 'broadcast.connections'
 
 const TwitchPlatformIcon = () => (
   <Box component="svg" viewBox="0 0 24 24" sx={{ width: 20, height: 20, fill: 'currentColor' }} aria-hidden>
@@ -44,108 +28,235 @@ const TikTokPlatformIcon = () => (
   </Box>
 )
 
-const PLATFORM_META = {
-  youtube: { name: 'YouTube', color: '#ff4d4d', Icon: YouTubeIcon },
-  twitch: { name: 'Twitch', color: '#a970ff', Icon: TwitchPlatformIcon },
-  facebook: { name: 'Facebook', color: '#4a90ff', Icon: FacebookIcon },
-  instagram: { name: 'Instagram', color: '#ff5a8a', Icon: InstagramIcon },
-  x: { name: 'X', color: '#ffffff', Icon: XIcon },
-  tiktok: { name: 'TikTok', color: '#25f4ee', Icon: TikTokPlatformIcon },
-  kick: { name: 'Kick', color: '#53fc18', Icon: () => <Box component="span" sx={{ fontSize: 16, fontWeight: 800, lineHeight: 1 }}>K</Box> },
-  linkedin: { name: 'LinkedIn', color: '#5aa9ff', Icon: LinkedInIcon },
-  custom: { name: 'Custom RTMP', color: '#b0bec5', Icon: LanguageIcon },
+const KickPlatformIcon = () => (
+  <Box component="span" sx={{ fontSize: 16, fontWeight: 800, lineHeight: 1 }} aria-hidden>
+    K
+  </Box>
+)
+
+// Must match BROADCAST_PLATFORMS in App.jsx.
+const PLATFORMS = [
+  { id: 'youtube', name: 'YouTube', color: '#ff4d4d', Icon: YouTubeIcon },
+  { id: 'twitch', name: 'Twitch', color: '#a970ff', Icon: TwitchPlatformIcon },
+  { id: 'facebook', name: 'Facebook', color: '#4a90ff', Icon: FacebookIcon },
+  { id: 'instagram', name: 'Instagram', color: '#ff5a8a', Icon: InstagramIcon },
+  { id: 'x', name: 'X', color: '#ffffff', Icon: XIcon },
+  { id: 'tiktok', name: 'TikTok', color: '#25f4ee', Icon: TikTokPlatformIcon },
+  { id: 'kick', name: 'Kick', color: '#53fc18', Icon: KickPlatformIcon },
+  { id: 'linkedin', name: 'LinkedIn', color: '#5aa9ff', Icon: LinkedInIcon },
+  { id: 'custom', name: 'Custom RTMP', color: '#b0bec5', Icon: LanguageIcon },
+]
+
+const platformMeta = (id) =>
+  PLATFORMS.find((p) => p.id === id) || { id: id || 'custom', name: 'Custom RTMP', color: '#b0bec5', Icon: LanguageIcon }
+
+const CHAT_GUIDES = {
+  youtube: {
+    placeholder: 'YouTube live or video link',
+    hint: 'Paste a YouTube live link (youtube.com/watch?v=... or youtube.com/live/...).',
+  },
+  twitch: {
+    placeholder: 'twitch.tv/channel',
+    hint: 'Paste a Twitch channel link (twitch.tv/<channel>).',
+  },
+  facebook: {
+    placeholder: 'Facebook live video link',
+    hint: 'Paste a Facebook live video link. The video and its comments load together.',
+  },
+  instagram: {
+    placeholder: 'Instagram live link',
+    hint: 'Paste your Instagram live link, then click Load. It opens in a separate window.',
+  },
+  x: {
+    placeholder: 'X live link',
+    hint: 'Paste your X live link, then click Load. It opens in a separate window.',
+  },
+  tiktok: {
+    placeholder: 'TikTok LIVE link',
+    hint: 'Paste your TikTok LIVE link, then click Load. It opens in a separate window.',
+  },
+  kick: {
+    placeholder: 'kick.com/channel',
+    hint: 'Paste a Kick channel link (kick.com/<channel>).',
+  },
+  linkedin: {
+    placeholder: 'LinkedIn live link',
+    hint: 'Paste your LinkedIn live link, then click Load. It opens in a separate window.',
+  },
+  custom: {
+    placeholder: 'Chat or live URL',
+    hint: 'Paste any chat page URL that allows embedding, then click Load.',
+  },
 }
 
-const detectChatUrl = (input) => {
+const parseUrl = (input) => {
   const value = String(input || '').trim()
   if (!value) return null
-  let url
   try {
-    url = new URL(value.startsWith('http') ? value : `https://${value}`)
+    return new URL(value.startsWith('http') ? value : `https://${value}`)
   } catch (e) {
     return null
   }
+}
+
+// Returns { url, embed } or null. embed=true means the URL can load inside the app.
+const detectChat = (input, platformId) => {
+  const url = parseUrl(input)
+  if (!url) return null
   const host = url.hostname.toLowerCase()
   const domain = window.location.hostname
+
   if (host.includes('youtube.com') || host.includes('youtu.be')) {
     let videoId = url.searchParams.get('v')
     if (!videoId && host.includes('youtu.be')) videoId = url.pathname.replace(/^\/+/, '').split('/')[0]
     if (!videoId) {
-      const m = url.pathname.match(/\/live\/([^/?]+)/)
+      const m = url.pathname.match(/\/(?:live|shorts|embed)\/([^/?]+)/)
       if (m) videoId = m[1]
     }
-    if (videoId) return `https://www.youtube.com/live_chat?v=${videoId}&embed_domain=${domain}`
+    if (videoId) {
+      return {
+        url: `https://www.youtube.com/live_chat?v=${videoId}&embed_domain=${domain}`,
+        embed: true,
+      }
+    }
+    return null
   }
+
   if (host.includes('twitch.tv')) {
-    const channel = url.pathname.replace(/^\/+/, '').split('/')[0]
-    if (channel) return `https://www.twitch.tv/embed/${channel}/chat?parent=${domain}`
+    const parts = url.pathname.replace(/^\/+/, '').split('/').filter(Boolean)
+    if (parts[0] === 'embed' || parts[0] === 'popout') {
+      const channel = parts[1]
+      if (channel) return { url: `https://www.twitch.tv/embed/${channel}/chat?parent=${domain}`, embed: true }
+    }
+    const channel = parts[0]
+    if (channel) return { url: `https://www.twitch.tv/embed/${channel}/chat?parent=${domain}`, embed: true }
+    return null
   }
+
   if (host.includes('kick.com')) {
-    const channel = url.pathname.replace(/^\/+/, '').split('/')[0]
-    if (channel) return `https://kick.com/popout/${channel}/chat`
+    const parts = url.pathname.replace(/^\/+/, '').split('/').filter(Boolean)
+    const channel = parts[0] === 'popout' ? parts[1] : parts[0]
+    if (channel) return { url: `https://kick.com/popout/${channel}/chat`, embed: true }
+    return null
   }
-  return null
+
+  if (host.includes('facebook.com') || host.includes('fb.watch')) {
+    if (url.pathname.includes('/plugins/')) return { url: url.href, embed: true }
+    if (host.includes('fb.watch') || /\/videos?\//.test(url.pathname) || url.pathname.includes('/live') || url.searchParams.has('v')) {
+      return {
+        url: `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(url.href)}&show_text=true&width=400`,
+        embed: true,
+      }
+    }
+    return { url: url.href, embed: false }
+  }
+
+  if (platformId === 'custom') return { url: url.href, embed: true }
+
+  // Instagram, X, TikTok and LinkedIn do not allow chat to be embedded.
+  return { url: url.href, embed: false }
+}
+
+const loadChats = () => {
+  const chats = {}
+  try {
+    const parsed = JSON.parse(localStorage.getItem(CHATS_KEY) || '{}')
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      Object.entries(parsed).forEach(([id, c]) => {
+        if (c && c.url) chats[id] = { url: c.url, embed: c.embed !== false }
+      })
+    }
+  } catch (e) {}
+  // Move chat links that were saved with the broadcast connections.
+  try {
+    const old = JSON.parse(localStorage.getItem(CONNECTIONS_KEY) || '[]')
+    if (Array.isArray(old)) {
+      old.forEach((c) => {
+        if (c && c.id && c.chatUrl && !chats[c.id]) {
+          chats[c.id] = { url: c.chatUrl, embed: c.chatEmbed !== false }
+        }
+      })
+    }
+  } catch (e) {}
+  return chats
+}
+
+const saveChats = (chats) => {
+  try {
+    localStorage.setItem(CHATS_KEY, JSON.stringify(chats))
+  } catch (e) {}
 }
 
 export default function LiveChatPanel() {
-  const [connections, setConnections] = useState(() => loadConnections())
-  const [selectedId, setSelectedId] = useState(() => loadConnections()[0]?.id || '')
-  const [urlInput, setUrlInput] = useState('')
-  const [chatUrl, setChatUrl] = useState('')
-  const [controlsVisible, setControlsVisible] = useState(() => {
-    const first = loadConnections()[0]
-    return !(first?.chatUrl)
+  const [chats, setChats] = useState(() => loadChats())
+  const [selectedId, setSelectedId] = useState(() => {
+    const saved = Object.keys(loadChats())
+    return saved[0] || PLATFORMS[0].id
   })
+  const [urlInput, setUrlInput] = useState(() => {
+    const saved = loadChats()
+    const first = Object.keys(saved)[0]
+    return first ? saved[first].url : ''
+  })
+  const [controlsVisible, setControlsVisible] = useState(true)
   const [message, setMessage] = useState('')
-  const serializedRef = useRef(JSON.stringify(loadConnections()))
 
   useEffect(() => {
     const refresh = () => {
-      const list = loadConnections()
-      const next = JSON.stringify(list)
-      if (next === serializedRef.current) return
-      serializedRef.current = next
-      setConnections(list)
-      setSelectedId((cur) => (list.some((c) => c.id === cur) ? cur : list[0]?.id || ''))
+      const next = loadChats()
+      setChats((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next))
     }
     window.addEventListener('storage', refresh)
-    const timer = setInterval(refresh, 2000)
-    return () => {
-      window.removeEventListener('storage', refresh)
-      clearInterval(timer)
-    }
+    return () => window.removeEventListener('storage', refresh)
   }, [])
 
   useEffect(() => {
-    const conn = connections.find((c) => c.id === selectedId)
-    const url = conn?.chatUrl || ''
-    setChatUrl(url)
-    setUrlInput(url)
-  }, [connections, selectedId])
+    const showInput = () => {
+      setControlsVisible(true)
+      setMessage('')
+    }
+    window.addEventListener('broadcast:chat-tour', showInput)
+    return () => window.removeEventListener('broadcast:chat-tour', showInput)
+  }, [])
+
+  useEffect(() => {
+    setUrlInput(chats[selectedId]?.url || '')
+  }, [chats, selectedId])
 
   const handleIconClick = (id) => {
     setSelectedId(id)
-    const conn = connections.find((c) => c.id === id)
-    setUrlInput(conn?.chatUrl || '')
     setControlsVisible(true)
     setMessage('')
   }
 
   const handleLoad = () => {
-    const detected = detectChatUrl(urlInput) || urlInput.trim()
-    if (!detected) {
+    const value = urlInput.trim()
+    if (!value) {
       setMessage('Enter a stream, channel, or chat URL.')
       return
     }
-    const list = connections.map((c) =>
-      c.id === selectedId ? { ...c, chatUrl: detected } : c,
-    )
-    saveConnections(list)
-    setConnections(list)
-    serializedRef.current = JSON.stringify(list)
-    setChatUrl(detected)
+    const result = detectChat(value, selectedId)
+    if (!result) {
+      setMessage('Enter a valid stream, channel, or chat URL.')
+      return
+    }
+    const next = { ...chats, [selectedId]: { url: result.url, embed: result.embed } }
+    saveChats(next)
+    setChats(next)
     setControlsVisible(false)
     setMessage('')
+  }
+
+  const currentChat = chats[selectedId] || null
+  const chatUrl = currentChat?.url || ''
+  const chatEmbed = currentChat?.embed !== false
+  const selectedMeta = platformMeta(selectedId)
+  const SelectedIcon = selectedMeta.Icon
+  const guide = CHAT_GUIDES[selectedId] || CHAT_GUIDES.custom
+
+  const openExternal = () => {
+    if (!chatUrl) return
+    window.open(chatUrl, 'live-chat-popout', 'width=420,height=720,menubar=no,toolbar=no,location=no,status=no')
   }
 
   const handlePopout = () => {
@@ -154,45 +265,40 @@ export default function LiveChatPanel() {
       setControlsVisible(true)
       return
     }
-    window.open(chatUrl, 'live-chat-popout', 'width=420,height=720,menubar=no,toolbar=no,location=no,status=no')
+    openExternal()
   }
-
-  if (connections.length === 0) {
-    return (
-      <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 2, textAlign: 'center', color: 'rgba(255,255,255,0.6)', fontSize: 12 }}>
-        Connect a platform in Controls first. Its live chat can then load here.
-      </Box>
-    )
-  }
-
-  const selectedMeta = PLATFORM_META[selectedId] || PLATFORM_META.custom
-  const SelectedIcon = selectedMeta.Icon
 
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: '#141414' }}>
+    <Box data-tour="livechat" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: '#141414' }}>
       <Box sx={{ display: 'flex', gap: 0.75, p: 1, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-        {connections.map((c) => {
-          const meta = PLATFORM_META[c.id] || PLATFORM_META.custom
-          const Icon = meta.Icon
-          const active = c.id === selectedId
+        {PLATFORMS.map((p) => {
+          const Icon = p.Icon
+          const active = p.id === selectedId
+          const hasChat = Boolean(chats[p.id]?.url)
           return (
             <Box
-              key={c.id}
+              key={p.id}
               component="button"
-              onClick={() => handleIconClick(c.id)}
-              title={meta.name}
+              type="button"
+              onClick={() => handleIconClick(p.id)}
+              title={`${p.name} chat`}
+              aria-label={`${p.name} chat`}
               sx={{
+                position: 'relative',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 width: 34,
                 height: 34,
                 borderRadius: 2,
-                border: active ? `2px solid ${meta.color}` : '1px solid rgba(255,255,255,0.12)',
+                border: active ? `2px solid ${p.color}` : '1px solid rgba(255,255,255,0.12)',
                 bgcolor: active ? 'rgba(255,255,255,0.08)' : 'transparent',
-                color: meta.color,
+                color: p.color,
                 cursor: 'pointer',
                 p: 0,
+                '&::after': hasChat
+                  ? { content: '""', position: 'absolute', right: 3, bottom: 3, width: 5, height: 5, borderRadius: '50%', bgcolor: p.color }
+                  : undefined,
               }}
             >
               <Icon />
@@ -215,9 +321,12 @@ export default function LiveChatPanel() {
           <Box sx={{ display: 'flex', gap: 1, p: 1, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap' }}>
             <TextField
               size="small"
-              placeholder="Stream, channel, or chat URL"
+              placeholder={guide.placeholder}
               value={urlInput}
               onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleLoad()
+              }}
               sx={{ flex: 1, minWidth: 160, fontSize: 12 }}
             />
             <Button size="small" variant="contained" onClick={handleLoad} sx={{ textTransform: 'none' }}>
@@ -228,17 +337,26 @@ export default function LiveChatPanel() {
             <Typography sx={{ px: 1, fontSize: 9.5, opacity: 0.7, flexShrink: 0 }}>{message}</Typography>
           )}
           <Typography sx={{ px: 1, pb: 1, fontSize: 9.5, opacity: 0.55, flexShrink: 0 }}>
-            Paste a stream/channel URL or a chat embed URL, then click Load.
+            {guide.hint}
           </Typography>
         </>
       )}
 
       <Box sx={{ flex: 1, minHeight: 0, bgcolor: '#141414' }}>
         {chatUrl && !controlsVisible ? (
-          <iframe title="Live chat" src={chatUrl} style={{ width: '100%', height: '100%', border: 0 }} allow="autoplay; clipboard-write" />
+          chatEmbed ? (
+            <iframe title="Live chat" src={chatUrl} style={{ width: '100%', height: '100%', border: 0 }} allow="autoplay; clipboard-write" />
+          ) : (
+            <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1.5, color: 'rgba(255,255,255,0.6)', fontSize: 12, textAlign: 'center', p: 2 }}>
+              <Box>{selectedMeta.name} does not allow chat inside the app.</Box>
+              <Button size="small" variant="contained" onClick={openExternal} sx={{ textTransform: 'none' }}>
+                Open chat window
+              </Button>
+            </Box>
+          )
         ) : (
           <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.45)', fontSize: 12, textAlign: 'center', p: 2 }}>
-            {chatUrl ? 'Click a platform icon to change the chat.' : 'No chat loaded yet.'}
+            {chatUrl ? `Click Load to open the ${selectedMeta.name} chat.` : `Pick a platform icon above, paste its link, then click Load.`}
           </Box>
         )}
       </Box>

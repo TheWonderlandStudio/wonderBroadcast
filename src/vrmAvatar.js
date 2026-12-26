@@ -176,8 +176,33 @@ function parseVrm(buffer) {
 }
 
 const HEAD_BONE_NAMES = ['hips', 'spine', 'chest', 'upperChest', 'neck', 'head']
-const LEFT_ARM_BONES = ['leftShoulder', 'leftUpperArm', 'leftLowerArm']
-const RIGHT_ARM_BONES = ['rightShoulder', 'rightUpperArm', 'rightLowerArm']
+const makeHandBones = (side) => [
+  `${side}Hand`,
+  `${side}ThumbMetacarpal`,
+  `${side}ThumbProximal`,
+  `${side}ThumbDistal`,
+  `${side}IndexProximal`,
+  `${side}IndexIntermediate`,
+  `${side}IndexDistal`,
+  `${side}MiddleProximal`,
+  `${side}MiddleIntermediate`,
+  `${side}MiddleDistal`,
+  `${side}RingProximal`,
+  `${side}RingIntermediate`,
+  `${side}RingDistal`,
+  `${side}LittleProximal`,
+  `${side}LittleIntermediate`,
+  `${side}LittleDistal`,
+]
+const LEFT_ARM_BONES = ['leftShoulder', 'leftUpperArm', 'leftLowerArm', ...makeHandBones('left')]
+const RIGHT_ARM_BONES = ['rightShoulder', 'rightUpperArm', 'rightLowerArm', ...makeHandBones('right')]
+const FINGER_GROUPS = [
+  ['Thumb', ['Metacarpal', 'Proximal', 'Distal'], [0.55, 0.78, 0.85]],
+  ['Index', ['Proximal', 'Intermediate', 'Distal'], [1.18, 1.35, 1.05]],
+  ['Middle', ['Proximal', 'Intermediate', 'Distal'], [1.22, 1.38, 1.08]],
+  ['Ring', ['Proximal', 'Intermediate', 'Distal'], [1.22, 1.38, 1.05]],
+  ['Little', ['Proximal', 'Intermediate', 'Distal'], [1.18, 1.32, 1.02]],
+]
 
 // Smooth easing helper for idle motion
 const smooth = (t) => t * t * (3 - 2 * t)
@@ -517,8 +542,8 @@ export function mountVrmAvatar({
         const rBend = clamp((ra.bend || 0) * 1.15, -0.28, 1.5) * armBlendR
         leftForeZ += -lBend
         rightForeZ += rBend
-        const lCurl = clamp((la.elbowFlex || 0) * 0.45 * (1 - Math.min(1, Math.abs(lBend))), 0, 0.9) * armBlendL
-        const rCurl = clamp((ra.elbowFlex || 0) * 0.45 * (1 - Math.min(1, Math.abs(rBend))), 0, 0.9) * armBlendR
+        const lCurl = clamp((la.elbowFlex || 0) * 0.5 * (1 - Math.min(0.65, Math.abs(lBend) * 0.65)), 0, 1.0) * armBlendL
+        const rCurl = clamp((ra.elbowFlex || 0) * 0.5 * (1 - Math.min(0.65, Math.abs(rBend) * 0.65)), 0, 1.0) * armBlendR
         leftForeY += -lCurl
         rightForeY += rCurl
 
@@ -545,6 +570,35 @@ export function mountVrmAvatar({
       applySlerp('rightUpperArm', rightArmX, rightArmY, rightArmZ, 11.5)
       applySlerp('leftLowerArm', 0, leftForeY, leftForeZ, 13.5)
       applySlerp('rightLowerArm', 0, rightForeY, rightForeZ, 13.5)
+
+      // Wrists and fingers (driven by HandLandmarker when visible, relaxed open otherwise).
+      const applyHand = (side, handData) => {
+        const isLeft = side === 'left'
+        const sign = isLeft ? 1 : -1
+        const present = handData && typeof handData.present === 'number' ? clamp(handData.present, 0, 1) : 0
+        const wPitch = handData ? clamp((handData.wristPitch || 0) * present, -0.75, 0.75) : 0
+        const wRoll = handData ? clamp((handData.wristRoll || 0) * present, -0.85, 0.85) : 0
+        applySlerp(`${side}Hand`, wRoll * sign * 0.65, 0, wPitch * sign * 0.75, 16)
+
+        const fingers = handData?.fingers
+        for (const [label, segs, maxAngles] of FINGER_GROUPS) {
+          const key = label.toLowerCase()
+          const vals = fingers?.[key]
+          const isThumb = key === 'thumb'
+          for (let i = 0; i < segs.length; i += 1) {
+            const curl = vals ? clamp((vals[i] || 0) * present, 0, 1) : 0
+            const ang = curl * maxAngles[i]
+            if (isThumb) {
+              // Thumb folds diagonally inward across the palm (Y + Z).
+              applySlerp(`${side}${label}${segs[i]}`, 0, -sign * ang * 0.75, sign * ang * 0.65, 18)
+            } else {
+              applySlerp(`${side}${label}${segs[i]}`, 0, 0, sign * ang, 18)
+            }
+          }
+        }
+      }
+      applyHand('left', m?.leftHand)
+      applyHand('right', m?.rightHand)
 
       const rootK = damp(6.8)
       avatarRoot.position.x += (rootTargetX - avatarRoot.position.x) * rootK

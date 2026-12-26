@@ -3,6 +3,7 @@
 Standalone backend for the Wonder Broadcast web app. It provides:
 
 - **RTMP relay** over WebSocket. It receives the browser's composed video/audio, encodes it with `ffmpeg`, and pushes it to an RTMP or RTMPS server such as YouTube, Facebook, or Kick.
+- **Peer-to-peer guest camera signaling** over WebSocket at `/camera-share`. The server relays WebRTC setup messages only; camera video is sent directly between browsers.
 - **Google sign in** verification and user sessions for the web app.
 - **Postgres/Neon storage** for the signed-in user's name and email only.
 
@@ -93,4 +94,4 @@ VITE_AUTH_API_URL=http://localhost:8080
 
 This folder includes a `Dockerfile`. You can deploy it to Render, Railway, Fly.io, or any Docker host. Set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET` in the host's environment variables. Make sure `ffmpeg` is available in the container; the Dockerfile installs it.
 
-The host must allow WebSocket connections on `/rtmp-relay` and HTTPS calls to `/auth/*`.
+The host must allow WebSocket connections on `/rtmp-relay` and `/camera-share`, and HTTPS calls to `/auth/*`.

@@ -35,6 +35,7 @@ import SettingsIcon from '@mui/icons-material/Settings'
 import TextFieldsIcon from '@mui/icons-material/TextFields'
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble'
 import VideocamIcon from '@mui/icons-material/Videocam'
+import FileCopyIcon from '@mui/icons-material/FileCopy'
 import WindowIcon from '@mui/icons-material/Window'
 import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
@@ -63,6 +64,7 @@ import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
 import AppTour from './components/AppTour.jsx'
 import AvatarCanvas from './components/AvatarCanvas.jsx'
+import RemoteCameraJoin from './components/RemoteCameraJoin.jsx'
 import {
   AVATAR_FRAMINGS,
   AVATAR_PRESETS,
@@ -78,6 +80,7 @@ import {
 } from './avatarMotion.js'
 import { loadSession, signOut, verifySession } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
+import { createHostCameraSession } from './peerCamera.js'
 import { startSarvamCaptions, SARVAM_LANGUAGES } from './sarvamCaptions.js'
 import ClosedCaptionIcon from '@mui/icons-material/ClosedCaption'
 
@@ -381,6 +384,7 @@ const VIDEO_STREAM_TYPES = ['camera', 'screen', 'window']
 const SOURCE_ICONS = {
   captions: <ClosedCaptionIcon fontSize="small" />,
   camera: <VideocamIcon fontSize="small" />,
+  'remote-camera': <VideocamIcon fontSize="small" />,
   screen: <MonitorIcon fontSize="small" />,
   window: <WindowIcon fontSize="small" />,
   image: <ImageIcon fontSize="small" />,
@@ -396,6 +400,7 @@ const SOURCE_ICONS = {
 const SOURCE_OPTIONS = [
   { type: 'captions', label: 'Captions (Sarvam)' },
   { type: 'camera', label: 'Camera' },
+  { type: 'remote-camera', label: 'Guest camera (P2P)' },
   { type: 'screen', label: 'Screen capture' },
   { type: 'window', label: 'Window capture' },
   { type: 'avatar', label: 'VTuber avatar' },
@@ -487,6 +492,7 @@ function SourcePreview({ source }) {
 const SOURCE_TITLES = {
   captions: 'Add captions (Sarvam)',
   camera: 'Add camera',
+  'remote-camera': 'Invite a guest camera',
   screen: 'Add screen capture',
   window: 'Add window capture',
   avatar: 'Add VTuber avatar',
@@ -1554,6 +1560,10 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [captureAudio, setCaptureAudio] = useState(false)
   const [videoDevices, setVideoDevices] = useState([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
+  const [remoteSession, setRemoteSession] = useState(null)
+  const [remoteStatus, setRemoteStatus] = useState('starting')
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [inviteCopied, setInviteCopied] = useState(false)
   const [removeBg, setRemoveBg] = useState(false)
   const [apiKey, setApiKey] = useState('')
   const [captionLanguage, setCaptionLanguage] = useState('auto')
@@ -1592,6 +1602,30 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   useEffect(() => {
     if (videoRef.current) videoRef.current.srcObject = stream
   }, [stream])
+
+  useEffect(() => {
+    if (type !== 'remote-camera') return undefined
+    let active = true
+    let session
+    try {
+      session = createHostCameraSession((status, message) => {
+        if (!active) return
+        setRemoteStatus(status)
+        if (status === 'error') setError(message || 'Could not start the peer-to-peer camera.')
+      })
+      setRemoteSession(session)
+      setInviteUrl(
+        `${window.location.origin}${window.location.pathname}#guest-camera=${session.roomId}`,
+      )
+    } catch (err) {
+      setRemoteStatus('error')
+      setError(err?.message || 'Peer-to-peer camera is not supported in this browser.')
+    }
+    return () => {
+      active = false
+      if (!committed.current) session?.close()
+    }
+  }, [type])
 
   const stopStream = (s) => {
     if (!s) return
@@ -1754,7 +1788,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     Number(width) > 0 &&
     Number(height) > 0
   const canAdd =
-    isStream || isMic
+    type === 'remote-camera'
+      ? Boolean(remoteSession && ['ready', 'connected'].includes(remoteStatus))
+      : isStream || isMic
       ? Boolean(stream)
       : type === 'text'
         ? text.trim().length > 0
@@ -1771,7 +1807,21 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     const size = naturalSize
       ? { width: naturalSize.width, height: naturalSize.height }
       : {}
-    if (isStream || isMic) {
+    if (type === 'remote-camera') {
+      committed.current = true
+      onAdd({
+        type,
+        name: 'Guest camera',
+        stream: remoteSession.stream,
+        peerSession: remoteSession,
+        muted: true,
+        volume: 1,
+        transform: {
+          width: Number(width) || 640,
+          height: Number(height) || 360,
+        },
+      })
+    } else if (isStream || isMic) {
       const name =
         type === 'camera'
           ? 'Camera'
@@ -1889,6 +1939,67 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         {SOURCE_TITLES[type]}
       </DialogTitle>
       <DialogContent onDragOver={onDropDragOver} onDragLeave={onDropDragLeave} onDrop={onDropFile}>
+        {type === 'remote-camera' && (
+          <Box sx={{ pt: 0.5 }}>
+            <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.72)', mb: 1.25 }}>
+              Send this private invite link to your guest. They can preview their camera and must
+              approve camera access before sharing. Keep this dialog open while they join.
+            </Typography>
+            <TextField
+              fullWidth
+              size="small"
+              label="Guest invite link"
+              value={inviteUrl}
+              InputProps={{
+                readOnly: true,
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label="Copy guest invite link"
+                      edge="end"
+                      disabled={!inviteUrl || !['ready', 'connected'].includes(remoteStatus)}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(inviteUrl)
+                          setInviteCopied(true)
+                          setError('')
+                        } catch {
+                          setError('Could not copy the invite link. Select and copy it manually.')
+                        }
+                      }}
+                    >
+                      <FileCopyIcon fontSize="small" />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+            />
+            <Typography aria-live="polite" sx={{ fontSize: 11, mt: 1, color: '#90caf9' }}>
+              {remoteStatus === 'starting'
+                ? 'Connecting to the signaling service…'
+                : remoteStatus === 'ready'
+                  ? 'Ready — waiting for your guest to connect.'
+                  : remoteStatus === 'connected'
+                    ? 'Guest camera connected.'
+                    : remoteStatus === 'connecting'
+                      ? 'Connecting to guest camera…'
+                      : remoteStatus === 'disconnected'
+                        ? 'Guest disconnected. They can reopen the invite to reconnect.'
+                        : inviteCopied
+                          ? 'Invite link copied.'
+                          : ''}
+            </Typography>
+            <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.48)', mt: 1 }}>
+              Video is sent directly between browsers. Camera sharing requires HTTPS and may not
+              connect on restrictive networks without a TURN server.
+            </Typography>
+            {error && (
+              <Box role="alert" sx={{ color: '#ff8a80', fontSize: 11.5, mt: 1 }}>
+                {error}
+              </Box>
+            )}
+          </Box>
+        )}
         {(isStream || isMic) && (
           <>
             <Box sx={previewBoxSx}>
@@ -5341,6 +5452,7 @@ function Parts({
 }
 
 function releaseSource(source) {
+  source.peerSession?.close?.()
   source.stream?._stopBg?.()
   source.stream?.getTracks().forEach((t) => t.stop())
   source.stream?._rawStream?.getTracks().forEach((t) => t.stop())
@@ -6833,11 +6945,21 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
 }
 
 export default function App() {
+  const [guestRoom, setGuestRoom] = useState(() =>
+    new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '',
+  )
   const [session, setSession] = useState(() => loadSession())
   const handleSignOut = () => {
     signOut()
     setSession(null)
   }
+  useEffect(() => {
+    const updateGuestRoom = () => {
+      setGuestRoom(new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '')
+    }
+    window.addEventListener('hashchange', updateGuestRoom)
+    return () => window.removeEventListener('hashchange', updateGuestRoom)
+  }, [])
   useEffect(() => {
     if (!session?.token) return undefined
     let active = true
@@ -6871,6 +6993,7 @@ export default function App() {
       window.removeEventListener('drop', onDrop)
     }
   }, [])
+  if (guestRoom) return <RemoteCameraJoin roomId={guestRoom} />
   if (!session) return <LoginGate onSignIn={setSession} />
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }

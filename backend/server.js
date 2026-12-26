@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process'
 import net from 'node:net'
 import tls from 'node:tls'
 import { WebSocketServer } from 'ws'
+import { attachPeerCameraRelay } from './peer-camera-relay.js'
 import {
   AuthError,
   assertAuthConfigured,
@@ -344,6 +345,7 @@ const httpServer = http.createServer(async (req, res) => {
 })
 
 attachRelay(httpServer)
+attachPeerCameraRelay(httpServer)
 
 async function start() {
   const authState = getAuthConfigState()
@@ -362,6 +364,7 @@ async function start() {
   httpServer.listen(PORT, HOST, () => {
     console.log(`Wonder Broadcast relay listening on ${HOST}:${PORT}`)
     console.log(`WebSocket endpoint: ws://localhost:${PORT}/rtmp-relay`)
+    console.log(`Camera signaling endpoint: ws://localhost:${PORT}/camera-share`)
   })
 }
 

@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import net from 'node:net'
 import tls from 'node:tls'
 import { WebSocketServer } from 'ws'
+import { attachPeerCameraRelay } from './backend/peer-camera-relay.js'
 
 function parseServer(server) {
   let url
@@ -204,10 +205,16 @@ export function rtmpRelayPlugin() {
   return {
     name: 'rtmp-relay',
     configureServer(server) {
-      if (server.httpServer) attachRelay(server.httpServer)
+      if (server.httpServer) {
+        attachRelay(server.httpServer)
+        attachPeerCameraRelay(server.httpServer)
+      }
     },
     configurePreviewServer(server) {
-      if (server.httpServer) attachRelay(server.httpServer)
+      if (server.httpServer) {
+        attachRelay(server.httpServer)
+        attachPeerCameraRelay(server.httpServer)
+      }
     },
   }
 }

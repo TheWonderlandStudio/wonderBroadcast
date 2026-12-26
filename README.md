@@ -120,6 +120,20 @@ Google sign in is verified by the backend and stored in Postgres/Neon. Only the 
 
 See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
 
+### Guest camera (peer-to-peer)
+
+In the Sources panel, choose **Guest camera (P2P)**, copy the invite link, then add the source.
+The guest opens the link, previews their camera, grants permission, and explicitly connects. The
+host must keep the app open while the guest joins. Camera video travels directly between browsers;
+the backend only relays WebRTC connection messages.
+
+The signaling endpoint is `/camera-share` on the existing backend. Production deployments must
+redeploy the backend with this change. For a separate signaling host, set
+`VITE_CAMERA_SIGNAL_URL=wss://your-host/camera-share` at frontend build time; by default it uses
+`VITE_AUTH_API_URL`. `npm run dev` also serves signaling locally, but a `localhost` invite is only
+reachable from the same device. Camera access requires HTTPS outside localhost. Networks that block
+direct peer connections may need a TURN service, which is not included.
+
 ### Build
 
 ```bash

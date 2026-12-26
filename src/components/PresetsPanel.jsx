@@ -147,7 +147,7 @@ Tools:
 - rename_scene: rename a scene by id (or the selected scene when id is omitted).
 - delete_scene: delete a scene by id. The last remaining scene cannot be deleted.
 - update_canvas: change the canvas width, height, and/or background color. Use before arranging sources when the user wants vertical, square, or a specific resolution, then reposition sources for the new size.
-- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
+- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, guest camera invite, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
 - add_source: add a text, image (from URL), video (from URL), audio (from URL), browser, chat, or VTuber avatar source. Image, video, audio, browser, and chat sources need a full http(s) URL. Avatar sources use the VRoid presets A, B, or C (pass avatar: "A" / "B" / "C") or a full custom VRM url. Text sources accept styling fields: fontSize (px), color, fontFamily, bold, italic, textAlign.
 - update_source: move, resize, rotate, rename, show/hide, lock, flip, set opacity, or change the text and text style (fontSize, color, fontFamily, bold, italic, textAlign) of an existing source by id.
 - reorder_source: change the layer order (z-order) of a source: up, down, top, bottom, or a 1-based slot number. 1 is the top-most layer.
@@ -159,7 +159,7 @@ Tools:
 Rules:
 - When the user asks to add, move, resize, hide, remove, reorder, style, or set up something, call the right tools to do it instead of only explaining. Do not ask for confirmation for small setup steps.
 - Start setup or editing work by calling get_state and list_scenes. Batch independent tool calls in the same response (for example several add_source, update_source, or rename_scene calls), and use separate follow-up calls only when a call needs an id returned by an earlier call.
-- For camera, microphone, screen capture, window capture, or captions sources, call request_sources. Never use add_source for them. Also call request_sources when the user asks for a general setup or does not name the exact sources.
+- For camera, guest camera, microphone, screen capture, window capture, or captions sources, call request_sources. Never use add_source for them. Also call request_sources when the user asks for a general setup or does not name the exact sources.
 - request_sources is interactive: it returns after the user ticks or cancels and completes the connect dialogs. After it returns, call get_state to see which sources were actually added and get their ids before positioning them. If the user cancelled, continue with the rest of the setup and clearly say which sources are still pending.
 - Use assets on your own when they fit: alerts for events (New Follower, New Subscriber, New Donation, New Cheer, New Raid, New Host), panels for info (Chat Rules, FAQ, Schedule, Goals, Top Donator, About Me), and logos for branding. Add them with add_asset and place them with update_source without asking first.
 - Always call list_assets before add_asset and pass the exact pack and asset names. After add_asset returns the new source id, call update_source in the next step to move or resize it.
@@ -335,7 +335,7 @@ const AI_TOOLS = [
     function: {
       name: 'request_sources',
       description:
-        'Open a form with a grid of all source types so the user can tick what to add. Each ticked source opens its connect dialog (camera, microphone, screen or window permission, captions key, file picker) and is added to the selected scene. Use for camera, microphone, screen capture, window capture, captions, and general setup requests.',
+        'Open a form with a grid of all source types so the user can tick what to add. Each ticked source opens its connect dialog (camera, guest camera invite, microphone, screen or window permission, captions key, file picker) and is added to the selected scene. Use for camera, guest camera, microphone, screen capture, window capture, captions, and general setup requests.',
       parameters: {
         type: 'object',
         properties: {
@@ -343,7 +343,7 @@ const AI_TOOLS = [
             type: 'array',
             items: {
               type: 'string',
-              enum: ['captions', 'camera', 'screen', 'window', 'avatar', 'image', 'video', 'audio', 'mic', 'text', 'browser', 'chat'],
+              enum: ['captions', 'camera', 'remote-camera', 'screen', 'window', 'avatar', 'image', 'video', 'audio', 'mic', 'text', 'browser', 'chat'],
             },
             description: 'Source types to tick in the form by default.',
           },
@@ -646,7 +646,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
       }
       if (name === 'add_source') {
         const t = String(args.type || '').toLowerCase()
-        if (['camera', 'screen', 'window', 'mic', 'captions'].includes(t)) {
+        if (['camera', 'remote-camera', 'screen', 'window', 'mic', 'captions'].includes(t)) {
           if (!aiBridge?.pickSources) {
             return { ok: false, error: 'Use request_sources for connected sources.' }
           }

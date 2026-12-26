@@ -18,6 +18,7 @@ export default function AvatarCanvas({
   view,
   motion,
   onMotionStatus,
+  onReady,
   interactive = true,
   label = 'VTuber avatar',
   compact = false,
@@ -31,6 +32,8 @@ export default function AvatarCanvas({
   latestMotionRef.current = motion
   const onMotionStatusRef = useRef(onMotionStatus)
   onMotionStatusRef.current = onMotionStatus
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
   const [status, setStatus] = useState('loading')
   const [error, setError] = useState('')
   const [motionStatus, setMotionStatus] = useState({ status: 'off', error: '' })
@@ -64,6 +67,7 @@ export default function AvatarCanvas({
         .then(() => {
           if (!active) return
           setStatus('ready')
+          onReadyRef.current?.()
         })
         .catch((err) => {
           if (!active) return

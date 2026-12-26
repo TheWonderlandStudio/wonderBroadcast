@@ -387,6 +387,7 @@ const SOURCE_ICONS = {
   captions: <ClosedCaptionIcon fontSize="small" />,
   camera: <VideocamIcon fontSize="small" />,
   'remote-camera': <VideocamIcon fontSize="small" />,
+  'remote-vtuber': <FaceIcon fontSize="small" />,
   screen: <MonitorIcon fontSize="small" />,
   window: <WindowIcon fontSize="small" />,
   image: <ImageIcon fontSize="small" />,
@@ -507,6 +508,7 @@ const SOURCE_TITLES = {
   captions: 'Add captions (Sarvam)',
   camera: 'Add camera',
   'remote-camera': 'Invite a guest camera',
+  'remote-vtuber': 'Invite a guest VTuber',
   screen: 'Add screen capture',
   window: 'Add window capture',
   avatar: 'Add VTuber avatar',
@@ -1612,13 +1614,15 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const isMic = type === 'mic'
   const isAudio = type === 'audio'
   const isMedia = type === 'image' || type === 'video' || type === 'audio'
+  const isRemoteCamera = type === 'remote-camera' || type === 'remote-vtuber'
+  const isRemoteVtuber = type === 'remote-vtuber'
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.srcObject = stream
   }, [stream])
 
   useEffect(() => {
-    if (type !== 'remote-camera') return undefined
+    if (!isRemoteCamera) return undefined
     let active = true
     let session
     try {
@@ -1632,7 +1636,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         .then((peerId) => {
           if (!active) return
           setInviteUrl(
-            `${window.location.origin}${window.location.pathname}#guest-camera=${encodeURIComponent(peerId)}`,
+            `${window.location.origin}${window.location.pathname}#${isRemoteVtuber ? 'guest-vtuber' : 'guest-camera'}=${encodeURIComponent(peerId)}`,
           )
         })
         .catch((err) => {
@@ -1648,7 +1652,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       active = false
       if (!committed.current) session?.close()
     }
-  }, [type])
+  }, [type, isRemoteCamera, isRemoteVtuber])
 
   const stopStream = (s) => {
     if (!s) return
@@ -1811,7 +1815,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     Number(width) > 0 &&
     Number(height) > 0
   const canAdd =
-    type === 'remote-camera'
+    isRemoteCamera
       ? Boolean(remoteSession && remoteStatus === 'connected')
       : isStream || isMic
       ? Boolean(stream)
@@ -1830,11 +1834,11 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     const size = naturalSize
       ? { width: naturalSize.width, height: naturalSize.height }
       : {}
-    if (type === 'remote-camera') {
+    if (isRemoteCamera) {
       committed.current = true
       onAdd({
-        type,
-        name: 'Guest camera',
+        type: 'remote-camera',
+        name: isRemoteVtuber ? 'Guest VTuber' : 'Guest camera',
         stream: remoteSession.stream,
         peerSession: remoteSession,
         muted: false,
@@ -1962,11 +1966,13 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         {SOURCE_TITLES[type]}
       </DialogTitle>
       <DialogContent onDragOver={onDropDragOver} onDragLeave={onDropDragLeave} onDrop={onDropFile}>
-        {type === 'remote-camera' && (
+        {isRemoteCamera && (
           <Box sx={{ pt: 0.5 }}>
             <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.72)', mb: 1.25 }}>
-              Send this short invite link to your guest. They can preview their camera and approve
-              access before sharing. Keep this dialog open while they connect.
+              {isRemoteVtuber
+                ? 'Send this invite to your guest. They can choose a built-in avatar, preview it with face and hand tracking, and share the rendered VTuber here.'
+                : 'Send this short invite link to your guest. They can preview their camera and approve access before sharing.'}{' '}
+              Keep this dialog open while they connect.
             </Typography>
             <TextField
               fullWidth
@@ -2005,9 +2011,13 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                     ? 'Invite copied. Waiting for your guest to connect.'
                     : 'Invite ready — send it to your guest.'
                   : remoteStatus === 'connected'
-                    ? 'Guest camera connected.'
+                    ? isRemoteVtuber
+                      ? 'Guest VTuber connected.'
+                      : 'Guest camera connected.'
                     : remoteStatus === 'connecting'
-                      ? 'Connecting to guest camera…'
+                      ? isRemoteVtuber
+                        ? 'Connecting to guest VTuber…'
+                        : 'Connecting to guest camera…'
                       : remoteStatus === 'disconnected'
                         ? 'Connection interrupted. Your guest can try connecting again.'
                         : ''}
@@ -3922,6 +3932,7 @@ function PanelToolbar({
                 {[
                   { type: 'camera', label: 'Camera' },
                   { type: 'remote-camera', label: 'Guest camera' },
+                  { type: 'remote-vtuber', label: 'Guest VTuber' },
                 ].map((o) => (
                   <Box
                     key={o.type}
@@ -7233,7 +7244,12 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
 
 export default function App() {
   const [guestPeerId, setGuestPeerId] = useState(() =>
-    new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '',
+    new URLSearchParams(window.location.hash.slice(1)).get('guest-vtuber') ||
+    new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') ||
+    '',
+  )
+  const [guestMode, setGuestMode] = useState(() =>
+    new URLSearchParams(window.location.hash.slice(1)).has('guest-vtuber') ? 'vtuber' : 'camera',
   )
   const [session, setSession] = useState(() => loadSession())
   const handleSignOut = () => {
@@ -7242,7 +7258,10 @@ export default function App() {
   }
   useEffect(() => {
     const updateGuestOffer = () => {
-      setGuestPeerId(new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') || '')
+      const params = new URLSearchParams(window.location.hash.slice(1))
+      const vtuberPeerId = params.get('guest-vtuber') || ''
+      setGuestPeerId(vtuberPeerId || params.get('guest-camera') || '')
+      setGuestMode(vtuberPeerId ? 'vtuber' : 'camera')
     }
     window.addEventListener('hashchange', updateGuestOffer)
     return () => window.removeEventListener('hashchange', updateGuestOffer)
@@ -7280,7 +7299,7 @@ export default function App() {
       window.removeEventListener('drop', onDrop)
     }
   }, [])
-  if (guestPeerId) return <RemoteCameraJoin peerId={guestPeerId} />
+  if (guestPeerId) return <RemoteCameraJoin peerId={guestPeerId} mode={guestMode} />
   if (!session) return <LoginGate onSignIn={setSession} />
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }

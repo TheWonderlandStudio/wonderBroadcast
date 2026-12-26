@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import FormControl from '@mui/material/FormControl'
+import InputLabel from '@mui/material/InputLabel'
+import MenuItem from '@mui/material/MenuItem'
 import Paper from '@mui/material/Paper'
+import Select from '@mui/material/Select'
 import Typography from '@mui/material/Typography'
+import FaceIcon from '@mui/icons-material/Face'
 import VideocamIcon from '@mui/icons-material/Videocam'
 import VideocamOffIcon from '@mui/icons-material/VideocamOff'
 import MicIcon from '@mui/icons-material/Mic'
 import MicOffIcon from '@mui/icons-material/MicOff'
+import AvatarCanvas from './AvatarCanvas.jsx'
+import { AVATAR_PRESETS } from '../vrmAvatar.js'
 import { createGuestCameraSession } from '../peerCamera.js'
 
 const statusText = {
@@ -15,8 +22,10 @@ const statusText = {
   disconnected: 'The connection was interrupted. You can try connecting again.',
 }
 
-export default function RemoteCameraJoin({ peerId }) {
+export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
+  const isVtuber = mode === 'vtuber'
   const videoRef = useRef(null)
+  const avatarStageRef = useRef(null)
   const streamRef = useRef(null)
   const sessionRef = useRef(null)
   const sessionGeneration = useRef(0)
@@ -25,10 +34,36 @@ export default function RemoteCameraJoin({ peerId }) {
   const [previewReady, setPreviewReady] = useState(false)
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false)
+  const [avatarPresetId, setAvatarPresetId] = useState(AVATAR_PRESETS[0].id)
+  const [avatarReady, setAvatarReady] = useState(false)
+  const [outputReady, setOutputReady] = useState(false)
+  const [trackingStatus, setTrackingStatus] = useState({ status: 'off', error: '' })
+  const avatarPreset =
+    AVATAR_PRESETS.find((preset) => preset.id === avatarPresetId) || AVATAR_PRESETS[0]
 
   useEffect(() => {
-    if (videoRef.current && streamRef.current) videoRef.current.srcObject = streamRef.current
-  }, [previewReady])
+    if (!isVtuber && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current
+    }
+  }, [previewReady, isVtuber])
+
+  useEffect(() => {
+    if (!isVtuber || !previewReady) return undefined
+    const canvas = avatarStageRef.current?.querySelector('canvas[data-avatar-canvas]')
+    if (!canvas) return undefined
+    let outputStream
+    try {
+      outputStream = canvas.captureStream(30)
+      streamRef.current = outputStream
+      setOutputReady(true)
+    } catch (err) {
+      setError(err?.message || 'Could not start the VTuber video output.')
+    }
+    return () => {
+      outputStream?.getTracks().forEach((track) => track.stop())
+      if (streamRef.current === outputStream) streamRef.current = null
+    }
+  }, [isVtuber, previewReady])
 
   useEffect(
     () => () => {
@@ -41,6 +76,14 @@ export default function RemoteCameraJoin({ peerId }) {
 
   const startPreview = async () => {
     setError('')
+    if (isVtuber) {
+      setCameraEnabled(true)
+      setMicrophoneEnabled(false)
+      setAvatarReady(false)
+      setOutputReady(false)
+      setPreviewReady(true)
+      return
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -91,6 +134,10 @@ export default function RemoteCameraJoin({ peerId }) {
   }
 
   const toggleCamera = () => {
+    if (isVtuber) {
+      setCameraEnabled((enabled) => !enabled)
+      return
+    }
     const track = streamRef.current?.getVideoTracks()[0]
     if (!track || track.readyState !== 'live') return
     track.enabled = !track.enabled
@@ -102,6 +149,10 @@ export default function RemoteCameraJoin({ peerId }) {
     if (currentTrack?.readyState === 'live') {
       currentTrack.enabled = !currentTrack.enabled
       setMicrophoneEnabled(currentTrack.enabled)
+      return
+    }
+    if (!streamRef.current) {
+      setError('Wait for the VTuber preview to finish loading before turning on the microphone.')
       return
     }
 
@@ -138,11 +189,17 @@ export default function RemoteCameraJoin({ peerId }) {
     setPreviewReady(false)
     setCameraEnabled(true)
     setMicrophoneEnabled(false)
+    setAvatarReady(false)
+    setOutputReady(false)
+    setTrackingStatus({ status: 'off', error: '' })
     setStatus('')
     setError('')
   }
 
-  const canConnect = previewReady && !['connecting', 'connected'].includes(status)
+  const vtuberReady =
+    !isVtuber || (avatarReady && outputReady && (!cameraEnabled || trackingStatus.status === 'active'))
+  const canConnect =
+    previewReady && vtuberReady && !['connecting', 'connected'].includes(status)
 
   return (
     <Box
@@ -166,16 +223,39 @@ export default function RemoteCameraJoin({ peerId }) {
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.75 }}>
-          <VideocamIcon color="primary" />
+          {isVtuber ? <FaceIcon color="primary" /> : <VideocamIcon color="primary" />}
           <Typography variant="h6" sx={{ fontWeight: 700 }}>
-            Share your camera
+            {isVtuber ? 'Share your VTuber' : 'Share your camera'}
           </Typography>
         </Box>
         <Typography sx={{ color: 'rgba(255,255,255,0.68)', fontSize: 13, mb: 2 }}>
-          Preview your camera first. It will only be shared with the person who sent this invite
-          when you choose Connect camera.
+          {isVtuber
+            ? 'Choose an avatar and preview it first. Your webcam tracks your face and hands locally; only the rendered avatar is sent when you connect.'
+            : 'Preview your camera first. It will only be shared with the person who sent this invite when you choose Connect camera.'}
         </Typography>
+        {isVtuber && (
+          <FormControl fullWidth size="small" sx={{ mb: 1.5 }}>
+            <InputLabel id="guest-vtuber-avatar-label">Avatar</InputLabel>
+            <Select
+              labelId="guest-vtuber-avatar-label"
+              label="Avatar"
+              value={avatarPresetId}
+              onChange={(event) => {
+                setAvatarPresetId(event.target.value)
+                setAvatarReady(false)
+                setError('')
+              }}
+            >
+              {AVATAR_PRESETS.map((preset) => (
+                <MenuItem key={preset.id} value={preset.id}>
+                  {preset.name}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        )}
         <Box
+          ref={isVtuber ? avatarStageRef : undefined}
           sx={{
             aspectRatio: '16 / 9',
             bgcolor: '#08090b',
@@ -187,20 +267,48 @@ export default function RemoteCameraJoin({ peerId }) {
           }}
         >
           {previewReady ? (
-            <Box
-              component="video"
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
-              sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
-            />
+            isVtuber ? (
+              <AvatarCanvas
+                url={avatarPreset.url}
+                fallbackUrl={avatarPreset.fallbackUrl}
+                motion={{ enabled: cameraEnabled }}
+                onMotionStatus={setTrackingStatus}
+                onReady={() => setAvatarReady(true)}
+                label="Guest VTuber preview"
+              />
+            ) : (
+              <Box
+                component="video"
+                ref={videoRef}
+                autoPlay
+                muted
+                playsInline
+                sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
+              />
+            )
           ) : (
             <Typography sx={{ color: 'rgba(255,255,255,0.45)', fontSize: 12 }}>
-              Camera preview will appear here.
+              {isVtuber ? 'VTuber preview will appear here.' : 'Camera preview will appear here.'}
             </Typography>
           )}
         </Box>
+        {isVtuber && previewReady && (
+          <Typography
+            aria-live="polite"
+            sx={{
+              color: trackingStatus.error ? '#ff8a80' : 'rgba(255,255,255,0.6)',
+              fontSize: 11,
+              mb: 1.25,
+            }}
+          >
+            {trackingStatus.error ||
+              (trackingStatus.status === 'loading'
+                ? 'Starting webcam face and hand tracking…'
+                : trackingStatus.status === 'active'
+                  ? 'Face and hand tracking is on.'
+                  : 'Tracking is paused; the avatar will idle.')}
+          </Typography>
+        )}
         {error && (
           <Typography role="alert" sx={{ color: '#ff8a80', fontSize: 12, mb: 1.25 }}>
             {error}
@@ -208,48 +316,66 @@ export default function RemoteCameraJoin({ peerId }) {
         )}
         {status && status !== 'error' && (
           <Typography aria-live="polite" sx={{ color: '#90caf9', fontSize: 12, mb: 1.25 }}>
-            {statusText[status] || status}
+            {isVtuber
+              ? status === 'connected'
+                ? 'Your VTuber is connected and being shared.'
+                : status === 'connecting'
+                  ? 'Connecting your VTuber to the host through PeerJS…'
+                  : 'The connection was interrupted. You can try connecting again.'
+              : statusText[status] || status}
           </Typography>
         )}
         {!peerId && (
           <Typography role="alert" sx={{ color: '#ff8a80', fontSize: 12, mb: 1.25 }}>
-            This camera invite link is invalid.
+            This guest invite link is invalid.
           </Typography>
         )}
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           {!previewReady ? (
             <Button variant="contained" onClick={startPreview} disabled={!peerId}>
-              Preview camera
+              {isVtuber ? 'Preview VTuber' : 'Preview camera'}
             </Button>
           ) : (
             <>
               <Button variant="contained" onClick={connectCamera} disabled={!canConnect}>
-                {status === 'error' || status === 'disconnected' ? 'Try connecting again' : 'Connect camera'}
+                {status === 'error' || status === 'disconnected'
+                  ? 'Try connecting again'
+                  : isVtuber
+                    ? 'Connect VTuber'
+                    : 'Connect camera'}
               </Button>
               <Button
                 color={cameraEnabled ? 'inherit' : 'warning'}
                 onClick={toggleCamera}
                 startIcon={cameraEnabled ? <VideocamIcon /> : <VideocamOffIcon />}
               >
-                {cameraEnabled ? 'Turn camera off' : 'Turn camera on'}
+                {isVtuber
+                  ? cameraEnabled
+                    ? 'Pause tracking'
+                    : 'Resume tracking'
+                  : cameraEnabled
+                    ? 'Turn camera off'
+                    : 'Turn camera on'}
               </Button>
               <Button
                 color={microphoneEnabled ? 'inherit' : 'warning'}
                 onClick={toggleMicrophone}
+                disabled={isVtuber && !outputReady}
                 startIcon={microphoneEnabled ? <MicIcon /> : <MicOffIcon />}
               >
                 {microphoneEnabled ? 'Turn mic off' : 'Turn mic on'}
               </Button>
               <Button color="inherit" onClick={stopSharing}>
-                Stop camera
+                Stop sharing
               </Button>
             </>
           )}
         </Box>
         <Typography sx={{ color: 'rgba(255,255,255,0.45)', fontSize: 11, mt: 2 }}>
-          Keep this tab open while sharing. PeerJS helps the browsers find each other; camera and
-          microphone media travel directly between them using WebRTC. Turning on the mic after
-          connecting briefly reconnects so its audio track can be added.
+          {isVtuber
+            ? 'Keep this tab open while sharing. PeerJS helps the browsers find each other; the rendered avatar and optional microphone travel directly using WebRTC.'
+            : 'Keep this tab open while sharing. PeerJS helps the browsers find each other; camera and microphone media travel directly between them using WebRTC.'}{' '}
+          Turning on the mic after connecting briefly reconnects so its audio track can be added.
         </Typography>
       </Paper>
     </Box>

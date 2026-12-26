@@ -120,13 +120,14 @@ Google sign in is verified by the backend and stored in Postgres/Neon. Only the 
 
 See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
 
-### Guest camera (peer-to-peer)
+### Guest camera and VTuber (peer-to-peer)
 
-In the Sources panel, choose **Guest camera (P2P)** and share the short invite link. The guest
-opens it, previews their camera, grants permission, and connects. They can turn their camera and
-microphone on or off from the guest page. PeerJS's public service exchanges connection setup
-messages; camera and microphone media travel directly between browsers. Both browsers use
-Google's public STUN server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside
+In the Sources panel, open **+ > Camera** and choose **Guest camera** or **Guest VTuber**, then
+share the invite link. A guest camera shares live video; a guest VTuber can choose a built-in
+avatar and send its rendered, face/hand-tracked output without sending the raw webcam video.
+Guests can also turn off tracking or toggle their microphone. PeerJS's public service exchanges
+connection setup messages; media travels directly between browsers. Both browsers use Google's
+public STUN server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside
 localhost. Very restrictive networks may still block direct peer connections.
 
 ### Build

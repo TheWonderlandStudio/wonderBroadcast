@@ -5800,6 +5800,7 @@ function BroadcastApp({ session, onSignOut }) {
       { ...source, id, visible: source.visible !== false, locked: source.locked === true, transform: { ...DEFAULT_TRANSFORM, ...(source.transform || {}) } },
       ...list,
     ])
+    return id
   }
 
   const updateSource = (sceneId, sourceId, patch) => {
@@ -5829,22 +5830,34 @@ function BroadcastApp({ session, onSignOut }) {
     const add = (naturalWidth, naturalHeight) => {
       const cw = canvas?.width || 1920
       const ch = canvas?.height || 1080
-      const iw = naturalWidth || cw
-      const ih = naturalHeight || ch
-      const scale = Math.min(1, cw / iw, ch / ih)
-      const width = Math.round(iw * scale)
-      const height = Math.round(ih * scale)
-      addSource(selectedSceneId, {
-        type: 'image',
-        name: asset.name || 'Asset',
-        url: asset.url,
-        transform: {
+      let transform = asset.transform
+      if (!transform) {
+        const iw = naturalWidth || cw
+        const ih = naturalHeight || ch
+        const scale = Math.min(1, cw / iw, ch / ih)
+        const width = Math.round(iw * scale)
+        const height = Math.round(ih * scale)
+        transform = {
           x: Math.round((cw - width) / 2),
           y: Math.round((ch - height) / 2),
           width,
           height,
-        },
+        }
+      }
+      const id = addSource(selectedSceneId, {
+        type: 'image',
+        name: asset.name || 'Asset',
+        url: asset.url,
+        transform,
       })
+      if (id != null) {
+        setSelectedSourceId(id)
+        setActivePanel('sources')
+      }
+    }
+    if (asset.transform) {
+      add()
+      return
     }
     const img = new Image()
     img.onload = () => add(img.naturalWidth, img.naturalHeight)

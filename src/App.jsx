@@ -5717,15 +5717,27 @@ function Parts({
   fourthPanel,
   panelBg = '#000000',
   activeIndex = null,
+  onMobilePanelChange,
 }) {
   const panelName = (i) => names?.[i] || `${label} ${i + 1}`
+  const panels = [firstPanel, secondPanel, thirdPanel, fourthPanel].slice(0, count)
   const [widths, setWidths] = useState(() => {
     const w = weights || Array(count).fill(1)
     const sum = w.reduce((a, b) => a + b, 0)
     return w.map((x) => x / sum)
   })
+  const [mobileIndex, setMobileIndex] = useState(activeIndex ?? 0)
   const drag = useRef(null)
   const ref = useRef(null)
+
+  useEffect(() => {
+    if (activeIndex != null) setMobileIndex(activeIndex)
+  }, [activeIndex])
+
+  const selectMobilePanel = (index) => {
+    setMobileIndex(index)
+    onMobilePanelChange?.(index)
+  }
 
   const handlePointerDown = (index) => (e) => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -5763,74 +5775,134 @@ function Parts({
 
   return (
     <Box
-      ref={ref}
       sx={{
         display: 'flex',
         width: '100%',
         height: '100%',
         flex: 1,
         minHeight: 0,
-        alignItems: 'stretch',
+        flexDirection: { xs: 'column', md: 'row' },
+        overflow: 'hidden',
       }}
     >
-      {widths.map((w, i) => (
-        <Fragment key={i}>
-          <Box
-            aria-label={panelName(i)}
-            data-active={activeIndex === i || undefined}
-            sx={{
-              flex: `${w} 1 0`,
-              minWidth: 0,
-              my: 1,
-              ml: i === 0 ? 1 : 0.25,
-              mr: i === count - 1 ? 1 : 0.25,
-              bgcolor: panelBg,
-              border: 1,
-              borderColor:
-                activeIndex === i ? 'rgba(144, 202, 249, 0.55)' : 'rgba(255, 255, 255, 0.08)',
-              borderRadius: 4,
-              overflow: 'hidden',
-            }}
-          >
-            {i === 0 && firstPanel}
-            {i === 1 && secondPanel}
-            {i === 2 && thirdPanel}
-            {i === 3 && fourthPanel}
-          </Box>
-          {i < count - 1 && (
-            <Hint title={`Drag to resize ${panelName(i)} and ${panelName(i + 1)} panels`}>
+      <Box
+        role="tablist"
+        aria-label={`${label} panels`}
+        sx={{
+          display: { xs: 'flex', md: 'none' },
+          flexShrink: 0,
+          overflowX: 'auto',
+          bgcolor: '#222222',
+          borderBottom: 1,
+          borderColor: 'rgba(255,255,255,0.1)',
+        }}
+      >
+        {panels.map((_, i) => {
+          const selected = mobileIndex === i
+          return (
             <Box
-              role="separator"
-              aria-orientation="vertical"
-              aria-label={`Resize ${panelName(i)} and ${panelName(i + 1)}`}
-              onPointerDown={handlePointerDown(i)}
-              onPointerMove={handlePointerMove}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              key={i}
+              component="button"
+              type="button"
+              role="tab"
+              id={`${label.replace(/\s+/g, '-')}-tab-${i}`}
+              aria-controls={`${label.replace(/\s+/g, '-')}-panel-${i}`}
+              aria-selected={selected}
+              onClick={() => selectMobilePanel(i)}
               sx={{
-                width: 6,
-                flexShrink: 0,
-                cursor: 'ew-resize',
-                touchAction: 'none',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                '&::before': {
-                  content: '""',
-                  width: 3,
-                  height: 32,
-                  borderRadius: 2,
-                  bgcolor: 'rgba(255, 255, 255, 0.2)',
-                },
-                '&:hover::before': {
-                  bgcolor: 'rgba(255, 255, 255, 0.45)',
-                },
+                flex: '1 1 0',
+                minWidth: count > 3 ? 68 : 88,
+                minHeight: 44,
+                px: 0.75,
+                border: 0,
+                borderBottom: '2px solid',
+                borderBottomColor: selected ? '#90caf9' : 'transparent',
+                color: selected ? '#ffffff' : 'rgba(255,255,255,0.62)',
+                bgcolor: selected ? 'rgba(59,88,117,0.28)' : 'transparent',
+                font: 'inherit',
+                fontSize: 11,
+                fontWeight: selected ? 600 : 500,
+                whiteSpace: 'nowrap',
+                cursor: 'pointer',
               }}
-            />
-            </Hint>
-          )}
-        </Fragment>
-      ))}
+            >
+              {panelName(i)}
+            </Box>
+          )
+        })}
+      </Box>
+      <Box
+        ref={ref}
+        sx={{
+          display: 'flex',
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          alignItems: 'stretch',
+          overflow: 'hidden',
+        }}
+      >
+        {widths.map((w, i) => (
+          <Fragment key={i}>
+            <Box
+              id={`${label.replace(/\s+/g, '-')}-panel-${i}`}
+              role="tabpanel"
+              aria-labelledby={`${label.replace(/\s+/g, '-')}-tab-${i}`}
+              aria-label={panelName(i)}
+              data-active={activeIndex === i || undefined}
+              sx={{
+                display: { xs: mobileIndex === i ? 'flex' : 'none', md: 'flex' },
+                flexDirection: 'column',
+                flex: { xs: '1 1 auto', md: `${w} 1 0` },
+                minWidth: 0,
+                my: { xs: 0, md: 1 },
+                ml: { xs: 0, md: i === 0 ? 1 : 0.25 },
+                mr: { xs: 0, md: i === count - 1 ? 1 : 0.25 },
+                bgcolor: panelBg,
+                border: { xs: 0, md: 1 },
+                borderColor:
+                  activeIndex === i ? 'rgba(144, 202, 249, 0.55)' : 'rgba(255, 255, 255, 0.08)',
+                borderRadius: { xs: 0, md: 4 },
+                overflow: 'hidden',
+              }}
+            >
+              {panels[i]}
+            </Box>
+            {i < count - 1 && (
+              <Hint title={`Drag to resize ${panelName(i)} and ${panelName(i + 1)} panels`}>
+                <Box
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={`Resize ${panelName(i)} and ${panelName(i + 1)}`}
+                  onPointerDown={handlePointerDown(i)}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  onPointerCancel={handlePointerUp}
+                  sx={{
+                    width: 6,
+                    flexShrink: 0,
+                    display: { xs: 'none', md: 'flex' },
+                    cursor: 'ew-resize',
+                    touchAction: 'none',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    '&::before': {
+                      content: '""',
+                      width: 3,
+                      height: 32,
+                      borderRadius: 2,
+                      bgcolor: 'rgba(255, 255, 255, 0.2)',
+                    },
+                    '&:hover::before': {
+                      bgcolor: 'rgba(255, 255, 255, 0.45)',
+                    },
+                  }}
+                />
+              </Hint>
+            )}
+          </Fragment>
+        ))}
+      </Box>
     </Box>
   )
 }
@@ -8252,7 +8324,7 @@ function BroadcastApp({ session, onSignOut }) {
         component="section"
         aria-label="Top section"
         sx={{
-          m: 2,
+          m: { xs: 1, md: 2 },
           mb: 0,
           flex: 1,
           minHeight: 0,
@@ -8268,7 +8340,7 @@ function BroadcastApp({ session, onSignOut }) {
         <Parts
           count={TOP_PANEL_COUNT}
           label="Top part"
-          names={[null, 'Preview', 'Live chat']}
+          names={['Studio', 'Preview', 'Live chat']}
           weights={TOP_PANEL_WEIGHTS}
           panelBg="#141414"
           firstPanel={
@@ -8325,11 +8397,11 @@ function BroadcastApp({ session, onSignOut }) {
         onPointerCancel={handlePointerUp}
         sx={{
           height: 16,
-          mx: 2,
+          mx: { xs: 1, md: 2 },
           flexShrink: 0,
           cursor: 'ns-resize',
           touchAction: 'none',
-          display: 'flex',
+          display: { xs: 'none', md: 'flex' },
           alignItems: 'center',
           justifyContent: 'center',
           '&::before': {
@@ -8349,9 +8421,13 @@ function BroadcastApp({ session, onSignOut }) {
         component="section"
         aria-label="Bottom section"
         sx={{
-          m: 2,
+          m: { xs: 1, md: 2 },
           mt: 0,
-          height,
+          height: {
+            xs: 'clamp(180px, 32vh, 280px)',
+            sm: 'clamp(200px, 34vh, 320px)',
+            md: height,
+          },
           flexShrink: 0,
           bgcolor: '#333333',
           border: 1,
@@ -8364,9 +8440,13 @@ function BroadcastApp({ session, onSignOut }) {
           count={BOTTOM_PANEL_COUNT}
           label="Part"
           weights={[1, 1, 1, 1]}
-          names={[null, 'Source panel']}
+          names={['Scenes', 'Sources', 'Audio', 'Controls']}
           panelBg="#141414"
           activeIndex={activePanel === 'scenes' ? 0 : 1}
+          onMobilePanelChange={(index) => {
+            if (index === 0) setActivePanel('scenes')
+            else if (index === 1) setActivePanel('sources')
+          }}
           firstPanel={
             <SceneGrid
               scenes={scenes}

@@ -21,13 +21,13 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
         data-tour="navbar"
         aria-label="Main menu"
       sx={{
-        m: 2,
+        m: { xs: 1, md: 2 },
         mb: 0,
-        height: 56,
+        height: { xs: 48, md: 56 },
         flexShrink: 0,
         display: 'flex',
         alignItems: 'center',
-        px: 1.5,
+        px: { xs: 0.75, md: 1.5 },
         bgcolor: '#333333',
         border: 1,
         borderColor: 'rgba(255, 255, 255, 0.08)',
@@ -50,9 +50,9 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
               sx={{
                 textTransform: 'none',
                 fontWeight: 500,
-                fontSize: 16,
-                px: 1.5,
-                py: 0.75,
+                fontSize: { xs: 12, md: 16 },
+                px: { xs: 0.75, md: 1.5 },
+                py: { xs: 0.5, md: 0.75 },
                 borderRadius: 3,
                 color: 'rgba(255, 255, 255, 0.85)',
                 '&:hover': {
@@ -75,9 +75,9 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
           sx={{
             textTransform: 'none',
             fontWeight: 500,
-            fontSize: 16,
-            px: 1.5,
-            py: 0.75,
+            fontSize: { xs: 12, md: 16 },
+            px: { xs: 0.75, md: 1.5 },
+            py: { xs: 0.5, md: 0.75 },
             borderRadius: 3,
             color: 'rgba(255, 255, 255, 0.85)',
             '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)', borderRadius: 3 },

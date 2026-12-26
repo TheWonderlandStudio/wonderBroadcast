@@ -1,6 +1,10 @@
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
+import Menu from '@mui/material/Menu'
+import MenuItem from '@mui/material/MenuItem'
+import AddIcon from '@mui/icons-material/Add'
+import EditIcon from '@mui/icons-material/Edit'
 import OpenInNewIcon from '@mui/icons-material/OpenInNew'
 import FacebookIcon from '@mui/icons-material/Facebook'
 import InstagramIcon from '@mui/icons-material/Instagram'
@@ -198,8 +202,9 @@ export default function LiveChatPanel() {
     const first = Object.keys(saved)[0]
     return first ? saved[first].url : ''
   })
-  const [controlsVisible, setControlsVisible] = useState(true)
+  const [controlsVisible, setControlsVisible] = useState(() => Object.keys(loadChats()).length === 0)
   const [message, setMessage] = useState('')
+  const [menuAnchor, setMenuAnchor] = useState(null)
 
   useEffect(() => {
     const refresh = () => {
@@ -212,6 +217,7 @@ export default function LiveChatPanel() {
 
   useEffect(() => {
     const showInput = () => {
+      setSelectedId((cur) => cur || PLATFORMS[0].id)
       setControlsVisible(true)
       setMessage('')
     }
@@ -223,8 +229,19 @@ export default function LiveChatPanel() {
     setUrlInput(chats[selectedId]?.url || '')
   }, [chats, selectedId])
 
+  const activePlatforms = PLATFORMS.filter((p) => chats[p.id]?.url)
+  const inactivePlatforms = PLATFORMS.filter((p) => !chats[p.id]?.url)
+
   const handleIconClick = (id) => {
     setSelectedId(id)
+    setControlsVisible(false)
+    setMessage('')
+  }
+
+  const handleAddPlatform = (p) => {
+    setMenuAnchor(null)
+    setSelectedId(p.id)
+    setUrlInput(chats[p.id]?.url || '')
     setControlsVisible(true)
     setMessage('')
   }
@@ -271,10 +288,9 @@ export default function LiveChatPanel() {
   return (
     <Box data-tour="livechat" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, bgcolor: '#141414' }}>
       <Box sx={{ display: 'flex', gap: 0.75, p: 1, alignItems: 'center', flexShrink: 0, flexWrap: 'wrap', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-        {PLATFORMS.map((p) => {
+        {activePlatforms.map((p) => {
           const Icon = p.Icon
           const active = p.id === selectedId
-          const hasChat = Boolean(chats[p.id]?.url)
           return (
             <Box
               key={p.id}
@@ -296,18 +312,48 @@ export default function LiveChatPanel() {
                 color: p.color,
                 cursor: 'pointer',
                 p: 0,
-                '&::after': hasChat
-                  ? { content: '""', position: 'absolute', right: 3, bottom: 3, width: 5, height: 5, borderRadius: '50%', bgcolor: p.color }
-                  : undefined,
               }}
             >
               <Icon />
             </Box>
           )
         })}
+        <Hint title="Add chat platform">
+          <IconButton
+            size="small"
+            aria-label="Add chat platform"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menuAnchor)}
+            onClick={(e) => setMenuAnchor(e.currentTarget)}
+            sx={{
+              width: 34,
+              height: 34,
+              borderRadius: 2,
+              border: '1px dashed rgba(255,255,255,0.28)',
+              color: 'rgba(255,255,255,0.8)',
+            }}
+          >
+            <AddIcon fontSize="small" />
+          </IconButton>
+        </Hint>
         <Box sx={{ ml: 'auto', display: 'flex', alignItems: 'center', gap: 0.75, color: selectedMeta.color }}>
           <SelectedIcon />
           <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>{selectedMeta.name}</Typography>
+          {chatUrl && (
+            <Hint title="Edit chat link">
+              <IconButton
+                size="small"
+                onClick={() => {
+                  setControlsVisible(true)
+                  setMessage('')
+                }}
+                aria-label="Edit chat link"
+                sx={{ color: 'rgba(255,255,255,0.75)' }}
+              >
+                <EditIcon fontSize="small" />
+              </IconButton>
+            </Hint>
+          )}
           <Hint title="Pop out chat">
             <IconButton size="small" onClick={handlePopout} aria-label="Pop out chat" sx={{ color: 'rgba(255,255,255,0.75)' }}>
               <OpenInNewIcon fontSize="small" />
@@ -315,6 +361,24 @@ export default function LiveChatPanel() {
           </Hint>
         </Box>
       </Box>
+      <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+        {inactivePlatforms.length === 0 && (
+          <MenuItem disabled sx={{ fontSize: 12 }}>
+            All platforms added
+          </MenuItem>
+        )}
+        {inactivePlatforms.map((p) => {
+          const Icon = p.Icon
+          return (
+            <MenuItem key={p.id} onClick={() => handleAddPlatform(p)} sx={{ fontSize: 12, gap: 1, color: p.color }}>
+              <Icon />
+              <Box component="span" sx={{ color: 'rgba(255,255,255,0.9)' }}>
+                {p.name}
+              </Box>
+            </MenuItem>
+          )
+        })}
+      </Menu>
 
       {controlsVisible && (
         <>
@@ -356,7 +420,11 @@ export default function LiveChatPanel() {
           )
         ) : (
           <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'rgba(255,255,255,0.45)', fontSize: 12, textAlign: 'center', p: 2 }}>
-            {chatUrl ? `Click Load to open the ${selectedMeta.name} chat.` : `Pick a platform icon above, paste its link, then click Load.`}
+            {chatUrl
+              ? `Click Load to open the ${selectedMeta.name} chat.`
+              : controlsVisible
+                ? `Paste your ${selectedMeta.name} link above, then click Load.`
+                : 'No chat loaded. Click + above to add a chat platform.'}
           </Box>
         )}
       </Box>

@@ -748,6 +748,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [error, setError] = useState('')
   const [file, setFile] = useState(null)
   const [url, setUrl] = useState('')
+  const [dropActive, setDropActive] = useState(false)
   const [text, setText] = useState('')
   const [textStyle, setTextStyle] = useState(DEFAULT_TEXT_STYLE)
   const [naturalSize, setNaturalSize] = useState(null)
@@ -789,6 +790,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const isStream = VIDEO_STREAM_TYPES.includes(type)
   const isMic = type === 'mic'
   const isAudio = type === 'audio'
+  const isMedia = type === 'image' || type === 'video' || type === 'audio'
 
   useEffect(() => {
     if (videoRef.current) videoRef.current.srcObject = stream
@@ -878,8 +880,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     }
   }, [])
 
-  const handleFile = (e) => {
-    const f = e.target.files?.[0]
+  const loadFile = (f) => {
     if (!f) return
     if (urlRef.current) URL.revokeObjectURL(urlRef.current)
     const u = URL.createObjectURL(f)
@@ -896,6 +897,49 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       }
       img.src = u
     }
+  }
+
+  const handleFile = (e) => {
+    loadFile(e.target.files?.[0])
+  }
+
+  const acceptsDrop = (f) => {
+    const kind = String(f?.type || '')
+    if (type === 'image') return kind.startsWith('image/')
+    if (type === 'video') return kind.startsWith('video/')
+    if (type === 'audio') return kind.startsWith('audio/')
+    return false
+  }
+
+  const onDropDragOver = (e) => {
+    if (!isMedia || !Array.from(e.dataTransfer?.types || []).includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setDropActive(true)
+  }
+
+  const onDropDragLeave = (e) => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setDropActive(false)
+  }
+
+  const onDropFile = (e) => {
+    if (!isMedia) return
+    e.preventDefault()
+    setDropActive(false)
+    const f = e.dataTransfer?.files?.[0]
+    if (!f) return
+    if (!acceptsDrop(f)) {
+      setError(
+        type === 'image'
+          ? 'Drop an image file.'
+          : type === 'video'
+            ? 'Drop a video file.'
+            : 'Drop an audio file.',
+      )
+      return
+    }
+    setError('')
+    loadFile(f)
   }
 
   const isBrowser = type === 'browser'
@@ -1112,7 +1156,17 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           </>
         )}
         {(type === 'image' || type === 'video' || isAudio) && (
-          <>
+          <Box
+            onDragOver={onDropDragOver}
+            onDragLeave={onDropDragLeave}
+            onDrop={onDropFile}
+            sx={{
+              borderRadius: 1,
+              outline: dropActive ? '2px dashed rgba(255, 255, 255, 0.6)' : '2px dashed transparent',
+              outlineOffset: 4,
+              transition: 'outline-color 120ms',
+            }}
+          >
             <Box sx={previewBoxSx}>
               {url ? (
                 type === 'image' ? (
@@ -1165,6 +1219,24 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                   ? 'Choose video'
                   : 'Choose audio file'}
             </Button>
+            <Box
+              sx={{
+                fontSize: 11.5,
+                mt: 1,
+                color: dropActive ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.55)',
+              }}
+            >
+              {dropActive
+                ? 'Drop the file to load it.'
+                : `or drag and drop ${
+                    type === 'image' ? 'an image' : type === 'video' ? 'a video' : 'an audio file'
+                  } here`}
+            </Box>
+            {error && (
+              <Box role="alert" sx={{ color: '#f44336', fontSize: 11.5, mt: 1 }}>
+                {error}
+              </Box>
+            )}
             {file && (
               <Box
                 sx={{
@@ -1235,7 +1307,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                 </Box>
               </>
             )}
-          </>
+          </Box>
         )}
         {type === 'browser' && (
           <>
@@ -5752,6 +5824,34 @@ function BroadcastApp({ session, onSignOut }) {
     if (selectedSourceId === sourceId) setSelectedSourceId(null)
   }
 
+  const addAssetSource = (asset) => {
+    if (selectedSceneId == null || !asset?.url) return
+    const add = (naturalWidth, naturalHeight) => {
+      const cw = canvas?.width || 1920
+      const ch = canvas?.height || 1080
+      const iw = naturalWidth || cw
+      const ih = naturalHeight || ch
+      const scale = Math.min(1, cw / iw, ch / ih)
+      const width = Math.round(iw * scale)
+      const height = Math.round(ih * scale)
+      addSource(selectedSceneId, {
+        type: 'image',
+        name: asset.name || 'Asset',
+        url: asset.url,
+        transform: {
+          x: Math.round((cw - width) / 2),
+          y: Math.round((ch - height) / 2),
+          width,
+          height,
+        },
+      })
+    }
+    const img = new Image()
+    img.onload = () => add(img.naturalWidth, img.naturalHeight)
+    img.onerror = () => add(0, 0)
+    img.src = asset.url
+  }
+
   const moveSource = (sceneId, sourceId, dir) => {
     updateSources(sceneId, (list) => {
       const i = list.findIndex((x) => x.id === sourceId)
@@ -5848,7 +5948,7 @@ function BroadcastApp({ session, onSignOut }) {
           names={[null, 'Preview', 'Live chat']}
           weights={TOP_PANEL_WEIGHTS}
           panelBg="#141414"
-          firstPanel={<PresetsPanel canvas={canvas} onApply={applyPreset} onConnect={(type, index) => setPresetSetup({ type, index })} panelRef={presetPanelRef} />}
+          firstPanel={<PresetsPanel canvas={canvas} onApply={applyPreset} onConnect={(type, index) => setPresetSetup({ type, index })} onAddAsset={addAssetSource} panelRef={presetPanelRef} />}
           secondPanel={
             <Preview
               scene={selectedScene}

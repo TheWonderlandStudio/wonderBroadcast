@@ -4,10 +4,56 @@ import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
+import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
 import Typography from '@mui/material/Typography'
 import { useEffect, useRef, useState } from 'react'
 import Hint from './Hint.jsx'
+
+const TABS = [
+  { id: 'presets', label: 'Presets' },
+  { id: 'assits', label: 'Assits' },
+]
+
+const humanize = (name) =>
+  name
+    .replace(/\.[^.]+$/, '')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+
+const ASSET_URLS = import.meta.glob('/src/assits/**/*.png', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+})
+
+const ASSET_PACKS = (() => {
+  const packs = new Map()
+  Object.entries(ASSET_URLS).forEach(([path, url]) => {
+    const parts = path.replace(/^\/src\/assits\//, '').split('/')
+    if (parts.length < 3) return
+    const pack = parts[0]
+    const file = parts[parts.length - 1]
+    const dir = parts[parts.length - 2]
+    const group = /alert/i.test(dir) ? 'Alerts' : /panel/i.test(dir) ? 'Panels' : humanize(dir)
+    if (!packs.has(pack)) packs.set(pack, { name: humanize(pack), items: [] })
+    packs.get(pack).items.push({
+      id: path,
+      url,
+      name: humanize(file),
+      group,
+    })
+  })
+  return [...packs.values()]
+    .map((pack) => {
+      const items = pack.items.sort((a, b) =>
+        a.group === b.group ? a.name.localeCompare(b.name) : a.group === 'Alerts' ? -1 : 1,
+      )
+      return { ...pack, items, groups: [...new Set(items.map((i) => i.group))] }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+})()
 
 const READY_MADE = [
   {
@@ -34,8 +80,10 @@ const READY_MADE = [
   },
 ]
 
-export default function PresetsPanel({ canvas, onApply, onConnect, panelRef }) {
+export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, panelRef }) {
   const [open, setOpen] = useState(false)
+  const [tab, setTab] = useState('presets')
+  const [openPack, setOpenPack] = useState(null)
   const [draft, setDraft] = useState([])
   const [presetName, setPresetName] = useState('')
   const [selected, setSelected] = useState(null)
@@ -167,35 +215,208 @@ export default function PresetsPanel({ canvas, onApply, onConnect, panelRef }) {
 
   return (
     <Box data-tour="presets" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, p: 1, gap: 1, bgcolor: '#141414' }}>
-      <Typography sx={{ fontSize: 12, fontWeight: 600, color: 'rgba(255,255,255,0.85)' }}>
-        Presets
-      </Typography>
-      {READY_MADE.map((p) => (
-        <Box
-          key={p.id}
-          sx={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 0.75,
-            p: 0.75,
-            bgcolor: 'rgba(255,255,255,0.04)',
-            border: '1px solid rgba(255,255,255,0.08)',
-            borderRadius: 1.5,
-          }}
-        >
-          <Typography sx={{ flex: 1, fontSize: 11.5, color: 'rgba(255,255,255,0.85)' }}>
-            {p.name}
-          </Typography>
-          <Typography sx={{ fontSize: 9.5, color: 'rgba(255,255,255,0.45)' }}>
-            {(p.sources || []).length} sources
-          </Typography>
-          <Hint title="Preview and apply preset">
-            <Button size="small" onClick={() => openPreview(p)} startIcon={<PlayArrowIcon />} sx={{ textTransform: 'none', minWidth: 0, px: 1 }}>
-              Apply
-            </Button>
-          </Hint>
+      <Box
+        role="tablist"
+        aria-label="Presets and assets"
+        sx={{
+          display: 'flex',
+          gap: 0.4,
+          p: 0.4,
+          bgcolor: 'rgba(255,255,255,0.05)',
+          borderRadius: 2,
+          flexShrink: 0,
+        }}
+      >
+        {TABS.map((t) => (
+          <Box
+            key={t.id}
+            component="button"
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            sx={{
+              flex: 1,
+              py: 0.6,
+              px: 1,
+              border: 0,
+              borderRadius: 1.5,
+              font: 'inherit',
+              fontSize: 11.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+              bgcolor: tab === t.id ? 'rgba(255,255,255,0.14)' : 'transparent',
+              color: tab === t.id ? '#ffffff' : 'rgba(255,255,255,0.6)',
+              transition: 'background-color 120ms',
+            }}
+          >
+            {t.label}
+          </Box>
+        ))}
+      </Box>
+
+      {tab === 'presets' && (
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1, pr: 0.25 }}>
+          {READY_MADE.map((p) => (
+            <Box
+              key={p.id}
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.75,
+                p: 0.75,
+                flexShrink: 0,
+                bgcolor: 'rgba(255,255,255,0.04)',
+                border: '1px solid rgba(255,255,255,0.08)',
+                borderRadius: 1.5,
+              }}
+            >
+              <Typography sx={{ flex: 1, fontSize: 11.5, color: 'rgba(255,255,255,0.85)' }}>
+                {p.name}
+              </Typography>
+              <Typography sx={{ fontSize: 9.5, color: 'rgba(255,255,255,0.45)' }}>
+                {(p.sources || []).length} sources
+              </Typography>
+              <Hint title="Preview and apply preset">
+                <Button size="small" onClick={() => openPreview(p)} startIcon={<PlayArrowIcon />} sx={{ textTransform: 'none', minWidth: 0, px: 1 }}>
+                  Apply
+                </Button>
+              </Hint>
+            </Box>
+          ))}
         </Box>
-      ))}
+      )}
+
+      {tab === 'assits' && (
+        <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 0.75, pr: 0.25 }}>
+          <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.5)', flexShrink: 0 }}>
+            Click an asset to add it to the current scene.
+          </Typography>
+          {ASSET_PACKS.map((pack) => {
+            const isOpen = openPack === pack.name
+            return (
+              <Box
+                key={pack.name}
+                sx={{
+                  flexShrink: 0,
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  borderRadius: 1.5,
+                  bgcolor: 'rgba(255,255,255,0.04)',
+                  overflow: 'hidden',
+                }}
+              >
+                <Box
+                  component="button"
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenPack(isOpen ? null : pack.name)}
+                  sx={{
+                    width: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.75,
+                    p: 0.75,
+                    bgcolor: 'transparent',
+                    border: 0,
+                    color: 'rgba(255,255,255,0.88)',
+                    font: 'inherit',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    '&:hover': { bgcolor: 'rgba(255,255,255,0.05)' },
+                  }}
+                >
+                  {isOpen ? (
+                    <ExpandMoreIcon sx={{ fontSize: 16 }} />
+                  ) : (
+                    <ChevronRightIcon sx={{ fontSize: 16 }} />
+                  )}
+                  <Typography sx={{ flex: 1, fontSize: 11.5, fontWeight: 600 }}>{pack.name}</Typography>
+                  <Typography sx={{ fontSize: 9.5, color: 'rgba(255,255,255,0.45)' }}>
+                    {pack.items.length} files
+                  </Typography>
+                </Box>
+                {isOpen && (
+                  <Box sx={{ px: 0.75, pb: 0.75, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                    {pack.groups.map((group) => (
+                      <Box key={group}>
+                        <Typography
+                          sx={{
+                            fontSize: 9.5,
+                            textTransform: 'uppercase',
+                            letterSpacing: 0.6,
+                            color: 'rgba(255,255,255,0.45)',
+                            mb: 0.5,
+                          }}
+                        >
+                          {group}
+                        </Typography>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(64px, 1fr))', gap: 0.75 }}>
+                          {pack.items
+                            .filter((item) => item.group === group)
+                            .map((item) => (
+                              <Hint key={item.id} title={`Add ${item.name} to scene`}>
+                                <Box
+                                  component="button"
+                                  type="button"
+                                  onClick={() => onAddAsset?.(item)}
+                                  sx={{
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    alignItems: 'center',
+                                    gap: 0.4,
+                                    p: 0.4,
+                                    border: '1px solid rgba(255,255,255,0.08)',
+                                    borderRadius: 1,
+                                    bgcolor: 'rgba(0,0,0,0.25)',
+                                    cursor: 'pointer',
+                                    font: 'inherit',
+                                    color: 'inherit',
+                                    '&:hover': {
+                                      borderColor: 'rgba(255,255,255,0.35)',
+                                      bgcolor: 'rgba(255,255,255,0.08)',
+                                    },
+                                  }}
+                                >
+                                  <Box
+                                    component="img"
+                                    src={item.url}
+                                    alt={item.name}
+                                    loading="lazy"
+                                    sx={{
+                                      width: '100%',
+                                      height: 44,
+                                      objectFit: 'contain',
+                                      display: 'block',
+                                      pointerEvents: 'none',
+                                    }}
+                                  />
+                                  <Typography
+                                    sx={{
+                                      fontSize: 8.5,
+                                      lineHeight: 1.15,
+                                      color: 'rgba(255,255,255,0.65)',
+                                      width: '100%',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                      textAlign: 'center',
+                                    }}
+                                  >
+                                    {item.name}
+                                  </Typography>
+                                </Box>
+                              </Hint>
+                            ))}
+                        </Box>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </Box>
+            )
+          })}
+        </Box>
+      )}
 
       <Dialog open={open} onClose={close} fullWidth maxWidth="md">
         <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>Preview preset</DialogTitle>

@@ -10,3 +10,6 @@ node_modules/
 # Local environment
 .env
 .env.local
+
+# Asset source files (not used by the web app)
+src/assits/**/*.psd

@@ -24,6 +24,7 @@ import FormatAlignRightIcon from '@mui/icons-material/FormatAlignRight'
 import FormatBoldIcon from '@mui/icons-material/FormatBold'
 import FormatItalicIcon from '@mui/icons-material/FormatItalic'
 import ImageIcon from '@mui/icons-material/Image'
+import FaceIcon from '@mui/icons-material/Face'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import LanguageIcon from '@mui/icons-material/Language'
 import LockIcon from '@mui/icons-material/Lock'
@@ -61,6 +62,15 @@ import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LoginGate from './components/LoginGate.jsx'
 import AppTour from './components/AppTour.jsx'
+import AvatarCanvas from './components/AvatarCanvas.jsx'
+import {
+  AVATAR_FRAMINGS,
+  AVATAR_PRESETS,
+  DEFAULT_AVATAR_VIEW,
+  avatarPresetForSource,
+  findAvatarPreset,
+  normalizeAvatarView,
+} from './vrmAvatar.js'
 import { loadSession, signOut, verifySession } from './auth.js'
 import { removeCameraBackground } from './backgroundRemoval.js'
 import { startSarvamCaptions, SARVAM_LANGUAGES } from './sarvamCaptions.js'
@@ -369,6 +379,7 @@ const SOURCE_ICONS = {
   screen: <MonitorIcon fontSize="small" />,
   window: <WindowIcon fontSize="small" />,
   image: <ImageIcon fontSize="small" />,
+  avatar: <FaceIcon fontSize="small" />,
   video: <MovieIcon fontSize="small" />,
   text: <TextFieldsIcon fontSize="small" />,
   mic: <MicIcon fontSize="small" />,
@@ -382,6 +393,7 @@ const SOURCE_OPTIONS = [
   { type: 'camera', label: 'Camera' },
   { type: 'screen', label: 'Screen capture' },
   { type: 'window', label: 'Window capture' },
+  { type: 'avatar', label: 'VTuber avatar' },
   { type: 'image', label: 'Image' },
   { type: 'video', label: 'Video' },
   { type: 'audio', label: 'Audio file' },
@@ -451,6 +463,19 @@ function SourcePreview({ source }) {
   if (source.url && source.type === 'image') {
     return <Box component="img" src={source.url} alt="" sx={thumbSx} />
   }
+  if (source.type === 'avatar') {
+    const preset = avatarPresetForSource(source)
+    if (preset?.thumb) {
+      return (
+        <Box
+          component="img"
+          src={preset.thumb}
+          alt=""
+          sx={{ ...thumbSx, objectFit: 'cover', objectPosition: 'center top', bgcolor: '#20222b' }}
+        />
+      )
+    }
+  }
   return null
 }
 
@@ -459,6 +484,7 @@ const SOURCE_TITLES = {
   camera: 'Add camera',
   screen: 'Add screen capture',
   window: 'Add window capture',
+  avatar: 'Add VTuber avatar',
   image: 'Add image',
   video: 'Add video',
   audio: 'Add audio file',
@@ -530,11 +556,55 @@ const DEFAULT_TEXT_STYLE = {
   textAlign: 'left',
 }
 
+const CAPTION_TEXT_STYLE = {
+  ...DEFAULT_TEXT_STYLE,
+  fontSize: 32,
+  fontWeight: 700,
+  textAlign: 'center',
+}
+
+const TEXT_FONT_MAP = new Map(TEXT_FONTS.map((f) => [f.label.toLowerCase(), f.value]))
+
+function resolveTextFont(input) {
+  if (typeof input !== 'string' || !input.trim()) return null
+  const key = input
+    .trim()
+    .toLowerCase()
+    .replace(/^["']|["']$/g, '')
+  return TEXT_FONT_MAP.get(key) || null
+}
+
+function applyAiTextStyle(base, args = {}) {
+  const style = { ...DEFAULT_TEXT_STYLE, ...(base || {}) }
+  if (args.fontSize !== undefined && args.fontSize !== null && Number.isFinite(Number(args.fontSize))) {
+    style.fontSize = Math.min(400, Math.max(8, Math.round(Number(args.fontSize))))
+  }
+  if (typeof args.color === 'string' && args.color.trim()) style.color = args.color.trim()
+  if (args.fontFamily !== undefined) {
+    const font = resolveTextFont(args.fontFamily)
+    if (font) style.fontFamily = font
+  }
+  if (args.bold !== undefined) style.fontWeight = args.bold ? 700 : 400
+  if (args.fontWeight !== undefined && Number.isFinite(Number(args.fontWeight))) {
+    style.fontWeight = Math.min(900, Math.max(100, Math.round(Number(args.fontWeight))))
+  }
+  if (args.italic !== undefined) style.fontStyle = args.italic ? 'italic' : 'normal'
+  if (args.fontStyle !== undefined) {
+    const fs = String(args.fontStyle).toLowerCase()
+    if (fs === 'normal' || fs === 'italic') style.fontStyle = fs
+  }
+  if (args.textAlign !== undefined) {
+    const align = String(args.textAlign).toLowerCase()
+    if (['left', 'center', 'right', 'justify'].includes(align)) style.textAlign = align
+  }
+  return style
+}
+
 function measureTextSize(text, style) {
   const ctx = document.createElement('canvas').getContext('2d')
   const weight = style.fontWeight >= 600 ? 700 : 400
   ctx.font = `${style.fontStyle} ${weight} ${style.fontSize}px ${style.fontFamily}`
-  const lines = text.split('\n')
+  const lines = String(text ?? '').split('\n')
   let width = 1
   lines.forEach((line) => {
     width = Math.max(width, ctx.measureText(line).width)
@@ -542,6 +612,114 @@ function measureTextSize(text, style) {
   return {
     width: Math.max(1, Math.ceil(width)),
     height: Math.max(1, Math.ceil(lines.length * style.fontSize * 1.25)),
+  }
+}
+
+function measureWrappedTextHeight(text, style, maxWidth) {
+  const value = String(text ?? '')
+  const width = Math.max(1, Number(maxWidth) || 1)
+  if (typeof document === 'undefined' || !document.body) {
+    const lines = value.split('\n')
+    return Math.max(1, Math.ceil(lines.length * style.fontSize * 1.25))
+  }
+  const weight = style.fontWeight >= 600 ? 700 : 400
+  const el = document.createElement('div')
+  el.style.position = 'fixed'
+  el.style.left = '-99999px'
+  el.style.top = '0'
+  el.style.visibility = 'hidden'
+  el.style.pointerEvents = 'none'
+  el.style.boxSizing = 'border-box'
+  el.style.width = `${width}px`
+  el.style.margin = '0'
+  el.style.padding = '0'
+  el.style.whiteSpace = 'pre-wrap'
+  el.style.overflowWrap = 'anywhere'
+  el.style.wordBreak = 'break-word'
+  el.style.lineHeight = '1.25'
+  el.style.fontFamily = style.fontFamily
+  el.style.fontSize = `${style.fontSize}px`
+  el.style.fontWeight = String(weight)
+  el.style.fontStyle = style.fontStyle || 'normal'
+  el.textContent = value || ' '
+  document.body.appendChild(el)
+  const height = el.scrollHeight || el.getBoundingClientRect().height
+  el.remove()
+  return Math.max(1, Math.ceil(height))
+}
+
+function fitFontSizeToBox(text, style, width, height, preferredSize) {
+  const value = String(text ?? '')
+  const w = Math.max(1, Number(width) || 1)
+  const h = Math.max(1, Number(height) || 1)
+  const upper = Math.floor(Math.min(400, Math.max(8, Number(preferredSize) || 24)))
+  const fits = (size) =>
+    measureWrappedTextHeight(value, { ...style, fontSize: size }, w) <= h + 0.5
+  let lo = 8
+  let hi = upper
+  let best = 8
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2)
+    if (fits(mid)) {
+      best = mid
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  return best
+}
+
+function fitTextLayer(source, text, canvas) {
+  const style = { ...DEFAULT_TEXT_STYLE, ...(source?.style || {}) }
+  const cur = { ...DEFAULT_TRANSFORM, ...(source?.transform || {}) }
+  const cw = Math.max(1, canvas?.width || DEFAULT_CANVAS.width)
+  const ch = Math.max(1, canvas?.height || DEFAULT_CANVAS.height)
+  const value = text && String(text).trim() ? String(text) : ' '
+  const auto = source?.type === 'text' && source?.autoSize === true
+  const natural = measureTextSize(value, style)
+  let width = Math.max(MIN_SOURCE_SIZE, Math.round(cur.width || natural.width))
+  let height = Math.max(MIN_SOURCE_SIZE, Math.round(cur.height || natural.height))
+  let x = cur.x
+  let y = cur.y
+
+  if (auto) {
+    const targetW = Math.max(
+      MIN_SOURCE_SIZE,
+      Math.min(cw, Math.ceil(natural.width)),
+    )
+    const centerX = cur.x + (cur.width || 0) / 2
+    x = centerX - targetW / 2
+    if (x < 0) x = 0
+    if (x + targetW > cw) x = Math.max(0, cw - targetW)
+    const neededH =
+      natural.width > targetW
+        ? measureWrappedTextHeight(value, style, targetW)
+        : natural.height
+    width = targetW
+    height = Math.max(MIN_SOURCE_SIZE, Math.ceil(neededH))
+  } else {
+    const neededH = measureWrappedTextHeight(value, style, width)
+    if (neededH > height + 0.5) {
+      height = Math.max(
+        MIN_SOURCE_SIZE,
+        Math.ceil(Math.max(neededH, style.fontSize * 1.25)),
+      )
+    }
+  }
+
+  if (height > cur.height && y + height > ch) {
+    y = Math.max(0, ch - height)
+  }
+
+  return {
+    autoSize: auto,
+    transform: {
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.round(width),
+      height: Math.round(height),
+    },
   }
 }
 
@@ -925,6 +1103,308 @@ function applyChatTheme(url, theme) {
   }
 }
 
+function AvatarPicker({ value, onChange, compact = false }) {
+  const [urlDraft, setUrlDraft] = useState(value?.id === 'custom' ? value.url || '' : '')
+
+  const pickPreset = (preset) =>
+    onChange({
+      id: preset.id,
+      name: preset.name,
+      url: preset.url,
+      fallbackUrl: preset.fallbackUrl,
+    })
+
+  const customUrl = urlDraft.trim()
+  const urlOk = /^https?:\/\/\S+$/i.test(customUrl)
+  const applyCustom = () => {
+    if (!urlOk) return
+    let name = 'Custom avatar'
+    try {
+      const u = new URL(customUrl)
+      const file = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '')
+      if (file) name = file.replace(/\.(vrm|glb)$/i, '') || name
+    } catch (e) {}
+    onChange({ id: 'custom', name, url: customUrl })
+  }
+
+  return (
+    <>
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 1,
+          mt: 1,
+        }}
+      >
+        {AVATAR_PRESETS.map((preset) => {
+          const selected = value?.id === preset.id
+          return (
+            <Box
+              key={preset.id}
+              component="button"
+              type="button"
+              aria-pressed={selected}
+              aria-label={`${preset.name} (${preset.subtitle})`}
+              data-avatar-preset={preset.id}
+              onClick={() => pickPreset(preset)}
+              sx={{
+                p: 0,
+                border: '1px solid',
+                borderColor: selected ? '#90caf9' : 'rgba(255, 255, 255, 0.14)',
+                borderRadius: 1.5,
+                bgcolor: selected ? 'rgba(59, 88, 117, 0.55)' : 'rgba(255, 255, 255, 0.04)',
+                color: '#ffffff',
+                cursor: 'pointer',
+                overflow: 'hidden',
+                font: 'inherit',
+                textAlign: 'left',
+                '&:hover': { borderColor: selected ? '#90caf9' : 'rgba(255, 255, 255, 0.45)' },
+                '&:focus-visible': { outline: '2px solid #90caf9', outlineOffset: 1 },
+              }}
+            >
+              <Box
+                component="img"
+                src={preset.thumb}
+                alt=""
+                draggable={false}
+                sx={{
+                  width: '100%',
+                  height: compact ? 72 : 108,
+                  display: 'block',
+                  objectFit: 'cover',
+                  objectPosition: 'center top',
+                  bgcolor: '#191b24',
+                }}
+              />
+              <Box sx={{ px: 0.75, py: 0.5 }}>
+                <Box sx={{ fontSize: compact ? 10 : 11, fontWeight: 600, lineHeight: 1.2 }}>
+                  {preset.name}
+                </Box>
+                <Box
+                  sx={{
+                    fontSize: compact ? 8.5 : 9.5,
+                    color: 'rgba(255, 255, 255, 0.55)',
+                    lineHeight: 1.25,
+                  }}
+                >
+                  {preset.subtitle}
+                </Box>
+              </Box>
+            </Box>
+          )
+        })}
+      </Box>
+      <Box sx={{ display: 'flex', gap: 0.75, mt: 1.25, alignItems: 'flex-start' }}>
+        <TextField
+          size="small"
+          fullWidth
+          label="Custom VRM URL"
+          placeholder="https://example.com/avatar.vrm"
+          value={urlDraft}
+          onChange={(e) => setUrlDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              applyCustom()
+            }
+          }}
+          sx={{ '& .MuiInputBase-input': { fontSize: 11.5 } }}
+        />
+        <Button
+          variant={value?.id === 'custom' ? 'contained' : 'outlined'}
+          size="small"
+          disabled={!urlOk}
+          onClick={applyCustom}
+          sx={{ mt: 0.25, flexShrink: 0, textTransform: 'none', fontSize: 11, minWidth: 62 }}
+        >
+          {value?.id === 'custom' ? 'Use' : 'Load'}
+        </Button>
+      </Box>
+      {value?.id === 'custom' && value?.url && (
+        <Box sx={{ fontSize: 10, color: '#90caf9', mt: 0.5, wordBreak: 'break-all' }}>
+          Using custom model: {value.name}
+        </Box>
+      )}
+    </>
+  )
+}
+
+function AvatarViewControls({ value, onChange, compact = false }) {
+  const v = normalizeAvatarView(value)
+  const set = (patch) => onChange(normalizeAvatarView({ ...v, ...patch }))
+  const changed =
+    v.framing !== DEFAULT_AVATAR_VIEW.framing ||
+    v.zoom !== DEFAULT_AVATAR_VIEW.zoom ||
+    v.offsetX !== DEFAULT_AVATAR_VIEW.offsetX ||
+    v.offsetY !== DEFAULT_AVATAR_VIEW.offsetY ||
+    v.turn !== DEFAULT_AVATAR_VIEW.turn
+  const labelSx = {
+    fontSize: compact ? 10 : 10.5,
+    color: 'rgba(255, 255, 255, 0.65)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  }
+  const valueSx = {
+    fontSize: compact ? 10 : 10.5,
+    textAlign: 'right',
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontVariantNumeric: 'tabular-nums',
+  }
+  const rows = [
+    {
+      key: 'zoom',
+      label: 'Zoom',
+      min: 0.5,
+      max: 3,
+      step: 0.05,
+      value: v.zoom,
+      display: `${Math.round(v.zoom * 100)}%`,
+      aria: 'Avatar zoom',
+    },
+    {
+      key: 'offsetX',
+      label: 'Horizontal',
+      min: -100,
+      max: 100,
+      step: 5,
+      value: v.offsetX,
+      display: `${v.offsetX}%`,
+      aria: 'Avatar horizontal position',
+    },
+    {
+      key: 'offsetY',
+      label: 'Vertical',
+      min: -100,
+      max: 100,
+      step: 5,
+      value: v.offsetY,
+      display: `${v.offsetY}%`,
+      aria: 'Avatar vertical position',
+    },
+    {
+      key: 'turn',
+      label: 'Turn',
+      min: -180,
+      max: 180,
+      step: 5,
+      value: v.turn,
+      display: `${v.turn}°`,
+      aria: 'Avatar turn',
+    },
+  ]
+
+  return (
+    <Box data-avatar-view-controls="" sx={{ mt: 1 }}>
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          mb: 0.5,
+        }}
+      >
+        <Box sx={{ fontSize: compact ? 9.5 : 10, color: 'rgba(255, 255, 255, 0.5)' }}>
+          Positive Horizontal moves the avatar right; positive Vertical moves it up.
+        </Box>
+        {changed && (
+          <Button
+            size="small"
+            onClick={() => onChange({ ...DEFAULT_AVATAR_VIEW })}
+            data-avatar-view-reset=""
+            sx={{
+              minWidth: 0,
+              px: 0.5,
+              py: 0,
+              ml: 1,
+              textTransform: 'none',
+              fontSize: 10,
+              flexShrink: 0,
+            }}
+          >
+            Reset
+          </Button>
+        )}
+      </Box>
+      <ToggleButtonGroup
+        exclusive
+        fullWidth
+        size="small"
+        value={v.framing}
+        onChange={(_, next) => {
+          if (next) set({ framing: next })
+        }}
+        aria-label="Avatar framing"
+        sx={{
+          '& .MuiToggleButton-root': {
+            textTransform: 'none',
+            fontSize: compact ? 9.5 : 10,
+            lineHeight: 1.2,
+            py: 0.375,
+            px: 0.25,
+            borderColor: 'rgba(255, 255, 255, 0.16)',
+            color: 'rgba(255, 255, 255, 0.72)',
+            '&.Mui-selected': {
+              color: '#ffffff',
+              bgcolor: 'rgba(59, 88, 117, 0.75)',
+              borderColor: '#90caf9',
+            },
+            '&.Mui-selected:hover': { bgcolor: 'rgba(59, 88, 117, 0.9)' },
+          },
+        }}
+      >
+        {AVATAR_FRAMINGS.map((f) => (
+          <ToggleButton
+            key={f.id}
+            value={f.id}
+            data-avatar-framing={f.id}
+            aria-label={`${f.label} framing`}
+          >
+            {f.label}
+          </ToggleButton>
+        ))}
+      </ToggleButtonGroup>
+      <Box sx={{ display: 'grid', rowGap: 0.25, mt: 0.75 }}>
+        {rows.map((row) => (
+          <Box
+            key={row.key}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: '64px minmax(0, 1fr) 42px',
+              alignItems: 'center',
+              columnGap: 1,
+            }}
+          >
+            <Box component="span" sx={labelSx}>
+              {row.label}
+            </Box>
+            <Slider
+              size="small"
+              min={row.min}
+              max={row.max}
+              step={row.step}
+              value={row.value}
+              onChange={(_, next) => set({ [row.key]: next })}
+              aria-label={row.aria}
+              data-avatar-slider={row.key}
+              sx={{ py: 0.5 }}
+            />
+            <Box component="span" sx={valueSx}>
+              {row.display}
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  )
+}
+
+const avatarPreviewBoxSx = {
+  ...previewBoxSx,
+  background: 'radial-gradient(circle at 50% 35%, #2b2f3d 0%, #14161c 72%)',
+}
+
 function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [stream, setStream] = useState(null)
   const [error, setError] = useState('')
@@ -933,7 +1413,12 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
   const [chatTheme, setChatTheme] = useState('dark')
   const [dropActive, setDropActive] = useState(false)
   const [text, setText] = useState('')
-  const [textStyle, setTextStyle] = useState(DEFAULT_TEXT_STYLE)
+  const [textStyle, setTextStyle] = useState(() => ({ ...(type === 'captions' ? CAPTION_TEXT_STYLE : DEFAULT_TEXT_STYLE) }))
+  const [avatar, setAvatar] = useState(() => {
+    const preset = AVATAR_PRESETS[0]
+    return { id: preset.id, name: preset.name, url: preset.url, fallbackUrl: preset.fallbackUrl }
+  })
+  const [avatarView, setAvatarView] = useState(() => ({ ...DEFAULT_AVATAR_VIEW }))
   const [naturalSize, setNaturalSize] = useState(null)
   const [sizeTouched, setSizeTouched] = useState(false)
   const [width, setWidth] = useState('')
@@ -962,6 +1447,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     } else if (type === 'captions') {
       setWidth('840')
       setHeight('200')
+    } else if (type === 'avatar') {
+      setWidth('480')
+      setHeight('640')
     } else if (type === 'browser' || type === 'chat') {
       setWidth('800')
       setHeight('600')
@@ -1149,9 +1637,11 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         ? text.trim().length > 0
         : type === 'captions'
           ? apiKey.trim().length > 0
-          : isBrowser
-            ? url.trim().length > 0 && sizeOk
-            : Boolean(file) && sizeOk
+          : type === 'avatar'
+            ? Boolean(avatar?.url)
+            : isBrowser
+              ? url.trim().length > 0 && sizeOk
+              : Boolean(file) && sizeOk
 
   const commit = () => {
     if (!canAdd) return
@@ -1181,6 +1671,20 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         transform: {
           width: Number(width) || size.width || 640,
           height: Number(height) || size.height || 360,
+        },
+      })
+    } else if (type === 'avatar') {
+      committed.current = true
+      onAdd({
+        type,
+        name: avatar.name || 'VTuber avatar',
+        avatarId: avatar.id || 'custom',
+        avatarUrl: avatar.url,
+        ...(avatar.fallbackUrl ? { avatarFallbackUrl: avatar.fallbackUrl } : {}),
+        avatarView: normalizeAvatarView(avatarView),
+        transform: {
+          width: Number(width) || 480,
+          height: Number(height) || 640,
         },
       })
     } else if (type === 'chat') {
@@ -1214,6 +1718,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         name: defaultTextName,
         text,
         style: textStyle,
+        autoSize: true,
         transform: measureTextSize(text, textStyle),
       })
     } else if (type === 'captions') {
@@ -1587,6 +2092,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
                   lineHeight: 1.25,
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
+                  textAlign: 'center',
                 }}
               >
                 Captions will appear here.
@@ -1627,6 +2133,43 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
               value={textStyle}
               onChange={(patch) => setTextStyle((s) => ({ ...s, ...patch }))}
             />
+          </>
+        )}
+        {type === 'avatar' && (
+          <>
+            <Box sx={sectionLabelSx}>Preview</Box>
+            <Box sx={{ ...avatarPreviewBoxSx, height: 200 }}>
+              {avatar?.url ? (
+                <AvatarCanvas
+                  url={avatar.url}
+                  fallbackUrl={avatar.fallbackUrl}
+                  view={avatarView}
+                  compact
+                />
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  Pick an avatar model below.
+                </Box>
+              )}
+            </Box>
+            <Box sx={sectionLabelSx}>VRoid presets</Box>
+            <AvatarPicker value={avatar} onChange={setAvatar} />
+            <Box sx={sectionLabelSx}>Framing &amp; position</Box>
+            <AvatarViewControls value={avatarView} onChange={setAvatarView} />
+            <Box
+              sx={{
+                fontSize: 10.5,
+                color: 'rgba(255, 255, 255, 0.55)',
+                mt: 1,
+                lineHeight: 1.45,
+              }}
+            >
+              VRoidPreset A–C are the sample models pixiv publishes as downloadable VRM
+              files. The avatar renders live in 3D with a transparent background, idle
+              motion, blinking, and cursor look-at. Pick full body, upper body, bust, or
+              head framing and fine-tune position, zoom, and turn. You can also load any
+              custom VRM URL.
+            </Box>
           </>
         )}
         {type !== 'text' && (
@@ -1705,6 +2248,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [text, setText] = useState(source.text || '')
   const [textStyle, setTextStyle] = useState({
     ...DEFAULT_TEXT_STYLE,
+    ...(source.type === 'captions' ? CAPTION_TEXT_STYLE : {}),
     ...(source.style || {}),
   })
   const [newStream, setNewStream] = useState(null)
@@ -1731,6 +2275,24 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [apiKey, setApiKey] = useState(source.apiKey || '')
   const [captionLanguage, setCaptionLanguage] = useState(source.language || 'auto')
   const [captionWindow, setCaptionWindow] = useState(String(source.captionWindow || 5))
+  const [avatar, setAvatar] = useState(() => {
+    const preset = avatarPresetForSource(source)
+    if (preset) {
+      return {
+        id: preset.id,
+        name: preset.name,
+        url: preset.url,
+        fallbackUrl: preset.fallbackUrl,
+      }
+    }
+    return {
+      id: source.avatarId || 'custom',
+      name: 'Custom avatar',
+      url: source.avatarUrl || '',
+      fallbackUrl: source.avatarFallbackUrl || '',
+    }
+  })
+  const [avatarView, setAvatarView] = useState(() => normalizeAvatarView(source.avatarView))
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -1742,6 +2304,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const isFile =
     source.type === 'image' || source.type === 'video' || source.type === 'audio'
   const isCaption = source.type === 'captions'
+  const isAvatar = source.type === 'avatar'
   const isText = source.type === 'text' || isCaption
   const activeStream = newStream || source.stream || null
   const activeHasVideo = Boolean(
@@ -1771,7 +2334,8 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const valid =
     name.trim().length > 0 &&
     fieldsOk &&
-    (source.type !== 'text' || text.trim().length > 0)
+    (source.type !== 'text' || text.trim().length > 0) &&
+    (!isAvatar || Boolean(avatar?.url))
 
   const setField = (key) => (e) => {
     if (key === 'width' || key === 'height') setSizeTouched(true)
@@ -1779,7 +2343,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   }
 
   const applyTextSize = (nextText, nextStyle) => {
-    if (sizeTouched || !nextText.trim()) return
+    if (isCaption || sizeTouched || !nextText.trim()) return
     const m = measureTextSize(nextText, nextStyle)
     setValues((v) => ({ ...v, width: String(m.width), height: String(m.height) }))
   }
@@ -1880,11 +2444,18 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     if (isText) {
       patch.text = text
       patch.style = textStyle
+      if (sizeTouched) patch.autoSize = false
     }
     if (isCaption) {
       patch.apiKey = apiKey.trim()
       patch.language = captionLanguage
       patch.captionWindow = Number(captionWindow) || 5
+    }
+    if (isAvatar && avatar?.url) {
+      patch.avatarId = avatar.id || 'custom'
+      patch.avatarUrl = avatar.url
+      patch.avatarFallbackUrl = avatar.fallbackUrl || ''
+      patch.avatarView = normalizeAvatarView(avatarView)
     }
     if (source.type === 'video' || source.type === 'audio') {
       patch.loop = mediaLoop
@@ -1986,7 +2557,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                 </Box>
               ) : (
                 <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
-                  No text yet.
+                  {isCaption ? 'Captions will appear here.' : 'No text yet.'}
                 </Box>
               )}
             </Box>
@@ -2329,6 +2900,28 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                 <MenuItem value="light">Light</MenuItem>
               </Select>
             )}
+          </>
+        )}
+        {isAvatar && (
+          <>
+            <Box sx={sectionLabelSx}>Avatar</Box>
+            <Box sx={{ ...avatarPreviewBoxSx, height: 160 }}>
+              {avatar?.url ? (
+                <AvatarCanvas
+                  url={avatar.url}
+                  fallbackUrl={avatar.fallbackUrl}
+                  view={avatarView}
+                  compact
+                />
+              ) : (
+                <Box sx={{ color: 'rgba(255, 255, 255, 0.4)', fontSize: 12 }}>
+                  No avatar model selected.
+                </Box>
+              )}
+            </Box>
+            <AvatarPicker value={avatar} onChange={setAvatar} compact />
+            <Box sx={sectionLabelSx}>Framing &amp; position</Box>
+            <AvatarViewControls value={avatarView} onChange={setAvatarView} compact />
           </>
         )}
         <Box sx={sectionLabelSx}>Position</Box>
@@ -2730,7 +3323,8 @@ function PanelToolbar({
             sources.map((source, index) => {
               const hasThumb =
                 (source.stream && source.type !== 'mic') ||
-                (source.url && (source.type === 'image' || source.type === 'video'))
+                (source.url && (source.type === 'image' || source.type === 'video')) ||
+                (source.type === 'avatar' && Boolean(avatarPresetForSource(source)?.thumb))
               const dragging = drag?.id === source.id
               const showTop =
                 drag && !dragging && drag.dropIndex === index
@@ -3193,6 +3787,7 @@ const PREVIEW_HANDLES = [
 
 function PreviewSource({
   source,
+  canvas,
   scale,
   selected,
   zIndex,
@@ -3203,12 +3798,18 @@ function PreviewSource({
   editing,
   onStartEdit,
   onCommitText,
+  onCancelEdit,
+  onLiveEdit,
   onUpdateSource,
 }) {
   const onUpdateSourceRef = useRef(onUpdateSource)
   useEffect(() => {
     onUpdateSourceRef.current = onUpdateSource
   }, [onUpdateSource])
+  const cancelEditRef = useRef(false)
+  useEffect(() => {
+    if (editing) cancelEditRef.current = false
+  }, [editing])
 
   useEffect(() => {
     if (source.type !== 'captions') return
@@ -3241,7 +3842,41 @@ function PreviewSource({
   const crop = t.crop || { left: 0, right: 0, top: 0, bottom: 0 }
   const contentW = t.width + crop.left + crop.right
   const contentH = t.height + crop.top + crop.bottom
-  const textStyle = { ...DEFAULT_TEXT_STYLE, ...(source.style || {}) }
+  const textStyle = {
+    ...DEFAULT_TEXT_STYLE,
+    ...(source.type === 'captions' ? CAPTION_TEXT_STYLE : {}),
+    ...(source.style || {}),
+  }
+  const isCaption = source.type === 'captions'
+  const captionEmpty = isCaption && !String(source.text || '').trim()
+  const captionInnerRef = useRef(null)
+  const [captionScale, setCaptionScale] = useState(1)
+  useEffect(() => {
+    if (!isCaption) {
+      if (captionScale !== 1) setCaptionScale(1)
+      return
+    }
+    if (captionEmpty) {
+      if (captionScale !== 1) setCaptionScale(1)
+      return
+    }
+    const inner = captionInnerRef.current
+    const box = inner?.parentElement
+    if (!inner || !box) return
+    const availH = box.clientHeight || t.height || 1
+    const contentHeight = inner.offsetHeight || inner.scrollHeight || 1
+    const next = Math.min(1, availH / Math.max(1, contentHeight))
+    const clamped = Math.max(0.3, Math.round(next * 100) / 100)
+    if (Math.abs(clamped - captionScale) > 0.01) setCaptionScale(clamped)
+  }, [
+    isCaption,
+    captionEmpty,
+    source.text,
+    source.style,
+    t.width,
+    t.height,
+    captionScale,
+  ])
   const handleSize = 10 / scale
   const borderW = 2 / scale
   const rotateOffset = 24 / scale
@@ -3318,9 +3953,26 @@ function PreviewSource({
           e.target.setSelectionRange(len, len)
         }}
         onPointerDown={(e) => e.stopPropagation()}
-        onBlur={(e) => onCommitText(e.target.value)}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onInput={(e) => onLiveEdit?.(e.target.value)}
+        onBlur={(e) => {
+          if (cancelEditRef.current) {
+            cancelEditRef.current = false
+            onCancelEdit?.()
+            return
+          }
+          onCommitText(e.target.value)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            cancelEditRef.current = true
+            e.target.blur()
+            return
+          }
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
             e.stopPropagation()
             e.target.blur()
           }
@@ -3329,6 +3981,7 @@ function PreviewSource({
           width: '100%',
           height: '100%',
           boxSizing: 'border-box',
+          display: 'block',
           ...textStyle,
           lineHeight: 1.25,
           whiteSpace: 'pre-wrap',
@@ -3343,12 +3996,70 @@ function PreviewSource({
           caretColor: '#ffffff',
           resize: 'none',
           overflow: 'hidden',
-          display: 'block',
           pointerEvents: 'auto',
         }}
       />
     )
-  } else if (source.type === 'text' || source.type === 'captions') {
+  } else if (isCaption) {
+    if (captionEmpty) {
+      content = (
+        <Box
+          data-preview-caption-placeholder
+          sx={{
+            width: '100%',
+            height: '100%',
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            px: 1,
+            color: 'rgba(255, 255, 255, 0.45)',
+            fontSize: Math.min(16, Math.max(10, textStyle.fontSize * 0.5)),
+            fontStyle: 'italic',
+            fontFamily: textStyle.fontFamily,
+            textAlign: 'center',
+            lineHeight: 1.3,
+            userSelect: 'none',
+          }}
+        >
+          Subtitle area — captions will appear here
+        </Box>
+      )
+    } else {
+      content = (
+        <Box
+          sx={{
+            width: '100%',
+            height: '100%',
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            overflow: 'hidden',
+          }}
+        >
+          <Box
+            ref={captionInnerRef}
+            data-preview-text
+            data-preview-caption-text
+            sx={{
+              width: '100%',
+              boxSizing: 'border-box',
+              ...textStyle,
+              lineHeight: 1.25,
+              whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              wordBreak: 'break-word',
+              transform: `scale(${captionScale})`,
+              transformOrigin: 'center center',
+            }}
+          >
+            {source.text}
+          </Box>
+        </Box>
+      )
+    }
+  } else if (source.type === 'text') {
     content = (
       <Box
         data-preview-text
@@ -3356,6 +4067,7 @@ function PreviewSource({
           width: '100%',
           height: '100%',
           boxSizing: 'border-box',
+          display: 'block',
           ...textStyle,
           lineHeight: 1.25,
           whiteSpace: 'pre-wrap',
@@ -3386,6 +4098,15 @@ function PreviewSource({
     )
   } else if (source.type === 'mic') {
     content = audioBadge
+  } else if (source.type === 'avatar' && source.avatarUrl) {
+    content = (
+      <AvatarCanvas
+        url={source.avatarUrl}
+        fallbackUrl={source.avatarFallbackUrl}
+        view={source.avatarView}
+        label={source.name || 'VTuber avatar'}
+      />
+    )
   } else if (source.url && source.type === 'image') {
     content = (
       <Box
@@ -3561,7 +4282,7 @@ function PreviewSource({
               pointerEvents: 'none',
             }}
           />
-          <Hint title="Drag to rotate">
+          <Hint title="Drag to rotate · Shift snaps to 15°">
             <Box
               data-handle="rotate"
               onPointerDown={(e) => onRotateStart(e, source)}
@@ -3582,7 +4303,7 @@ function PreviewSource({
             />
           </Hint>
           {PREVIEW_HANDLES.map((h) => (
-            <Hint key={h.id} title="Drag to resize">
+            <Hint key={h.id} title="Drag to resize · Shift keeps aspect ratio">
               <Box
                 data-handle={h.id}
                 onPointerDown={(e) => onResizeStart(e, source, h)}
@@ -3694,7 +4415,9 @@ function Preview({
     setRenameId(null)
   }
 
-  const applyTransform = (id, transform) => {
+  const editStartRef = useRef(null)
+
+  const applyTransform = (id, transform, extra = {}) => {
     if (!scene) return
     const source = scene.sources.find((s) => s.id === id)
     const patch = {
@@ -3717,19 +4440,14 @@ function Preview({
           : { left: 0, right: 0, top: 0, bottom: 0 },
       },
     }
-    if (
-      source &&
-      (source.type === 'text' || source.type === 'captions') &&
-      source.style?.fontSize
-    ) {
-      const oldHeight = source.transform?.height || 1
-      const ratio = transform.height / oldHeight
-      if (Number.isFinite(ratio) && ratio > 0 && Math.abs(ratio - 1) > 0.001) {
+    if (source && (source.type === 'text' || source.type === 'captions')) {
+      if (extra.fontSize !== undefined && Number.isFinite(extra.fontSize)) {
         patch.style = {
-          ...source.style,
-          fontSize: Math.max(8, Math.round(source.style.fontSize * ratio)),
+          ...(source.style || {}),
+          fontSize: Math.max(8, Math.round(extra.fontSize)),
         }
       }
+      if (extra.manualResize) patch.autoSize = false
     }
     onUpdateSource(scene.id, id, patch)
   }
@@ -3740,12 +4458,22 @@ function Preview({
       const d = dragRef.current
       if (!d) return
       if (d.mode === 'move') {
-        const factor = ev.shiftKey ? 0.2 : 1
-        applyTransform(d.id, {
-          ...d.start,
-          x: d.start.x + ((ev.clientX - d.startX) * factor) / d.scale,
-          y: d.start.y + ((ev.clientY - d.startY) * factor) / d.scale,
-        })
+        const factor = ev.altKey ? 0.25 : 1
+        d.accX = (d.accX || 0) + ((ev.clientX - d.lastX) * factor) / d.scale
+        d.accY = (d.accY || 0) + ((ev.clientY - d.lastY) * factor) / d.scale
+        d.lastX = ev.clientX
+        d.lastY = ev.clientY
+        let nx = d.start.x + d.accX
+        let ny = d.start.y + d.accY
+        if (ev.shiftKey) {
+          const dx = nx - d.start.x
+          const dy = ny - d.start.y
+          if (Math.abs(dx) >= Math.abs(dy)) ny = d.start.y
+          else nx = d.start.x
+        }
+        d.curX = nx
+        d.curY = ny
+        applyTransform(d.id, { ...d.start, x: nx, y: ny })
       } else if (d.mode === 'resize') {
         const rad = (d.start.rotation * Math.PI) / 180
         const cos = Math.cos(rad)
@@ -3795,11 +4523,11 @@ function Preview({
           })
           return
         }
-        let sx = d.handle.sx
-        let sy = d.handle.sy
+        const sx = d.handle.sx
+        const sy = d.handle.sy
         let w
         let h
-        if (d.uniform && !ev.shiftKey) {
+        if (ev.shiftKey) {
           let s
           if (sx !== 0 && sy !== 0) {
             const relU = (sx * du) / w0
@@ -3810,14 +4538,10 @@ function Preview({
           } else {
             s = 1 + (sy * dv) / h0
           }
-          s = Math.max(MIN_SOURCE_SIZE / Math.min(w0, h0), s)
-          w = w0 * s
-          h = h0 * s
+          s = Math.max(MIN_SOURCE_SIZE / Math.max(1, Math.min(w0, h0)), s)
+          w = Math.max(MIN_SOURCE_SIZE, w0 * s)
+          h = Math.max(MIN_SOURCE_SIZE, h0 * s)
         } else {
-          if (!ev.shiftKey && sx !== 0 && sy !== 0) {
-            if (Math.abs(du) >= Math.abs(dv)) sy = 0
-            else sx = 0
-          }
           w = Math.max(MIN_SOURCE_SIZE, w0 + sx * du)
           h = Math.max(MIN_SOURCE_SIZE, h0 + sy * dv)
         }
@@ -3833,13 +4557,30 @@ function Preview({
           h0 / 2 +
           (sin * sx * dw) / 2 +
           (cos * sy * dh) / 2
-        applyTransform(d.id, {
-          ...d.start,
-          x: cx - w / 2,
-          y: cy - h / 2,
-          width: w,
-          height: h,
-        })
+        let finalH = h
+        let fontSize
+        if (d.scaleText) {
+          const fitStyle = { ...(d.startStyle || {}), fontSize: d.startFontSize || 24 }
+          const widthOnly = sx !== 0 && sy === 0 && !ev.shiftKey
+          if (widthOnly) {
+            const needed = measureWrappedTextHeight(d.text || ' ', fitStyle, w)
+            finalH = Math.max(MIN_SOURCE_SIZE, Math.ceil(needed))
+          } else {
+            const preferred = (d.startFontSize || 24) * (h0 > 0 ? h / h0 : 1)
+            fontSize = fitFontSizeToBox(d.text || ' ', fitStyle, w, h, preferred)
+          }
+        }
+        applyTransform(
+          d.id,
+          {
+            ...d.start,
+            x: cx - w / 2,
+            y: cy - finalH / 2,
+            width: w,
+            height: finalH,
+          },
+          { fontSize, manualResize: true },
+        )
       } else if (d.mode === 'rotate') {
         const rect = canvasRef.current?.getBoundingClientRect()
         if (!rect) return
@@ -3848,6 +4589,7 @@ function Preview({
         const angle = Math.atan2(py, px)
         let deg = d.start.rotation + ((angle - d.startAngle) * 180) / Math.PI
         deg = (((deg + 180) % 360) + 360) % 360 - 180
+        if (ev.shiftKey) deg = Math.round(deg / 15) * 15
         applyTransform(d.id, { ...d.start, rotation: deg })
       }
     }
@@ -3879,6 +4621,10 @@ function Preview({
       startX: e.clientX,
       startY: e.clientY,
       scale,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      accX: 0,
+      accY: 0,
     })
   }
 
@@ -3897,7 +4643,10 @@ function Preview({
       id: source.id,
       start,
       handle,
-      uniform: true,
+      scaleText: source.type === 'text',
+      startFontSize: source.style?.fontSize,
+      startStyle: { ...DEFAULT_TEXT_STYLE, ...(source.style || {}) },
+      text: source.text || '',
       startX: e.clientX,
       startY: e.clientY,
       scale,
@@ -3991,6 +4740,7 @@ function Preview({
                 <PreviewSource
                   key={source.id}
                   source={source}
+                  canvas={canvas}
                   scale={scale}
                   selected={selected}
                   zIndex={sources.length - index}
@@ -4000,11 +4750,38 @@ function Preview({
                   onContextMenu={(e) => openMenu(e, source)}
                   editing={editingTextId === source.id}
                   onStartEdit={(id) => {
+                    const target = scene.sources.find((s) => s.id === id) || source
                     onSelect(id)
+                    editStartRef.current = {
+                      id,
+                      transform: { ...(target.transform || {}) },
+                    }
                     setEditingTextId(id)
                   }}
+                  onLiveEdit={(text) => {
+                    if (!text.trim()) return
+                    const target = scene.sources.find((s) => s.id === source.id) || source
+                    const fit = fitTextLayer(target, text, canvas)
+                    onUpdateSource(scene.id, source.id, { transform: fit.transform })
+                  }}
                   onCommitText={(text) => {
-                    onUpdateSource(scene.id, source.id, { text })
+                    const target = scene.sources.find((s) => s.id === source.id) || source
+                    const nextText = text.trim() ? text : target.text || ''
+                    const fit = fitTextLayer(target, nextText, canvas)
+                    onUpdateSource(scene.id, source.id, {
+                      text: nextText,
+                      autoSize: fit.autoSize,
+                      transform: fit.transform,
+                    })
+                    editStartRef.current = null
+                    setEditingTextId(null)
+                  }}
+                  onCancelEdit={() => {
+                    const start = editStartRef.current
+                    if (start) {
+                      onUpdateSource(scene.id, start.id, { transform: start.transform })
+                    }
+                    editStartRef.current = null
                     setEditingTextId(null)
                   }}
                   onUpdateSource={(patch) => onUpdateSource(scene.id, source.id, patch)}
@@ -6066,8 +6843,22 @@ function BroadcastApp({ session, onSignOut }) {
   const addSource = (sceneId, source) => {
     const id = nextSourceId.current
     nextSourceId.current += 1
+    const c = canvasRef.current || DEFAULT_CANVAS
+    const raw = { ...DEFAULT_TRANSFORM, ...(source.transform || {}) }
+    const srcTransform = source.transform || {}
+    const hasX = srcTransform.x !== undefined && srcTransform.x !== null
+    const hasY = srcTransform.y !== undefined && srcTransform.y !== null
+    let x = raw.x
+    let y = raw.y
+    if (!hasX) x = Math.round((c.width - raw.width) / 2)
+    if (source.type === 'captions' && !hasY) {
+      y = Math.round(c.height - raw.height - Math.max(24, c.height * 0.06))
+    } else if (!hasY) {
+      y = Math.round((c.height - raw.height) / 2)
+    }
+    const transform = { ...raw, x: Math.round(x), y: Math.round(y) }
     updateSources(sceneId, (list) => [
-      { ...source, id, visible: source.visible !== false, locked: source.locked === true, transform: { ...DEFAULT_TRANSFORM, ...(source.transform || {}) } },
+      { ...source, id, visible: source.visible !== false, locked: source.locked === true, transform },
       ...list,
     ])
     return id
@@ -6191,8 +6982,12 @@ function BroadcastApp({ session, onSignOut }) {
   const aiPickSources = (args = {}) => {
     const sceneId = selectedSceneIdRef.current
     if (sceneId == null) return Promise.resolve({ ok: false, error: 'No scene is selected.' })
+    const validTypes = new Set(SOURCE_OPTIONS.map((o) => o.type))
+    const initial = Array.isArray(args?.types)
+      ? [...new Set(args.types.map((t) => String(t || '').toLowerCase()).filter((t) => validTypes.has(t)))]
+      : []
     return new Promise((resolve) => {
-      setSourcePicker({ initial: [], sceneId, resolve })
+      setSourcePicker({ initial, sceneId, resolve })
     })
   }
 
@@ -6201,31 +6996,204 @@ function BroadcastApp({ session, onSignOut }) {
 
   const aiGetState = () => {
     const sceneId = selectedSceneIdRef.current
-    const scene = scenesRef.current.find((s) => s.id === sceneId) || null
+    const allScenes = scenesRef.current || []
+    const scene = allScenes.find((s) => s.id === sceneId) || null
     const c = canvasRef.current || DEFAULT_CANVAS
     return {
       scene: scene ? { id: scene.id, name: scene.name } : null,
-      canvas: { width: c.width, height: c.height },
+      scenes: allScenes.map((s) => ({
+        id: s.id,
+        name: s.name,
+        sourceCount: s.sources.length,
+        selected: s.id === sceneId,
+      })),
+      canvas: { width: c.width, height: c.height, bg: c.bg || '#000000' },
       sources: scene
-        ? scene.sources.map((s, index) => ({
-            id: s.id,
-            layer: index + 1,
-            layerCount: scene.sources.length,
-            type: s.type,
-            name: s.name,
-            ...(s.type === 'text' || s.type === 'captions' ? { text: s.text || '' } : {}),
-            x: Math.round(s.transform?.x ?? 0),
-            y: Math.round(s.transform?.y ?? 0),
-            width: Math.round(s.transform?.width ?? 0),
-            height: Math.round(s.transform?.height ?? 0),
-            rotation: s.transform?.rotation ?? 0,
-            opacity: s.transform?.opacity ?? 100,
-            flipH: s.transform?.flipH === true,
-            flipV: s.transform?.flipV === true,
-            visible: s.visible !== false,
-            locked: s.locked === true,
-          }))
+        ? scene.sources.map((s, index) => {
+            const style = { ...DEFAULT_TEXT_STYLE, ...(s.style || {}) }
+            return {
+              id: s.id,
+              layer: index + 1,
+              layerCount: scene.sources.length,
+              type: s.type,
+              name: s.name,
+              ...(s.type === 'text' || s.type === 'captions'
+                ? {
+                    text: s.text || '',
+                    style: {
+                      fontFamily: style.fontFamily,
+                      fontSize: style.fontSize,
+                      fontWeight: style.fontWeight,
+                      fontStyle: style.fontStyle,
+                      color: style.color,
+                      textAlign: style.textAlign,
+                    },
+                  }
+                : {}),
+              ...(s.type === 'chat' ? { theme: s.theme || 'dark' } : {}),
+              x: Math.round(s.transform?.x ?? 0),
+              y: Math.round(s.transform?.y ?? 0),
+              width: Math.round(s.transform?.width ?? 0),
+              height: Math.round(s.transform?.height ?? 0),
+              rotation: s.transform?.rotation ?? 0,
+              opacity: s.transform?.opacity ?? 100,
+              flipH: s.transform?.flipH === true,
+              flipV: s.transform?.flipV === true,
+              visible: s.visible !== false,
+              locked: s.locked === true,
+            }
+          })
         : [],
+    }
+  }
+
+  const aiListScenes = () => {
+    const sceneId = selectedSceneIdRef.current
+    const allScenes = scenesRef.current || []
+    return {
+      ok: true,
+      selectedSceneId: sceneId,
+      scenes: allScenes.map((s) => ({
+        id: s.id,
+        name: s.name,
+        sourceCount: s.sources.length,
+        selected: s.id === sceneId,
+      })),
+    }
+  }
+
+  const aiAddScene = (args = {}) => {
+    const id = nextSceneId.current
+    nextSceneId.current += 1
+    const name = String(args.name || '').trim() || `Scene ${id}`
+    const nextScenes = [...(scenesRef.current || []), { id, name, sources: [] }]
+    scenesRef.current = nextScenes
+    setScenes(nextScenes)
+    setSelectedSceneId(id)
+    selectedSceneIdRef.current = id
+    setSelectedSourceId(null)
+    setActivePanel('scenes')
+    return {
+      ok: true,
+      id,
+      message: `Created scene "${name}" (id ${id}) and selected it.`,
+    }
+  }
+
+  const findSceneByArgs = (args = {}) => {
+    const allScenes = scenesRef.current || []
+    const rawId = args.id !== undefined && args.id !== null && args.id !== '' ? Number(args.id) : null
+    if (rawId !== null && Number.isFinite(rawId)) {
+      const byId = allScenes.find((s) => s.id === rawId)
+      if (byId) return byId
+    }
+    const name = String(args.name || '').trim().toLowerCase()
+    if (name) {
+      return (
+        allScenes.find((s) => s.name.trim().toLowerCase() === name) ||
+        allScenes.find((s) => s.name.trim().toLowerCase().includes(name)) ||
+        null
+      )
+    }
+    return null
+  }
+
+  const aiSelectScene = (args = {}) => {
+    const target = findSceneByArgs(args)
+    if (!target) {
+      const list = (scenesRef.current || []).map((s) => `${s.name} (id ${s.id})`).join(', ')
+      return { ok: false, error: `Scene not found. Available scenes: ${list}.` }
+    }
+    setSelectedSceneId(target.id)
+    selectedSceneIdRef.current = target.id
+    setSelectedSourceId(null)
+    setActivePanel('scenes')
+    return {
+      ok: true,
+      id: target.id,
+      message: `Selected scene "${target.name}" (id ${target.id}, ${target.sources.length} sources).`,
+    }
+  }
+
+  const aiRenameScene = (args = {}) => {
+    const allScenes = scenesRef.current || []
+    const rawId = args.id !== undefined && args.id !== null && args.id !== '' ? Number(args.id) : null
+    const target =
+      rawId !== null && Number.isFinite(rawId)
+        ? allScenes.find((s) => s.id === rawId)
+        : allScenes.find((s) => s.id === selectedSceneIdRef.current)
+    if (!target) return { ok: false, error: 'Scene not found. Call list_scenes for valid scene ids.' }
+    const name = String(args.name || args.newName || '').trim()
+    if (!name) return { ok: false, error: 'Provide a new scene name.' }
+    const nextScenes = allScenes.map((s) => (s.id === target.id ? { ...s, name } : s))
+    scenesRef.current = nextScenes
+    setScenes(nextScenes)
+    return {
+      ok: true,
+      id: target.id,
+      message: `Renamed scene "${target.name}" to "${name}" (id ${target.id}).`,
+    }
+  }
+
+  const aiDeleteScene = (args = {}) => {
+    const allScenes = scenesRef.current || []
+    if (allScenes.length <= 1) {
+      return { ok: false, error: 'Cannot delete the only remaining scene.' }
+    }
+    const rawId = args.id !== undefined && args.id !== null && args.id !== '' ? Number(args.id) : null
+    const target =
+      rawId !== null && Number.isFinite(rawId)
+        ? allScenes.find((s) => s.id === rawId)
+        : allScenes.find((s) => s.id === selectedSceneIdRef.current)
+    if (!target) return { ok: false, error: 'Scene not found. Call list_scenes for valid scene ids.' }
+    target.sources.forEach(releaseSource)
+    const nextScenes = allScenes.filter((s) => s.id !== target.id)
+    scenesRef.current = nextScenes
+    setScenes(nextScenes)
+    let nextSelected = selectedSceneIdRef.current
+    if (nextSelected === target.id) {
+      nextSelected = nextScenes[0]?.id ?? null
+      setSelectedSceneId(nextSelected)
+      selectedSceneIdRef.current = nextSelected
+      setSelectedSourceId(null)
+    }
+    const selected = nextScenes.find((s) => s.id === nextSelected)
+    return {
+      ok: true,
+      message: `Deleted scene "${target.name}" (id ${target.id}). Selected scene is now "${
+        selected?.name || 'none'
+      }".`,
+    }
+  }
+
+  const aiUpdateCanvas = (args = {}) => {
+    const cur = canvasRef.current || DEFAULT_CANVAS
+    const next = { ...cur }
+    const hasW = args.width !== undefined && args.width !== null && args.width !== ''
+    const hasH = args.height !== undefined && args.height !== null && args.height !== ''
+    if (hasW) {
+      const w = Number(args.width)
+      if (!Number.isFinite(w) || w < 100 || w > 7680) {
+        return { ok: false, error: 'Canvas width must be a number between 100 and 7680.' }
+      }
+      next.width = Math.round(w)
+    }
+    if (hasH) {
+      const h = Number(args.height)
+      if (!Number.isFinite(h) || h < 100 || h > 7680) {
+        return { ok: false, error: 'Canvas height must be a number between 100 and 7680.' }
+      }
+      next.height = Math.round(h)
+    }
+    if (typeof args.bg === 'string' && args.bg.trim()) next.bg = args.bg.trim()
+    if (!hasW && !hasH && next.bg === cur.bg) {
+      return { ok: false, error: 'Provide width, height, or bg to update the canvas.' }
+    }
+    canvasRef.current = next
+    setCanvas(next)
+    return {
+      ok: true,
+      message: `Canvas is now ${next.width}x${next.height} with background ${next.bg}.`,
     }
   }
 
@@ -6237,10 +7205,27 @@ function BroadcastApp({ session, onSignOut }) {
     const cw = c.width || 1920
     const ch = c.height || 1080
     const type = String(args.type || '').toLowerCase()
-    if (!['text', 'image', 'video', 'audio', 'browser', 'chat'].includes(type)) {
-      return { ok: false, error: 'Supported source types: text, image, video, audio, browser, chat.' }
+    if (!['text', 'image', 'video', 'audio', 'browser', 'chat', 'avatar'].includes(type)) {
+      return {
+        ok: false,
+        error: 'Supported source types: text, image, video, audio, browser, chat, avatar.',
+      }
     }
-    if (type !== 'text' && !String(args.url || '').trim()) {
+    let preset = null
+    if (type === 'avatar') {
+      preset = findAvatarPreset(args.avatar ?? args.preset ?? args.vroidPreset)
+      if (!preset && !String(args.url || '').trim()) {
+        preset = findAvatarPreset(args.name)
+      }
+      if (!preset && !String(args.url || '').trim()) {
+        return {
+          ok: false,
+          error:
+            'Unknown avatar preset. Use avatar "A", "B", or "C" (VRoidPreset A-C), or pass a full VRM url.',
+        }
+      }
+    }
+    if (type !== 'text' && type !== 'avatar' && !String(args.url || '').trim()) {
       return { ok: false, error: 'The url field is required for this source type.' }
     }
     const source = {
@@ -6249,7 +7234,23 @@ function BroadcastApp({ session, onSignOut }) {
     }
     if (type === 'text') {
       source.text = String(args.text ?? 'Text')
-      source.style = { ...DEFAULT_TEXT_STYLE }
+      source.style = applyAiTextStyle(DEFAULT_TEXT_STYLE, args)
+      source.autoSize = !(numOr(args.width, 0) && numOr(args.height, 0))
+    } else if (type === 'avatar') {
+      const url = String(args.url || '').trim() || preset?.url || ''
+      const usingPreset = Boolean(preset && url === preset.url)
+      source.name = String(args.name || '').trim() || preset?.name || 'VTuber avatar'
+      source.avatarId = usingPreset ? preset.id : 'custom'
+      source.avatarUrl = url
+      if (usingPreset) source.avatarFallbackUrl = preset.fallbackUrl
+      const viewArgs = args.avatarView && typeof args.avatarView === 'object' ? args.avatarView : {}
+      source.avatarView = normalizeAvatarView({
+        framing: viewArgs.framing ?? args.framing ?? args.avatarFraming,
+        zoom: viewArgs.zoom ?? args.zoom,
+        offsetX: viewArgs.offsetX ?? args.offsetX,
+        offsetY: viewArgs.offsetY ?? args.offsetY,
+        turn: viewArgs.turn ?? args.turn,
+      })
     } else {
       source.url = String(args.url).trim()
     }
@@ -6270,6 +7271,15 @@ function BroadcastApp({ session, onSignOut }) {
       const size = measureTextSize(source.text, source.style)
       if (!width) width = size.width
       if (!height) height = size.height
+    } else if (type === 'avatar') {
+      if (!width && !height) {
+        width = 480
+        height = 640
+      } else if (!width) {
+        width = Math.round((height * 3) / 4)
+      } else if (!height) {
+        height = Math.round((width * 4) / 3)
+      }
     } else {
       if (!width) width = Math.round(cw * 0.4)
       if (!height) height = Math.round((width * 9) / 16)
@@ -6308,31 +7318,56 @@ function BroadcastApp({ session, onSignOut }) {
       }
     }
     const cur = { ...DEFAULT_TRANSFORM, ...(target.transform || {}) }
-    const patch = {
-      transform: {
-        x: Math.round(numOr(args.x, cur.x)),
-        y: Math.round(numOr(args.y, cur.y)),
-        width: Math.max(10, Math.round(numOr(args.width, cur.width))),
-        height: Math.max(10, Math.round(numOr(args.height, cur.height))),
-        rotation: numOr(args.rotation, cur.rotation),
-        opacity: Math.min(100, Math.max(0, numOr(args.opacity, cur.opacity))),
-        flipH: args.flipH !== undefined ? Boolean(args.flipH) : Boolean(cur.flipH),
-        flipV: args.flipV !== undefined ? Boolean(args.flipV) : Boolean(cur.flipV),
-      },
+    const t = {
+      x: Math.round(numOr(args.x, cur.x)),
+      y: Math.round(numOr(args.y, cur.y)),
+      width: Math.max(10, Math.round(numOr(args.width, cur.width))),
+      height: Math.max(10, Math.round(numOr(args.height, cur.height))),
+      rotation: numOr(args.rotation, cur.rotation),
+      opacity: Math.min(100, Math.max(0, numOr(args.opacity, cur.opacity))),
+      flipH: args.flipH !== undefined ? Boolean(args.flipH) : Boolean(cur.flipH),
+      flipV: args.flipV !== undefined ? Boolean(args.flipV) : Boolean(cur.flipV),
+    }
+    const patch = { transform: t }
+    if (target.type === 'text' && (args.width !== undefined || args.height !== undefined)) {
+      patch.autoSize = false
     }
     if (args.name !== undefined) patch.name = String(args.name)
     if (args.visible !== undefined) patch.visible = Boolean(args.visible)
     if (args.locked !== undefined) patch.locked = Boolean(args.locked)
-    if (args.text !== undefined && (target.type === 'text' || target.type === 'captions')) {
-      patch.text = String(args.text)
+    let styleChanged = false
+    if (target.type === 'text' || target.type === 'captions') {
+      const styleKeys = ['fontSize', 'color', 'fontFamily', 'bold', 'fontWeight', 'italic', 'fontStyle', 'textAlign']
+      const hasStyle = styleKeys.some((k) => args[k] !== undefined)
+      const curStyle = { ...DEFAULT_TEXT_STYLE, ...(target.style || {}) }
+      const nextStyle = hasStyle ? applyAiTextStyle(curStyle, args) : curStyle
+      if (args.text !== undefined) patch.text = String(args.text)
+      if (hasStyle) {
+        patch.style = nextStyle
+        styleChanged = true
+      }
+      if (
+        target.type === 'text' &&
+        (args.text !== undefined || hasStyle) &&
+        args.width === undefined &&
+        args.height === undefined
+      ) {
+        const measured = measureTextSize(
+          patch.text !== undefined ? patch.text : target.text || '',
+          nextStyle,
+        )
+        t.width = Math.max(10, Math.ceil(measured.width))
+        t.height = Math.max(10, Math.ceil(measured.height))
+      }
     }
     updateSource(sceneId, id, patch)
     setSelectedSourceId(id)
     setActivePanel('sources')
-    const t = patch.transform
     return {
       ok: true,
-      message: `Updated source "${patch.name || target.name}" (id ${id}): x=${t.x}, y=${t.y}, ${t.width}x${t.height}.`,
+      message: `Updated source "${patch.name || target.name}" (id ${id}): x=${t.x}, y=${t.y}, ${t.width}x${t.height}${
+        styleChanged ? `, style updated` : ''
+      }.`,
     }
   }
 
@@ -6508,6 +7543,12 @@ function BroadcastApp({ session, onSignOut }) {
               onAddAsset={addAssetSource}
               aiBridge={{
                 getState: aiGetState,
+                listScenes: aiListScenes,
+                addScene: aiAddScene,
+                selectScene: aiSelectScene,
+                renameScene: aiRenameScene,
+                deleteScene: aiDeleteScene,
+                updateCanvas: aiUpdateCanvas,
                 addSource: aiAddSource,
                 updateSource: aiUpdateSource,
                 removeSource: aiRemoveSource,

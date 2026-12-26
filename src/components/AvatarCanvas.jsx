@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react'
+import Box from '@mui/material/Box'
+import CircularProgress from '@mui/material/CircularProgress'
+import { mountVrmAvatar, normalizeAvatarView } from '../vrmAvatar'
+
+function friendlyError(err) {
+  const msg = String(err?.message || err || '')
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(msg)) {
+    return 'Could not download the avatar model. Check the VRM URL or your connection.'
+  }
+  return msg || 'Could not load this avatar.'
+}
+
+export default function AvatarCanvas({
+  url,
+  fallbackUrl,
+  view,
+  interactive = true,
+  label = 'VTuber avatar',
+  compact = false,
+}) {
+  const boxRef = useRef(null)
+  const canvasRef = useRef(null)
+  const instanceRef = useRef(null)
+  const latestViewRef = useRef(view)
+  latestViewRef.current = view
+  const [status, setStatus] = useState('loading')
+  const [error, setError] = useState('')
+  const viewKey = JSON.stringify(normalizeAvatarView(view))
+
+  useEffect(() => {
+    if (!url || !canvasRef.current || !boxRef.current) return undefined
+    let active = true
+    let instance = null
+    setStatus('loading')
+    setError('')
+    try {
+      instance = mountVrmAvatar({
+        canvas: canvasRef.current,
+        container: boxRef.current,
+        url,
+        fallbackUrl,
+        view: latestViewRef.current,
+        interactive,
+      })
+      instanceRef.current = instance
+      instance.ready
+        .then(() => {
+          if (!active) return
+          setStatus('ready')
+        })
+        .catch((err) => {
+          if (!active) return
+          setStatus('error')
+          setError(friendlyError(err))
+        })
+    } catch (err) {
+      setStatus('error')
+      setError(
+        /webgl/i.test(String(err?.message || ''))
+          ? 'WebGL is not available in this browser.'
+          : friendlyError(err),
+      )
+    }
+    return () => {
+      active = false
+      try {
+        instance?.dispose?.()
+      } catch (e) {}
+      if (instanceRef.current === instance) instanceRef.current = null
+    }
+  }, [url, fallbackUrl, interactive])
+
+  useEffect(() => {
+    instanceRef.current?.setView?.(latestViewRef.current)
+  }, [viewKey])
+
+  return (
+    <Box
+      ref={boxRef}
+      data-avatar-stage=""
+      sx={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Box
+        component="canvas"
+        ref={canvasRef}
+        aria-label={label}
+        data-avatar-canvas=""
+        sx={{
+          width: '100%',
+          height: '100%',
+          display: 'block',
+          pointerEvents: 'none',
+        }}
+      />
+      {status === 'loading' && (
+        <Box
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 0.75,
+            color: 'rgba(255, 255, 255, 0.72)',
+            fontSize: compact ? 10 : 11.5,
+            pointerEvents: 'none',
+            textAlign: 'center',
+            px: 1,
+          }}
+        >
+          <CircularProgress size={compact ? 16 : 22} sx={{ color: 'rgba(255, 255, 255, 0.7)' }} />
+          Loading avatar…
+        </Box>
+      )}
+      {status === 'error' && (
+        <Box
+          role="alert"
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            px: 1.5,
+            textAlign: 'center',
+            color: '#ff8a80',
+            fontSize: compact ? 9.5 : 11.5,
+            lineHeight: 1.35,
+            pointerEvents: 'none',
+          }}
+        >
+          {error}
+        </Box>
+      )}
+    </Box>
+  )
+}

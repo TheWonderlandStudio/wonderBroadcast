@@ -4,11 +4,22 @@ import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
+import IconButton from '@mui/material/IconButton'
+import InputAdornment from '@mui/material/InputAdornment'
 import TextField from '@mui/material/TextField'
+import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome'
+import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded'
 import ChevronRightIcon from '@mui/icons-material/ChevronRight'
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
+import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
+import KeyIcon from '@mui/icons-material/Key'
 import PlayArrowIcon from '@mui/icons-material/PlayArrow'
+import SendIcon from '@mui/icons-material/Send'
+import SmartToyIcon from '@mui/icons-material/SmartToy'
 import Typography from '@mui/material/Typography'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import { useEffect, useRef, useState } from 'react'
 import Hint from './Hint.jsx'
 import Markdown from './Markdown.jsx'
@@ -128,17 +139,51 @@ const READY_MADE = [
 ]
 
 const AI_GREETING =
-  'Hi! Tell me what to set up and I will do it. Try "Set up an aesthetic just chatting stream", "Put the Blue Eroded New Follower alert in the center", "Move my camera to the top layer", or ask "How do I add Twitch chat?"'
+  'Hi! I can create scenes, add sources and overlay assets, arrange layers, and style your stream. Pick a quick start below or tell me what to set up. Try "Set up an aesthetic just chatting stream", "Create Starting Soon, Live, and BRB scenes", or "Move my camera to the top layer".'
+
+const AI_QUICK_PROMPTS = [
+  {
+    label: 'Aesthetic just chatting',
+    prompt:
+      'Set up an aesthetic just chatting stream with a matching theme pack, camera, chat, alerts, logo, captions, and clean layer order.',
+  },
+  {
+    label: 'Full stream scenes',
+    prompt:
+      'Create Starting Soon, Just Chatting, BRB, and Ending scenes with a matching aesthetic theme and arranged sources.',
+  },
+  {
+    label: 'Gameplay layout',
+    prompt:
+      'Set up a gameplay stream scene with a screen capture, facecam, alerts, captions, chat, and clean layer order.',
+  },
+  {
+    label: 'Vertical Shorts',
+    prompt:
+      'Switch the canvas to 1080x1920 vertical and set up a vertical stream layout with camera, captions, and alerts.',
+  },
+  {
+    label: 'Fix my layers',
+    prompt:
+      'Check my selected scene, fix the layer order so alerts and captions are on top and camera is above the background, and tell me what you changed.',
+  },
+]
 
 const TEMPLATE_PACK_NAMES = Object.keys(PSD_TEMPLATES).map(humanize).join(', ')
 
 const AI_SYSTEM_PROMPT = `You are the setup assistant inside Wonder Broadcast, a browser-based live streaming studio. You can set up the app yourself with the provided tools, and you also give short setup steps.
 
 Tools:
-- get_state: read the selected scene, canvas size, and every source with its id, layer order, visibility, opacity, rotation, flips and transform. Always call it before moving, resizing, renaming, reordering, or removing an existing source.
-- request_sources: open a form with a grid of all source types so the user can tick what to add. Each ticked source then opens its own connect dialog (camera, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene.
-- add_source: add a text, image (from URL), video (from URL), audio (from URL), browser, or chat source. Image, video, audio, browser, and chat sources need a full http(s) URL.
-- update_source: move, resize, rotate, rename, show/hide, lock, flip, set opacity, or change the text of a source by id.
+- get_state: read the selected scene, all scenes (id, name, source count), canvas size and background, and every source in the selected scene with its id, layer order, visibility, opacity, rotation, flips, transform and text style. Always call it before moving, resizing, renaming, reordering, or removing an existing source.
+- list_scenes: list every scene with its id, name, source count and which scene is selected.
+- add_scene: create a new empty scene (optional name) and select it.
+- select_scene: switch the selected scene by id or by name.
+- rename_scene: rename a scene by id (or the selected scene when id is omitted).
+- delete_scene: delete a scene by id. The last remaining scene cannot be deleted.
+- update_canvas: change the canvas width, height, and/or background color. Use before arranging sources when the user wants vertical, square, or a specific resolution, then reposition sources for the new size.
+- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
+- add_source: add a text, image (from URL), video (from URL), audio (from URL), browser, chat, or VTuber avatar source. Image, video, audio, browser, and chat sources need a full http(s) URL. Avatar sources use the VRoid presets A, B, or C (pass avatar: "A" / "B" / "C") or a full custom VRM url. Text sources accept styling fields: fontSize (px), color, fontFamily, bold, italic, textAlign.
+- update_source: move, resize, rotate, rename, show/hide, lock, flip, set opacity, or change the text and text style (fontSize, color, fontFamily, bold, italic, textAlign) of an existing source by id.
 - reorder_source: change the layer order (z-order) of a source: up, down, top, bottom, or a 1-based slot number. 1 is the top-most layer.
 - remove_source: remove a source by id.
 - list_assets: list overlay asset packs and their assets from the Assets tab.
@@ -146,23 +191,36 @@ Tools:
 - apply_preset: create a new scene from a ready-made preset.
 
 Rules:
-- When the user asks to add, move, resize, hide, remove, reorder, or set up something, call the right tools to do it instead of only explaining. Do not ask for confirmation for small setup steps.
+- When the user asks to add, move, resize, hide, remove, reorder, style, or set up something, call the right tools to do it instead of only explaining. Do not ask for confirmation for small setup steps.
+- Start setup or editing work by calling get_state and list_scenes. Batch independent tool calls in the same response (for example several add_source, update_source, or rename_scene calls), and use separate follow-up calls only when a call needs an id returned by an earlier call.
 - For camera, microphone, screen capture, window capture, or captions sources, call request_sources. Never use add_source for them. Also call request_sources when the user asks for a general setup or does not name the exact sources.
+- request_sources is interactive: it returns after the user ticks or cancels and completes the connect dialogs. After it returns, call get_state to see which sources were actually added and get their ids before positioning them. If the user cancelled, continue with the rest of the setup and clearly say which sources are still pending.
 - Use assets on your own when they fit: alerts for events (New Follower, New Subscriber, New Donation, New Cheer, New Raid, New Host), panels for info (Chat Rules, FAQ, Schedule, Goals, Top Donator, About Me), and logos for branding. Add them with add_asset and place them with update_source without asking first.
-- Always call list_assets before add_asset and pass the exact pack and asset names. After add_asset, you can move or resize the asset with update_source in the same turn.
-- Coordinates are in canvas pixels with origin at the top-left. The center of a 1280x720 canvas is x=640, y=360; of 1920x1080 it is x=960, y=540. To center a source: x = (canvas.width - width) / 2 and y = (canvas.height - height) / 2.
+- Always call list_assets before add_asset and pass the exact pack and asset names. After add_asset returns the new source id, call update_source in the next step to move or resize it.
+- Check each tool result. If ok is false, do not pretend it worked; fix the arguments and retry once, or explain the exact fix in one or two lines.
+- Coordinates are in canvas pixels with origin at the top-left. The center of a 1280x720 canvas is x=640, y=360; of 1920x1080 it is x=960, y=540; of 1080x1920 it is x=540, y=960. To center a source: x = (canvas.width - width) / 2 and y = (canvas.height - height) / 2.
 - After changing things, reply with a short summary. Use Markdown: short headings, bullet lists, **bold** for key names, and \`code\` for values.
-- If a tool returns an error, explain the fix in one or two lines.
 - If the user writes in Hindi or Hinglish, reply in the same style.
 
-App layout: top row has Presets panel, Preview, and Live chat. Bottom row has Scenes, Sources, Audio mixer, and Controls.
-- Presets panel has a content area and three tabs at the bottom: Presets, Assets, and AI Setup Chat.
-- Presets: ready-made layouts. Assets: overlay packs (${ASSET_PACKS.map((p) => p.name).join(', ')}).
-- Sources panel: the + button adds Captions (Sarvam), Camera, Screen capture, Window capture, Image, Video, Audio file, Microphone, Text, Browser, or Chat. Files can be dragged into the add dialog.
-- Preview: click a source to select it, drag to move, resize and rotate with handles. Right-click for more actions. The gear button in the Sources panel opens source settings.
-- Live chat: click + in the Live chat panel to pick a platform, paste a YouTube, Twitch, Facebook, Kick, or other chat link, then click Load.
-- Controls: connect YouTube, Twitch, Facebook, Instagram, X, TikTok, Kick, LinkedIn, or Custom RTMP, then click Start stream.
-- Captions (Sarvam): add the Captions source, paste a Sarvam API key, pick a language, set the caption window in seconds, and style the text. Captions use the microphone.
+Scene setup playbook:
+- Ask yourself first: which scenes, which sources per scene, what layout, and which theme pack. If the user asks for a full stream setup, build a scene set such as Starting Soon, Just Chatting, Gameplay (optional), BRB, and Ending/Offline. For a single request, work in the selected scene unless a new scene is clearly needed.
+- Scene management workflow:
+  1. Call get_state and list_scenes. Reuse existing empty scenes before creating new ones: rename_scene on "Scene 1"/"Scene 2" to "Starting Soon"/"Just Chatting" keeps the workspace tidy. Use add_scene only when you need more scenes, and select_scene when editing a different scene.
+  2. If the user asks for vertical, square, or a specific size, call update_canvas early, then lay out sources for the new canvas size.
+  3. For each scene, select_scene if needed, then add its sources: request_sources for camera/microphone/screen/window/captions, add_source for text/images/media/chat/browser, and list_assets + add_asset for overlay alerts/panels/logos.
+  4. After request_sources returns, call get_state to read real ids and current transforms. Position and style everything with update_source, and set the exact layer order with reorder_source.
+  5. Call get_state once more to verify key placements and layer order, then summarize the scenes, sources, layout, and any pending user dialogs.
+- One scene at a time: finish a scene's sources and layout, then move to the next scene. Do not put every scene's sources into the same selected scene.
+- Reusing a scene: if the selected scene already has old sources that conflict with the request, update/reorder/remove them instead of stacking duplicates. Use remove_source for sources that should not be there.
+- Scene recipes (landscape 1920x1080; scale proportionally for 1280x720):
+  * Starting Soon / BRB / Ending / Offline: dark or themed background (canvas bg or full-canvas asset), large centered title text (fontSize 72-96, bold, pack accent color) in the upper-middle, a smaller subtitle/handle below it (28-36px), optional panel asset near the bottom; keep the center clear, set the title and subtitle to x=(W-width)/2 with centered textAlign.
+  * Just Chatting / Just Chatting aesthetic: camera large on the left (about 1040x585 at x=100, y=140, or 640x360 at x=100, y=620); chat panel on the right (about 400x840 at x=1460, y=120); alerts top-left (about 520x150 at x=100, y=50); logo top-right (about 110x110 at x=1760, y=60); captions bottom-center (about 960x100 at x=480, y=940); optional decorative overlay asset at low opacity (35-70%) behind the camera.
+  * Gameplay / screen share: screen capture fills the canvas (x=0, y=0, WxH); facecam bottom-left (about 380x220 at x=60, y=800) or bottom-right (x=1480, y=800); alerts top-right (about 450x140 at x=1400, y=40); logo top-left (100x100 at x=60, y=60); captions bottom-center; chat optional on the left edge.
+  * Vertical 1080x1920: camera top-center (about 900x520 at x=90, y=160); alerts near the top; big captions lower-middle (about 900x220 at x=90, y=1200); panels stacked near the bottom; 80px+ side margins.
+- Layer stack from top to bottom for every scene: Captions -> Alerts -> Chat -> Text/titles -> Camera/facecam -> Panels/overlay frame/logo -> Screen/game capture -> Background. Use reorder_source to put the background at bottom, camera above screen, panels below camera, alerts above everything except captions, and text above backgrounds. During setup with newly added sources, call reorder_source for each important source (or at least top/bottom) and verify with get_state.
+- Consistency across scenes: reuse the same pack, palette, fonts, margins, alert position and caption position in every scene so switching feels seamless. Match names and styling to the chosen mood.
+- If a scene setup request is vague ("set up my stream" or "aesthetic setup"), choose a clean, stream-ready default: add a Just Chatting scene with camera + captions + alerts + chat panel (request_sources for camera/captions), screen/camera preset via apply_preset if helpful, arrange using the recipes above, and summarize what was added plus what the user should connect.
+- Source styling details: text fontSize in px (titles 48-96, body/panels 24-36, captions 32-48), color as hex (e.g. #ffffff), fontFamily one of Comfortaa, Impact, Georgia, Arial, Segoe UI, Verdana, Trebuchet MS, Tahoma, Courier New, Times New Roman, bold true for titles/alerts, textAlign left/center/right. Keep at most two font families per stream.
 
 Layers and z-order knowledge:
 - The Sources list IS the layer stack. The first source in the list is the top-most layer (drawn above everything else), and the last source is the bottom-most layer. The layer order decides what overlaps what on screen.
@@ -174,6 +232,17 @@ Layers and z-order knowledge:
 - Packs with editable PSD layer templates (real text and artwork layers): ${TEMPLATE_PACK_NAMES}. For those packs the Customize asset editor loads the real PSD layers. Other packs open as a single image layer that can still be color-tinted, filtered, repositioned, and given extra text/image layers. Users can also drop any external PSD or image file onto the Assets tab or into the editor to load and customize it.
 - You can add assets with baked-in text using add_asset. When the user wants custom text or colors on an asset, add the asset first if useful and then tell them in one line to open Assets tab > click the asset > edit the text/color/layers > Add to scene. If they gave you the exact new text and the asset pack has a PSD template, you may pass text and textColor to add_asset.
 
+App layout: top row has Presets panel, Preview, and Live chat. Bottom row has Scenes, Sources, Audio mixer, and Controls.
+- Presets panel has a content area and three tabs at the bottom: Presets, Assets, and AI Setup Chat.
+- Presets: ready-made layouts. Assets: overlay packs (${ASSET_PACKS.map((p) => p.name).join(', ')}).
+- Scenes panel: click a scene to select it, + to add a scene, right-click to rename or delete.
+- Sources panel: the + button adds Captions (Sarvam), Camera, Screen capture, Window capture, VTuber avatar, Image, Video, Audio file, Microphone, Text, Browser, or Chat. Files can be dragged into the add dialog. The list order is the layer stack (top of list = top layer).
+- Preview: click a source to select it, drag to move, resize and rotate with handles. Right-click for more actions. The gear button in the Sources panel opens source settings.
+- Live chat: click + in the Live chat panel to pick a platform, paste a YouTube, Twitch, Facebook, Kick, or other chat link, then click Load.
+- Controls: connect YouTube, Twitch, Facebook, Instagram, X, TikTok, Kick, LinkedIn, or Custom RTMP, then click Start stream.
+- Settings (gear in top menu): change canvas preset/custom size and background color.
+- Captions (Sarvam): add the Captions source, paste a Sarvam API key, pick a language, set the caption window in seconds, and style the text. Captions use the microphone.
+
 Aesthetic streaming setup knowledge:
 - Start with a mood and a matching pack so every overlay looks like one theme. Pack styles: Antored (clean dark with warm red accent), Blue Eroded (blue neon grunge gaming), Christmas Frost (festive winter blue and white), Diamond Limited Edition (purple and pink gradient luxury), Green Stone (emerald natural fantasy), Saphron Style (warm orange and teal minimal), Stars Pack (starry purple and deep blue), Thunder Strike (electric yellow and black energy), Toxic Designs (neon green and black cyber).
 - Pick a 3-color palette: a dark or light base, one main accent from the pack, and one highlight for alerts/callouts. Match text colors and tints to the palette. Keep 85-100% opacity for important info and 35-70% for decorative graphics.
@@ -181,7 +250,7 @@ Aesthetic streaming setup knowledge:
 - Typography: use at most 2 font families. Titles 48-96px bold, body/panel text 24-36px, captions 32-48px bold white with a dark backing or shadow. Avoid text smaller than 20px on a 1080p canvas. Align text to the same left/right margins and use consistent spacing (16-24px gaps).
 - Do not overcrowd: 3-5 visible elements at once is usually enough. Use subtle borders, consistent corner radii, and similar visual weight for matching panels.
 - Layout recipes for 1920x1080:
-  * Just Chatting: camera large on the left or bottom-left (e.g. 640x360 at x=100, y=620); chat panel on the right (about 380x880 at x=1480, y=100); alerts top-left/top-center (about 520x150 at x=100, y=60 or x=700, y=40); logo top-right (about 120x120 at x=1740, y=60); decorative overlay frame along the bottom/top; captions bottom-center (about 960x120 at x=480, y=900).
+  * Just Chatting: camera large on the left (about 1040x585 at x=100, y=140, or 640x360 at x=100, y=620 if the chat should dominate); chat panel on the right (about 400x840 at x=1460, y=120); alerts top-left (about 520x150 at x=100, y=50); logo top-right (about 110x110 at x=1760, y=60); decorative overlay at low opacity; captions bottom-center (about 960x100 at x=480, y=940).
   * Gameplay / screen share: screen capture fills the canvas (x=0, y=0, 1920x1080); facecam bottom-left or bottom-right (about 380x220 at x=60, y=800 or x=1480, y=800); alerts top-right (about 450x140 at x=1400, y=40); small logo top-left (100x100); captions bottom-center; chat hidden or small on the left edge.
   * Starting Soon / BRB / Offline: a full-canvas background or themed image (x=0, y=0, 1920x1080), a large centered title text (64-96px) in the upper-middle, a smaller subtitle or social handle below it (28-36px), and maybe a decorative overlay at the edges. Keep the center clear for a countdown or loading indicator.
   * Vertical 1080x1920: camera at the top (about 900x520 centered), big bold captions in the lower-middle (about 900x220), alerts near the top, panels stacked near the bottom; keep 80px+ side margins.
@@ -208,6 +277,88 @@ const AI_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'list_scenes',
+      description:
+        'List every scene with its id, name, source count, and whether it is selected. Call before selecting, renaming, deleting, or adding scenes.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_scene',
+      description:
+        'Create a new empty scene with an optional name and select it. Check list_scenes first and reuse/rename empty scenes before adding more.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Scene name, for example "Starting Soon" or "Just Chatting".' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'select_scene',
+      description: 'Switch the selected scene so later source tools act on it. Pass an id or a scene name.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'number', description: 'Scene id from list_scenes or get_state.' },
+          name: { type: 'string', description: 'Scene name (exact or partial match).' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'rename_scene',
+      description: 'Rename a scene. Pass the scene id, or omit id to rename the selected scene.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'number', description: 'Scene id to rename.' },
+          name: { type: 'string', description: 'New scene name.' },
+        },
+        required: ['name'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'delete_scene',
+      description: 'Delete a scene by id. The last remaining scene cannot be deleted.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'number', description: 'Scene id to delete.' },
+        },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_canvas',
+      description:
+        'Change the stream canvas width, height, and/or background color. Reposition existing sources afterwards for the new size.',
+      parameters: {
+        type: 'object',
+        properties: {
+          width: { type: 'number', description: 'Canvas width in px (100-7680).' },
+          height: { type: 'number', description: 'Canvas height in px (100-7680).' },
+          bg: { type: 'string', description: 'Background color, e.g. #000000.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'list_assets',
       description: 'List all overlay asset packs and their assets (alerts and panels) available in the Assets tab.',
       parameters: { type: 'object', properties: {} },
@@ -226,7 +377,7 @@ const AI_TOOLS = [
             type: 'array',
             items: {
               type: 'string',
-              enum: ['captions', 'camera', 'screen', 'window', 'image', 'video', 'audio', 'mic', 'text', 'browser', 'chat'],
+              enum: ['captions', 'camera', 'screen', 'window', 'avatar', 'image', 'video', 'audio', 'mic', 'text', 'browser', 'chat'],
             },
             description: 'Source types to tick in the form by default.',
           },
@@ -239,20 +390,43 @@ const AI_TOOLS = [
     function: {
       name: 'add_source',
       description:
-        'Add a new text, image (URL), video (URL), audio (URL), browser, or chat source to the selected scene. Do not use for camera, microphone, screen capture, window capture, or captions; call request_sources for those. Coordinates are canvas pixels, origin at top-left. Missing x, y, width, or height get centered or sensible defaults.',
+        'Add a new text, image (URL), video (URL), audio (URL), browser, chat, or VTuber avatar source to the selected scene. For avatar, pass avatar "A", "B", or "C" (VRoidPreset_A-C sample models) or a custom VRM url. Avatar framing/pose is optional: pass framing ("full" full body, "upper" upper body, "bust" default, "head" close-up), zoom (0.5-3, default 1), offsetX (-100 to 100 percent, positive moves avatar right), offsetY (-100 to 100 percent, positive moves avatar up), and turn (-180 to 180 degrees). Do not use for camera, microphone, screen capture, window capture, or captions; call request_sources for those. Coordinates are canvas pixels, origin at top-left. Missing x, y, width, or height get centered or sensible defaults.',
       parameters: {
         type: 'object',
         properties: {
-          type: { type: 'string', enum: ['text', 'image', 'video', 'audio', 'browser', 'chat'] },
+          type: { type: 'string', enum: ['text', 'image', 'video', 'audio', 'browser', 'chat', 'avatar'] },
           name: { type: 'string' },
           text: { type: 'string', description: 'Text content for a text source.' },
-          url: { type: 'string', description: 'Full http(s) URL for image, video, audio, or browser source.' },
+          url: { type: 'string', description: 'Full http(s) URL for image, video, audio, browser, or a custom VRM avatar source.' },
+          avatar: {
+            type: 'string',
+            description: 'Avatar preset for type avatar: "A", "B", or "C" (VRoidPreset_A-C / AvatarSample_A-C), or a full VRM url.',
+          },
+          framing: {
+            type: 'string',
+            enum: ['full', 'upper', 'bust', 'head'],
+            description: 'Avatar camera framing for type avatar: full (full body), upper (upper body), bust (default), or head (close-up).',
+          },
+          zoom: { type: 'number', description: 'Avatar zoom multiplier 0.5-3 (default 1).' },
+          offsetX: { type: 'number', description: 'Avatar horizontal position -100 to 100 percent; positive moves it right.' },
+          offsetY: { type: 'number', description: 'Avatar vertical position -100 to 100 percent; positive moves it up.' },
+          turn: { type: 'number', description: 'Avatar body turn in degrees, -180 to 180.' },
           x: { type: 'number' },
           y: { type: 'number' },
           width: { type: 'number' },
           height: { type: 'number' },
           rotation: { type: 'number', description: 'Rotation in degrees.' },
           opacity: { type: 'number', description: '0 to 100.' },
+          fontSize: { type: 'number', description: 'Text size in px for text sources (8-400). Titles 48-96, body 24-36.' },
+          color: { type: 'string', description: 'Text color for text sources, e.g. #ffffff.' },
+          fontFamily: {
+            type: 'string',
+            description:
+              'Font for text sources: Comfortaa, Impact, Georgia, Arial, Segoe UI, Verdana, Trebuchet MS, Tahoma, Courier New, or Times New Roman.',
+          },
+          bold: { type: 'boolean', description: 'Bold text.' },
+          italic: { type: 'boolean', description: 'Italic text.' },
+          textAlign: { type: 'string', enum: ['left', 'center', 'right'], description: 'Text alignment.' },
         },
         required: ['type'],
       },
@@ -263,7 +437,7 @@ const AI_TOOLS = [
     function: {
       name: 'update_source',
       description:
-        'Move, resize, rotate, rename, show/hide, lock, or edit the text of an existing source in the selected scene. Only pass the fields to change. Call get_state first for ids and current values.',
+        'Move, resize, rotate, rename, show/hide, lock, flip, set opacity, or edit the text and text style of an existing source in the selected scene. Only pass the fields to change. Call get_state first for ids and current values.',
       parameters: {
         type: 'object',
         properties: {
@@ -280,6 +454,16 @@ const AI_TOOLS = [
           locked: { type: 'boolean', description: 'Lock or unlock this layer.' },
           flipH: { type: 'boolean', description: 'Mirror the layer horizontally.' },
           flipV: { type: 'boolean', description: 'Mirror the layer vertically.' },
+          fontSize: { type: 'number', description: 'Text size in px (8-400).' },
+          color: { type: 'string', description: 'Text color, e.g. #ffffff.' },
+          fontFamily: {
+            type: 'string',
+            description:
+              'Font: Comfortaa, Impact, Georgia, Arial, Segoe UI, Verdana, Trebuchet MS, Tahoma, Courier New, or Times New Roman.',
+          },
+          bold: { type: 'boolean', description: 'Bold text.' },
+          italic: { type: 'boolean', description: 'Italic text.' },
+          textAlign: { type: 'string', enum: ['left', 'center', 'right'], description: 'Text alignment.' },
         },
         required: ['id'],
       },
@@ -386,10 +570,12 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
   const [aiInput, setAiInput] = useState('')
   const [aiLoading, setAiLoading] = useState(false)
   const [aiError, setAiError] = useState('')
+  const [showAiKey, setShowAiKey] = useState(false)
   const containerRef = useRef(null)
   const dragRef = useRef(null)
   const appliedRef = useRef(false)
   const aiScrollRef = useRef(null)
+  const aiInputRef = useRef(null)
 
   useEffect(() => {
     if (aiScrollRef.current) aiScrollRef.current.scrollTop = aiScrollRef.current.scrollHeight
@@ -432,6 +618,24 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
     try {
       if (name === 'get_state') {
         return aiBridge?.getState ? aiBridge.getState() : { ok: false, error: 'State is not available.' }
+      }
+      if (name === 'list_scenes') {
+        return aiBridge?.listScenes ? aiBridge.listScenes(args) : { ok: false, error: 'Not available.' }
+      }
+      if (name === 'add_scene') {
+        return aiBridge?.addScene ? aiBridge.addScene(args) : { ok: false, error: 'Not available.' }
+      }
+      if (name === 'select_scene') {
+        return aiBridge?.selectScene ? aiBridge.selectScene(args) : { ok: false, error: 'Not available.' }
+      }
+      if (name === 'rename_scene') {
+        return aiBridge?.renameScene ? aiBridge.renameScene(args) : { ok: false, error: 'Not available.' }
+      }
+      if (name === 'delete_scene') {
+        return aiBridge?.deleteScene ? aiBridge.deleteScene(args) : { ok: false, error: 'Not available.' }
+      }
+      if (name === 'update_canvas') {
+        return aiBridge?.updateCanvas ? aiBridge.updateCanvas(args) : { ok: false, error: 'Not available.' }
       }
       if (name === 'request_sources') {
         return aiBridge?.pickSources
@@ -571,19 +775,21 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
     }
   }
 
-  const sendAi = async () => {
-    const text = aiInput.trim()
+  const sendAi = async (preset) => {
+    const fromPreset = typeof preset === 'string'
+    const text = (fromPreset ? preset : aiInput).trim()
     if (!text || aiLoading) return
     const key = aiKey.trim()
     if (!key) {
-      setAiError('Enter your Sarvam API key to use AI chat.')
+      if (fromPreset) setAiInput((cur) => cur || text)
+      setAiError('Enter your Sarvam API key above to use AI chat.')
       return
     }
     const visibleHistory = aiMessages
       .filter((m) => m.role === 'user' || m.role === 'assistant')
       .map((m) => ({ role: m.role, content: m.content }))
     setAiMessages((m) => [...m, { role: 'user', content: text }])
-    setAiInput('')
+    if (!fromPreset) setAiInput('')
     setAiError('')
     setAiLoading(true)
     try {
@@ -592,7 +798,7 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
         ...visibleHistory,
         { role: 'user', content: text },
       ]
-      for (let step = 0; step < 8; step += 1) {
+      for (let step = 0; step < 12; step += 1) {
         const res = await fetch('https://api.sarvam.ai/v2/chat/completions', {
           method: 'POST',
           headers: {
@@ -640,10 +846,10 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
           } catch (e) {}
           const result = await executeAiTool(toolName, toolArgs)
           apiMessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
-          if (toolName === 'get_state' || toolName === 'list_assets') continue
-          const note =
-            result?.ok === false ? `Could not do it: ${result?.error || 'unknown error'}` : result?.message
-          if (note) setAiMessages((m) => [...m, { role: 'action', content: note }])
+          if (toolName === 'get_state' || toolName === 'list_assets' || toolName === 'list_scenes') continue
+          const ok = result?.ok !== false
+          const note = ok ? result?.message : `Could not do it: ${result?.error || 'unknown error'}`
+          if (note) setAiMessages((m) => [...m, { role: 'action', content: note, ok }])
         }
       }
       setAiMessages((m) => [
@@ -837,83 +1043,358 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
   return (
     <Box data-tour="presets" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, p: 1, gap: 1, bgcolor: '#141414' }}>
       {tab === 'ai' && (
-        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+            <Box
+              sx={{
+                width: 24,
+                height: 24,
+                borderRadius: '50%',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+                color: '#ffffff',
+                background: 'linear-gradient(135deg, #6366f1, #a855f7)',
+                boxShadow: '0 2px 8px rgba(99, 102, 241, 0.35)',
+              }}
+            >
+              <AutoAwesomeIcon sx={{ fontSize: 14 }} />
+            </Box>
+            <Typography sx={{ flex: 1, minWidth: 0, fontSize: 11.5, fontWeight: 700, color: '#ffffff', lineHeight: 1.2 }}>
+              AI setup assistant
+            </Typography>
+            <Hint title={aiKey.trim() ? 'Sarvam API key ready' : 'Add your Sarvam API key to start'}>
+              <Box
+                sx={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 0.4,
+                  px: 0.7,
+                  py: 0.3,
+                  borderRadius: 99,
+                  flexShrink: 0,
+                  bgcolor: aiKey.trim() ? 'rgba(102,187,106,0.12)' : 'rgba(255,183,77,0.12)',
+                  border: '1px solid',
+                  borderColor: aiKey.trim() ? 'rgba(102,187,106,0.28)' : 'rgba(255,183,77,0.28)',
+                }}
+              >
+                <Box
+                  sx={{
+                    width: 5,
+                    height: 5,
+                    borderRadius: '50%',
+                    bgcolor: aiKey.trim() ? '#66bb6a' : '#ffb74d',
+                    boxShadow: aiKey.trim() ? '0 0 6px rgba(102, 187, 106, 0.8)' : 'none',
+                  }}
+                />
+                <Typography
+                  sx={{
+                    fontSize: 8.5,
+                    lineHeight: 1,
+                    fontWeight: 600,
+                    color: aiKey.trim() ? '#a5d6a7' : '#ffcc80',
+                  }}
+                >
+                  {aiKey.trim() ? 'Key ready' : 'No key'}
+                </Typography>
+              </Box>
+            </Hint>
+            <Hint title="Clear chat">
+              <span>
+                <IconButton
+                  size="small"
+                  aria-label="Clear chat"
+                  disabled={aiLoading}
+                  onClick={() => {
+                    setAiMessages([{ role: 'assistant', content: AI_GREETING }])
+                    setAiError('')
+                  }}
+                  sx={{ color: 'rgba(255,255,255,0.55)', p: 0.5, '&:hover': { color: '#ffffff' } }}
+                >
+                  <DeleteOutlineRoundedIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </span>
+            </Hint>
+          </Box>
           <TextField
             size="small"
             fullWidth
-            type="password"
+            type={showAiKey ? 'text' : 'password'}
             label="Sarvam API key"
             value={aiKey}
             onChange={(e) => aiKeyChange(e.target.value)}
-            sx={{ flexShrink: 0 }}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <KeyIcon sx={{ fontSize: 15, color: 'rgba(255,255,255,0.45)' }} />
+                  </InputAdornment>
+                ),
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      size="small"
+                      edge="end"
+                      aria-label={showAiKey ? 'Hide API key' : 'Show API key'}
+                      onClick={() => setShowAiKey((v) => !v)}
+                      sx={{ color: 'rgba(255,255,255,0.55)', p: 0.25, '&:hover': { color: '#ffffff' } }}
+                    >
+                      {showAiKey ? (
+                        <VisibilityOffIcon sx={{ fontSize: 16 }} />
+                      ) : (
+                        <VisibilityIcon sx={{ fontSize: 16 }} />
+                      )}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
+            }}
+            sx={{
+              flexShrink: 0,
+              mt: 1,
+              '& .MuiInputBase-root': { bgcolor: 'rgba(0,0,0,0.25)', fontSize: 11.5 },
+              '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.18)' },
+              '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.32)' },
+            }}
           />
           <Box
             ref={aiScrollRef}
+            role="log"
+            aria-label="AI chat messages"
+            aria-live="polite"
             sx={{
               flex: 1,
               minHeight: 0,
               overflowY: 'auto',
               display: 'flex',
               flexDirection: 'column',
-              gap: 1,
-              p: 1,
-              bgcolor: 'rgba(0,0,0,0.3)',
-              border: '1px solid rgba(255,255,255,0.1)',
-              borderRadius: 1.5,
+              gap: 0.9,
+              p: 1.1,
+              background: 'linear-gradient(180deg, rgba(15, 23, 42, 0.55), rgba(0, 0, 0, 0.28))',
+              border: '1px solid rgba(255,255,255,0.08)',
+              borderRadius: 2,
             }}
           >
-            {aiMessages.map((m, i) =>
-              m.role === 'action' ? (
-                <Typography
-                  key={i}
-                  sx={{
-                    alignSelf: 'center',
-                    maxWidth: '94%',
-                    fontSize: 10,
-                    lineHeight: 1.35,
-                    color: '#9ccc65',
-                    textAlign: 'center',
-                  }}
-                >
-                  {m.content}
-                </Typography>
-              ) : (
-                <Box
-                  key={i}
-                  sx={{
-                    alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
-                    maxWidth: '92%',
-                    px: 1,
-                    py: 0.6,
-                    borderRadius: 2,
-                    bgcolor: m.role === 'user' ? '#2b5cff' : 'rgba(255,255,255,0.08)',
-                    color: '#ffffff',
-                    fontSize: 11.5,
-                    lineHeight: 1.45,
-                    whiteSpace: m.role === 'user' ? 'pre-wrap' : 'normal',
-                    wordBreak: 'break-word',
-                  }}
-                >
-                  {m.role === 'user' ? m.content : <Markdown text={m.content} />}
+            {aiMessages.map((m, i) => {
+              if (m.role === 'action') {
+                const ok = m.ok !== false
+                return (
+                  <Box
+                    key={i}
+                    sx={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 0.5,
+                      px: 0.75,
+                      py: 0.4,
+                      borderRadius: 1,
+                      alignSelf: 'stretch',
+                      bgcolor: ok ? 'rgba(102,187,106,0.10)' : 'rgba(244,67,54,0.10)',
+                      border: '1px solid',
+                      borderColor: ok ? 'rgba(102,187,106,0.22)' : 'rgba(244,67,54,0.25)',
+                    }}
+                  >
+                    {ok ? (
+                      <CheckCircleOutlineRoundedIcon
+                        sx={{ fontSize: 13, color: '#81c784', mt: '1px', flexShrink: 0 }}
+                      />
+                    ) : (
+                      <ErrorOutlineRoundedIcon
+                        sx={{ fontSize: 13, color: '#ef9a9a', mt: '1px', flexShrink: 0 }}
+                      />
+                    )}
+                    <Typography
+                      sx={{
+                        fontSize: 10,
+                        lineHeight: 1.35,
+                        color: ok ? '#c8e6c9' : '#ffcdd2',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {m.content}
+                    </Typography>
+                  </Box>
+                )
+              }
+              if (m.role === 'user') {
+                return (
+                  <Box
+                    key={i}
+                    sx={{
+                      alignSelf: 'flex-end',
+                      maxWidth: '88%',
+                      px: 1.1,
+                      py: 0.65,
+                      borderRadius: '12px 12px 3px 12px',
+                      background: 'linear-gradient(135deg, #2b5cff, #5b7cff)',
+                      color: '#ffffff',
+                      fontSize: 11.5,
+                      lineHeight: 1.45,
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      boxShadow: '0 2px 8px rgba(43, 92, 255, 0.25)',
+                    }}
+                  >
+                    {m.content}
+                  </Box>
+                )
+              }
+              return (
+                <Box key={i} sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.75, maxWidth: '96%' }}>
+                  <Box
+                    sx={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: '50%',
+                      flexShrink: 0,
+                      display: 'grid',
+                      placeItems: 'center',
+                      mt: 0.15,
+                      color: '#ffffff',
+                      background: 'linear-gradient(135deg, #6366f1, #a855f7)',
+                      boxShadow: '0 2px 6px rgba(99, 102, 241, 0.3)',
+                    }}
+                  >
+                    <SmartToyIcon sx={{ fontSize: 13 }} />
+                  </Box>
+                  <Box
+                    sx={{
+                      px: 1,
+                      py: 0.65,
+                      borderRadius: '4px 12px 12px 12px',
+                      bgcolor: 'rgba(255,255,255,0.07)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      color: 'rgba(255,255,255,0.94)',
+                      fontSize: 11.5,
+                      lineHeight: 1.45,
+                      minWidth: 0,
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    <Markdown text={m.content} />
+                  </Box>
                 </Box>
-              ),
-            )}
+              )
+            })}
             {aiLoading && (
-              <Typography sx={{ fontSize: 11, color: 'rgba(255,255,255,0.5)' }}>Thinking…</Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                <Box
+                  sx={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: '50%',
+                    flexShrink: 0,
+                    display: 'grid',
+                    placeItems: 'center',
+                    color: '#ffffff',
+                    background: 'linear-gradient(135deg, #6366f1, #a855f7)',
+                  }}
+                >
+                  <SmartToyIcon sx={{ fontSize: 13 }} />
+                </Box>
+                <Box
+                  sx={{
+                    px: 1,
+                    py: 0.65,
+                    borderRadius: '4px 12px 12px 12px',
+                    bgcolor: 'rgba(255,255,255,0.07)',
+                    border: '1px solid rgba(255,255,255,0.08)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.75,
+                  }}
+                >
+                  <span className="ai-typing" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.65)' }}>
+                    Working on your setup…
+                  </Typography>
+                </Box>
+              </Box>
             )}
           </Box>
           {aiError && (
-            <Typography role="alert" sx={{ fontSize: 11, color: '#f44336', flexShrink: 0 }}>
-              {aiError}
-            </Typography>
+            <Box
+              role="alert"
+              sx={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: 0.5,
+                px: 0.75,
+                py: 0.45,
+                borderRadius: 1,
+                bgcolor: 'rgba(244,67,54,0.12)',
+                border: '1px solid rgba(244,67,54,0.25)',
+                flexShrink: 0,
+              }}
+            >
+              <ErrorOutlineRoundedIcon sx={{ fontSize: 14, color: '#ef9a9a', flexShrink: 0, mt: '1px' }} />
+              <Typography sx={{ fontSize: 10.5, color: '#ffcdd2', flex: 1, lineHeight: 1.35 }}>
+                {aiError}
+              </Typography>
+            </Box>
           )}
-          <Box sx={{ display: 'flex', gap: 0.75, flexShrink: 0 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, flexShrink: 0 }}>
+            {AI_QUICK_PROMPTS.map((q) => (
+              <Box
+                key={q.label}
+                component="button"
+                type="button"
+                disabled={aiLoading}
+                title={q.prompt}
+                onClick={() => sendAi(q.prompt)}
+                sx={{
+                  flexShrink: 0,
+                  px: 0.85,
+                  py: 0.45,
+                  borderRadius: 99,
+                  border: '1px solid rgba(144,202,249,0.28)',
+                  bgcolor: 'rgba(144,202,249,0.08)',
+                  color: '#bbdefb',
+                  fontSize: 9.5,
+                  fontFamily: 'inherit',
+                  lineHeight: 1.2,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'background-color .15s, border-color .15s',
+                  '&:hover': {
+                    bgcolor: 'rgba(144,202,249,0.18)',
+                    borderColor: 'rgba(144,202,249,0.55)',
+                  },
+                  '&:disabled': { opacity: 0.45, cursor: 'default' },
+                }}
+              >
+                {q.label}
+              </Box>
+            ))}
+          </Box>
+          <Box
+            sx={{
+              display: 'flex',
+              gap: 0.75,
+              alignItems: 'flex-end',
+              flexShrink: 0,
+              p: 0.5,
+              pl: 0.9,
+              pr: 0.5,
+              borderRadius: 2,
+              bgcolor: 'rgba(0,0,0,0.3)',
+              border: '1px solid rgba(255,255,255,0.12)',
+              transition: 'border-color .15s',
+              '&:focus-within': { borderColor: 'rgba(144,202,249,0.6)' },
+            }}
+          >
             <TextField
               size="small"
               fullWidth
               multiline
               maxRows={3}
-              placeholder="Tell AI what to set up..."
+              variant="standard"
+              inputRef={aiInputRef}
+              placeholder="Ask AI to set up scenes, sources, layers…"
               value={aiInput}
               onChange={(e) => setAiInput(e.target.value)}
               onKeyDown={(e) => {
@@ -922,34 +1403,45 @@ export default function PresetsPanel({ canvas, onApply, onConnect, onAddAsset, a
                   sendAi()
                 }
               }}
-              sx={{ flex: 1, minWidth: 0 }}
-            />
-            <Button
-              variant="contained"
-              size="small"
-              onClick={sendAi}
-              disabled={aiLoading || !aiInput.trim()}
-              sx={{ textTransform: 'none', alignSelf: 'flex-end', minWidth: 0, px: 1.25 }}
-            >
-              Send
-            </Button>
-          </Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-            <Typography sx={{ fontSize: 9.5, color: 'rgba(255,255,255,0.45)' }}>
-              Key is kept for this browser session only.
-            </Typography>
-            <Button
-              size="small"
-              color="inherit"
-              disabled={aiLoading}
-              onClick={() => {
-                setAiMessages([{ role: 'assistant', content: AI_GREETING }])
-                setAiError('')
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                '& .MuiInputBase-root': { fontSize: 11.5, lineHeight: 1.4, pt: 0.25, pb: 0.25 },
+                '& .MuiInputBase-root::before, & .MuiInputBase-root::after': { display: 'none' },
               }}
-              sx={{ textTransform: 'none', fontSize: 10, minWidth: 0, px: 0.75 }}
-            >
-              Clear chat
-            </Button>
+            />
+            <Hint title="Send (Enter)">
+              <span>
+                <IconButton
+                  type="button"
+                  aria-label="Send message"
+                  onClick={() => sendAi()}
+                  disabled={aiLoading || !aiInput.trim()}
+                  sx={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: 1.5,
+                    color: '#ffffff',
+                    background: 'linear-gradient(135deg, #2b5cff, #6d5dfc)',
+                    '&:hover': { background: 'linear-gradient(135deg, #3b6cff, #7d6dff)' },
+                    '&.Mui-disabled': {
+                      color: 'rgba(255,255,255,0.3)',
+                      background: 'rgba(255,255,255,0.08)',
+                    },
+                  }}
+                >
+                  <SendIcon sx={{ fontSize: 15 }} />
+                </IconButton>
+              </span>
+            </Hint>
+          </Box>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+            <Typography sx={{ fontSize: 9, color: 'rgba(255,255,255,0.4)', lineHeight: 1.2 }}>
+              Enter sends · Shift+Enter adds a line
+            </Typography>
+            <Typography sx={{ fontSize: 9, color: 'rgba(255,255,255,0.4)', lineHeight: 1.2, textAlign: 'right' }}>
+              Key kept for this session only
+            </Typography>
           </Box>
         </Box>
       )}

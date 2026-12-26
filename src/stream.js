@@ -117,18 +117,45 @@ function drawSource(ctx, source, previewEl) {
   ctx.translate(-crop.left, -crop.top)
 
   if (source.type === 'text' || source.type === 'captions') {
-    const style = { ...DEFAULT_TEXT, ...(source.style || {}) }
-    const weight = style.fontWeight >= 600 ? 700 : 400
-    ctx.save()
-    ctx.font = `${style.fontStyle} ${weight} ${style.fontSize}px ${style.fontFamily}`
-    ctx.fillStyle = style.color
-    ctx.textBaseline = 'top'
-    ctx.textAlign = style.textAlign || 'left'
-    const lineHeight = style.fontSize * 1.25
-    const ax = style.textAlign === 'center' ? contentW / 2 : style.textAlign === 'right' ? contentW : 0
+    const isCaption = source.type === 'captions'
+    const baseStyle = {
+      ...DEFAULT_TEXT,
+      ...(isCaption ? { fontSize: 32, fontWeight: 700, textAlign: 'center' } : {}),
+      ...(source.style || {}),
+    }
+    const weight = baseStyle.fontWeight >= 600 ? 700 : 400
     const maxW = Math.max(1, contentW)
-    wrapText(ctx, source.text, maxW).forEach((line, i) => {
-      const y = i * lineHeight
+    const setFont = (size) => {
+      ctx.font = `${baseStyle.fontStyle} ${weight} ${size}px ${baseStyle.fontFamily}`
+    }
+    let fontSize = Math.max(8, Number(baseStyle.fontSize) || 24)
+    setFont(fontSize)
+    let lines = wrapText(ctx, source.text, maxW)
+    if (isCaption && String(source.text || '').trim()) {
+      let guard = 0
+      while (
+        guard < 24 &&
+        fontSize > 8 &&
+        lines.length * fontSize * 1.25 > contentH
+      ) {
+        fontSize = Math.max(8, Math.floor(fontSize * 0.92))
+        setFont(fontSize)
+        lines = wrapText(ctx, source.text, maxW)
+        guard += 1
+      }
+    }
+    ctx.save()
+    ctx.fillStyle = baseStyle.color
+    ctx.textBaseline = 'top'
+    const align = baseStyle.textAlign || 'left'
+    ctx.textAlign = align
+    const lineHeight = fontSize * 1.25
+    const ax =
+      align === 'center' ? contentW / 2 : align === 'right' ? contentW : 0
+    const totalH = lines.length * lineHeight
+    const startY = isCaption ? Math.max(0, (contentH - totalH) / 2) : 0
+    lines.forEach((line, i) => {
+      const y = startY + i * lineHeight
       if (y >= contentH) return
       ctx.fillText(line, ax, y)
     })

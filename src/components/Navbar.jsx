@@ -3,6 +3,9 @@ import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Divider from '@mui/material/Divider'
+import IconButton from '@mui/material/IconButton'
+import UndoIcon from '@mui/icons-material/Undo'
+import RedoIcon from '@mui/icons-material/Redo'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
@@ -13,7 +16,7 @@ const OPTIONS = [
   { label: 'Settings', title: 'Open app settings' },
 ]
 
-export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut }) {
+export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut, canUndo, canRedo, onUndo, onRedo }) {
   const [profileAnchor, setProfileAnchor] = useState(null)
 
   return (
@@ -88,6 +91,37 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
           Tour
         </Button>
       </Hint>
+
+      <Stack direction="row" role="group" aria-label="Workspace edit history" sx={{ ml: { xs: 0, md: 0.75 } }}>
+        <Hint title="Undo (Ctrl/⌘+Z)">
+          <span>
+            <IconButton
+              color="inherit"
+              size="small"
+              aria-label="Undo"
+              aria-keyshortcuts="Control+Z Meta+Z"
+              disabled={!canUndo}
+              onClick={onUndo}
+            >
+              <UndoIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Hint>
+        <Hint title="Redo (Ctrl/⌘+Shift+Z or Ctrl+Y)">
+          <span>
+            <IconButton
+              color="inherit"
+              size="small"
+              aria-label="Redo"
+              aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+              disabled={!canRedo}
+              onClick={onRedo}
+            >
+              <RedoIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Hint>
+      </Stack>
 
       {session && (
         <Box

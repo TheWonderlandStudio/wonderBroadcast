@@ -74,6 +74,11 @@ export default function LoginGate({ onSignIn, backendWakeStatus }) {
           <Typography sx={{ mt: 1, mb: 3, fontSize: 13, color: 'rgba(255, 255, 255, 0.65)' }}>
             Sign in with Google to open your studio.
           </Typography>
+          <Typography sx={{ mb: 2.5, fontSize: 11.5, lineHeight: 1.55, color: 'rgba(255, 255, 255, 0.5)' }}>
+            Wonder Broadcast is a browser-based live streaming studio with scenes, sources, an audio
+            mixer, and an optional YouTube Chat Reader. The reader uses read-only access to find
+            your active broadcast and display its chat. Your YouTube token stays in browser memory.
+          </Typography>
           <Box
             role={backendWakeStatus === 'unavailable' ? 'alert' : 'status'}
             sx={{
@@ -156,8 +161,24 @@ export default function LoginGate({ onSignIn, backendWakeStatus }) {
             Continue as guest
           </Button>
 
-          <Typography sx={{ mt: 3, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.38)' }}>
-            Access is limited to approved Google accounts.
+          <Typography sx={{ mt: 3, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.5)', lineHeight: 1.7 }}>
+            By signing in, you agree to the{' '}
+            <Box
+              component="a"
+              href={`${import.meta.env.BASE_URL}terms.html`}
+              sx={{ color: '#8ab4ff', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+            >
+              Terms of Service
+            </Box>{' '}
+            and{' '}
+            <Box
+              component="a"
+              href={`${import.meta.env.BASE_URL}privacy.html`}
+              sx={{ color: '#8ab4ff', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}
+            >
+              Privacy Policy
+            </Box>
+            .
           </Typography>
         </Box>
       </Box>

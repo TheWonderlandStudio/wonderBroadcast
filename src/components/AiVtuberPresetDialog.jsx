@@ -233,9 +233,12 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
           </ToggleButtonGroup>
         </Box>
         <Typography sx={{ fontSize: 10, color: 'rgba(255,255,255,0.5)' }}>
-          Google asks for YouTube read-only access. The active live chat is discovered from the
-          signed-in channel. Previous messages appear below for manual replay; all-mode applies
-          to new messages only.
+          Wonder Broadcast uses read-only YouTube access to find your active broadcast and read
+          its chat. For each spoken reply, Sarvam AI receives the viewer’s display name and message.
+          Automatic replies apply only to new messages. You can select earlier messages manually.{' '}
+          <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noopener noreferrer" style={{ color: '#8ab4ff' }}>
+            Privacy Policy
+          </a>
         </Typography>
 
         {(error || status) && (

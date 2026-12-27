@@ -58,8 +58,6 @@ export default function LandingPage({ onEnter }) {
           justifyContent: 'center',
           px: { xs: 3, md: 6 },
           py: 2,
-          backgroundImage:
-            'radial-gradient(circle at 12% 8%, rgba(144,202,249,0.16), transparent 42%), radial-gradient(circle at 88% 92%, rgba(47,95,208,0.22), transparent 46%)',
         }}
       >
         <Box

@@ -36,6 +36,8 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [previewReady, setPreviewReady] = useState(false)
+  const [previewAspect, setPreviewAspect] = useState(16 / 9)
+  const retryRef = useRef({ count: 0, timer: null })
   const [cameraEnabled, setCameraEnabled] = useState(true)
   const [microphoneEnabled, setMicrophoneEnabled] = useState(false)
   const [cameras, setCameras] = useState([])
@@ -101,6 +103,8 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
   useEffect(
     () => () => {
       sessionGeneration.current += 1
+      clearTimeout(retryRef.current.timer)
+      retryRef.current.timer = null
       sessionRef.current?.close()
       streamRef.current?.getTracks().forEach((track) => track.stop())
     },
@@ -130,6 +134,7 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
       streamRef.current = stream
       setCameraEnabled(true)
       setMicrophoneEnabled(false)
+      setPreviewAspect(16 / 9)
       setPreviewReady(true)
       refreshDevices()
     } catch (err) {
@@ -143,22 +148,65 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
     }
   }
 
-  const connectCamera = async () => {
+  const clearReconnect = () => {
+    const retry = retryRef.current
+    if (retry.timer) {
+      clearTimeout(retry.timer)
+      retry.timer = null
+    }
+  }
+
+  const scheduleReconnect = (generation, message = '') => {
+    const retry = retryRef.current
+    if (generation !== sessionGeneration.current || retry.timer) return
+    if (/invite is (?:not active|invalid)/i.test(message) || retry.count >= 3) return
+    retry.count += 1
+    retry.timer = setTimeout(() => {
+      retry.timer = null
+      if (generation !== sessionGeneration.current) return
+      const liveVideo = streamRef.current?.getVideoTracks().some((track) => track.readyState === 'live')
+      if (!liveVideo) return
+      connectCamera({ retry: true })
+    }, 1200)
+  }
+
+  const connectCamera = async ({ retry = false } = {}) => {
     if (!peerId || !streamRef.current) return
+    clearReconnect()
+    if (!retry) {
+      retryRef.current.count = 0
+      setError('')
+    }
     sessionRef.current?.close()
     sessionRef.current = null
-    setError('')
     setStatus('connecting')
     const generation = ++sessionGeneration.current
+    const handleStatus = (next, message = '') => {
+      if (generation !== sessionGeneration.current) return
+      if (next === 'error' || next === 'disconnected') {
+        setStatus(next)
+        const willRetry =
+          retryRef.current.count < 3 && !/invite is (?:not active|invalid)/i.test(message)
+        const fallback = message || 'The camera connection was interrupted.'
+        setError(willRetry ? `${fallback} Reconnecting automatically…` : fallback)
+        scheduleReconnect(generation, message)
+        return
+      }
+      if (next === 'connected') {
+        retryRef.current.count = 0
+        clearReconnect()
+        setError('')
+      }
+      setStatus(next)
+    }
+    const track = streamRef.current.getVideoTracks()[0]
+    const settings = track?.getSettings?.() || {}
     try {
       const session = await createGuestCameraSession(
         peerId,
         streamRef.current,
-        (next, message) => {
-          if (generation !== sessionGeneration.current) return
-          setStatus(next)
-          if (next === 'error') setError(message || 'Could not connect the camera.')
-        },
+        handleStatus,
+        { width: settings.width || 0, height: settings.height || 0 },
       )
       if (generation !== sessionGeneration.current) {
         session.close()
@@ -167,8 +215,9 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
       sessionRef.current = session
     } catch (err) {
       if (generation !== sessionGeneration.current) return
+      const message = err?.message || 'Could not connect through PeerJS.'
       setStatus('error')
-      setError(err?.message || 'Could not connect through PeerJS.')
+      handleStatus('error', message)
     }
   }
 
@@ -303,10 +352,13 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
 
   const stopSharing = () => {
     sessionGeneration.current += 1
+    clearReconnect()
+    retryRef.current.count = 0
     sessionRef.current?.close()
     sessionRef.current = null
     streamRef.current?.getTracks().forEach((track) => track.stop())
     streamRef.current = null
+    setPreviewAspect(16 / 9)
     setPreviewReady(false)
     setCameraEnabled(true)
     setMicrophoneEnabled(false)
@@ -395,7 +447,7 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
           ref={isVtuber ? avatarStageRef : undefined}
           sx={{
             position: 'relative',
-            aspectRatio: '16 / 9',
+            aspectRatio: isVtuber ? '16 / 9' : previewAspect,
             width: '100%',
             bgcolor: '#05060a',
             display: 'grid',
@@ -420,7 +472,13 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
                 autoPlay
                 muted
                 playsInline
-                sx={{ width: '100%', height: '100%', objectFit: 'contain', transform: 'scaleX(-1)' }}
+                onLoadedMetadata={(event) => {
+                  const { videoWidth, videoHeight } = event.currentTarget
+                  if (videoWidth > 0 && videoHeight > 0) {
+                    setPreviewAspect(videoWidth / videoHeight)
+                  }
+                }}
+                sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
             )
           ) : (

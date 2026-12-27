@@ -1627,11 +1627,18 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     let active = true
     let session
     try {
-      session = createHostCameraSession((status, message) => {
-        if (!active) return
-        setRemoteStatus(status)
-        if (status === 'error') setError(message || 'Could not start the peer-to-peer camera.')
-      })
+      session = createHostCameraSession(
+        (status, message) => {
+          if (!active) return
+          setRemoteStatus(status)
+          if (status === 'ready') setError('')
+          if (status === 'error') setError(message || 'Could not start the peer-to-peer camera.')
+        },
+        (size) => {
+          if (!active || !size) return
+          setNaturalSize(size)
+        },
+      )
       setRemoteSession(session)
       session.ready
         .then((peerId) => {

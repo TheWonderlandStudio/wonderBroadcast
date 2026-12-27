@@ -7,13 +7,16 @@ const PEER_OPTIONS = {
   secure: true,
   debug: 0,
   config: {
-    // Use several STUN servers so both sides find each other faster.
+    // STUN finds a direct path. TURN relays the video when both networks block it.
     iceServers: [
       { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
       { urls: 'stun:stun.cloudflare.com:3478' },
+      {
+        urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'],
+        username: 'peerjs',
+        credential: 'peerjsp',
+      },
     ],
-    iceCandidatePoolSize: 2,
-    bundlePolicy: 'max-bundle',
   },
 }
 
@@ -24,66 +27,46 @@ function getPeerErrorMessage(error) {
   if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(error?.type)) {
     return 'Could not reach PeerJS signaling. Check your internet connection and try again.'
   }
-  if (error?.type === 'webrtc') {
+  if (error?.type === 'webrtc' || error?.type === 'negotiation-failed') {
     return 'A direct camera connection could not be established. Check both network connections.'
+  }
+  if (error?.type === 'connection-closed') {
+    return 'The camera connection was closed.'
   }
   return error?.message || 'Peer-to-peer camera connection failed.'
 }
 
 function watchIceState(call, onStatus) {
   let connected = false
-  let restartCount = 0
-  let restartTimer = null
-  let stopped = false
-
-  // Try to repair a dropped connection without closing the call.
-  const tryRestart = () => {
-    if (stopped || restartCount >= 3) return false
-    try {
-      const pc = call.peerConnection
-      if (pc && typeof pc.restartIce === 'function' && pc.signalingState !== 'closed') {
-        restartCount += 1
-        pc.restartIce()
-        onStatus('connecting')
-        return true
-      }
-    } catch (e) {}
-    return false
-  }
-
   call.on('iceStateChanged', (state) => {
-    clearTimeout(restartTimer)
     if (state === 'connected' || state === 'completed') {
       connected = true
-      restartCount = 0
       onStatus('connected')
     } else if (state === 'checking') {
       if (!connected) onStatus('connecting')
     } else if (state === 'failed') {
       connected = false
-      if (!tryRestart()) {
-        onStatus('error', 'A direct camera connection could not be established. Check both networks.')
-      }
+      onStatus('error', 'A direct camera connection could not be established. Check both networks.')
     } else if (state === 'disconnected') {
       connected = false
       onStatus('disconnected')
-      restartTimer = setTimeout(() => {
-        if (connected || stopped) return
-        tryRestart()
-      }, 1500)
     }
   })
-  call.on('close', () => {
-    stopped = true
-    clearTimeout(restartTimer)
-  })
-  return () => {
-    connected = true
-    onStatus('connected')
+}
+
+function isCallDead(call) {
+  if (!call) return true
+  try {
+    const pc = call.peerConnection
+    if (!pc) return true
+    const state = pc.iceConnectionState || pc.connectionState
+    return ['failed', 'closed', 'disconnected'].includes(state)
+  } catch (e) {
+    return true
   }
 }
 
-export function createHostCameraSession(onStatus = () => {}) {
+export function createHostCameraSession(onStatus = () => {}, onRemoteMeta = () => {}) {
   const peer = new Peer(PEER_OPTIONS)
   const stream = new MediaStream()
   let activeCall = null
@@ -115,25 +98,44 @@ export function createHostCameraSession(onStatus = () => {}) {
   })
 
   peer.on('call', (call) => {
-    if (closed || activeCall) {
+    if (closed) {
       call.close()
       return
     }
+    if (activeCall) {
+      // Accept a fresh call from the guest when the old one is already broken.
+      if (!isCallDead(activeCall)) {
+        call.close()
+        return
+      }
+      activeCall.close()
+      activeCall = null
+      clearRemoteStream()
+    }
     activeCall = call
     onStatus('connecting')
-    const markConnected = watchIceState(call, onStatus)
+    watchIceState(call, (status, message) => {
+      if (activeCall === call) onStatus(status, message)
+    })
+    const meta = call.metadata
+    if (meta && meta.width > 0 && meta.height > 0) {
+      onRemoteMeta({ width: meta.width, height: meta.height })
+    }
     call.on('stream', (remoteStream) => {
+      if (activeCall !== call) return
       clearRemoteStream()
       for (const track of remoteStream.getTracks()) stream.addTrack(track)
-      markConnected()
     })
     call.on('close', () => {
       if (activeCall !== call) return
       activeCall = null
       clearRemoteStream()
       if (!closed) onStatus('ready')
+      onRemoteMeta(null)
     })
-    call.on('error', (error) => onStatus('error', getPeerErrorMessage(error)))
+    call.on('error', (error) => {
+      if (activeCall === call) onStatus('error', getPeerErrorMessage(error))
+    })
     try {
       call.answer()
     } catch (error) {
@@ -168,7 +170,7 @@ export function createHostCameraSession(onStatus = () => {}) {
   }
 }
 
-export function createGuestCameraSession(peerId, localStream, onStatus = () => {}) {
+export function createGuestCameraSession(peerId, localStream, onStatus = () => {}, metadata = null) {
   if (!peerId || !/^[a-zA-Z0-9_-]+$/.test(peerId)) {
     throw new Error('This guest camera invite is invalid. Ask the host to send a fresh link.')
   }
@@ -188,7 +190,8 @@ export function createGuestCameraSession(peerId, localStream, onStatus = () => {
 
     peer.on('open', () => {
       if (closed) return
-      call = peer.call(peerId, localStream)
+      const options = metadata && metadata.width > 0 && metadata.height > 0 ? { metadata } : {}
+      call = peer.call(peerId, localStream, options)
       if (!call) {
         settled = true
         clearTimeout(timeout)

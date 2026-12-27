@@ -159,6 +159,28 @@ YouTube permission is needed unless this feature is used.
 For access by people outside the test-user list, publish the OAuth app and complete Google's
 verification requirements for the requested YouTube scope.
 
+#### Publishing the OAuth app for all users
+
+1. In Search Console add the URL-prefix property `https://thewonderlandstudio.github.io/wonderBroadcast/`.
+   Choose HTML tag and copy only its `content` value into the GitHub Actions repository variable
+   `GOOGLE_SITE_VERIFICATION`. Run Deploy to GitHub Pages on main, check the tag in the live HTML,
+   then click Verify. Keep the variable set for future builds. If Google requires ownership of
+   a domain you cannot verify, use a project-controlled domain and update the site and OAuth URLs.
+2. Match the production `VITE_GOOGLE_CLIENT_ID` with the Web client in Google Auth Platform
+   and the backend `GOOGLE_CLIENT_ID`. Check authorized domain `thewonderlandstudio.github.io`,
+   JavaScript origin `https://thewonderlandstudio.github.io`, YouTube Data API v3 enablement,
+   and the `https://www.googleapis.com/auth/youtube.readonly` scope in Data Access.
+3. In Branding, confirm Wonder Broadcast and a monitored support address matching the public
+   pages. Check the homepage above and its `privacy.html` and `terms.html` links while signed out.
+4. Set Audience to External, publish the app and complete branding and scope review in
+   Verification Center. Explain that the reader finds the signed-in channel’s active broadcast
+   and reads its chat. Demonstrate the Sarvam disclosure and both reply modes. Record blockers
+   in [issue #11](https://github.com/TheWonderlandStudio/wonderBroadcast/issues/11).
+5. After approval, use a non-test account with a live broadcast and chat enabled. Open Presets →
+   AI VTuber → Chat Reader, supply a Sarvam key, choose Selected messages and connect.
+   Grant read-only access, confirm the broadcast title and verify a new viewer message appears.
+   If studio sign-in fails separately, check the backend `ALLOWED_EMAILS` setting.
+
 See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
 
 ### Guest camera and VTuber (peer-to-peer)

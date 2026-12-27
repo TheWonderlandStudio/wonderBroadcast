@@ -35,7 +35,7 @@ export function restoreSceneLayout(scenes, currentScenes) {
   return scenes.map((scene) => ({
     ...scene,
     sources: scene.sources.map((source) => {
-      const { stream, aiVtuberController, peerSession, speaking, ...layout } = source
+      const { stream, aiVtuberController, guestVoiceController, guestVoiceError, peerSession, speaking, ...layout } = source
       const current = currentSources.get(source.id)
       // Only the current source can own a live feed. A capture revision changes
       // when its capture settings change, so older settings require reconnecting.
@@ -44,6 +44,8 @@ export function restoreSceneLayout(scenes, currentScenes) {
         ...layout,
         stream: current.stream,
         aiVtuberController: current.aiVtuberController,
+        guestVoiceController: current.guestVoiceController,
+        guestVoiceError: current.guestVoiceError,
         peerSession: current.peerSession,
         speaking: current.speaking,
       }

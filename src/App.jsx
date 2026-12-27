@@ -63,6 +63,7 @@ import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
 import SuperChatReader from './components/SuperChatReader.jsx'
+import GuestVtuberDialog from './components/GuestVtuberDialog.jsx'
 import { createStudioHistory, restoreSceneLayout, studioHistoryShortcut } from './studioHistory.js'
 import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
@@ -3345,6 +3346,7 @@ function AppSettingsDialog({ canvas, onClose, onSave }) {
 }
 
 function PanelToolbar({
+  session,
   sceneId,
   sources,
   onAddSource,
@@ -3359,6 +3361,8 @@ function PanelToolbar({
   forceAddMenu = false,
   openSuperChat,
   unreadSuperChats,
+  onAttachGuestVoice,
+  onEndGuestVoice,
 }) {
   const [drag, setDrag] = useState(null)
   const listRef = useRef(null)
@@ -3367,6 +3371,7 @@ function PanelToolbar({
   const [ctxMenu, setCtxMenu] = useState(null)
   const [dialogType, setDialogType] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [guestVoiceDialog, setGuestVoiceDialog] = useState(null)
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [cameraSubmenuOpen, setCameraSubmenuOpen] = useState(false)
@@ -3455,6 +3460,8 @@ function PanelToolbar({
 
   const selectedIndex = sources.findIndex((x) => x.id === selectedId)
   const selectedSource = selectedIndex >= 0 ? sources[selectedIndex] : null
+  const connectedGuest = sources.find((source) => source.guestVoiceController)
+  const guestSource = connectedGuest || (selectedSource?.guestVoice ? selectedSource : null)
 
   const openSourceRename = (sourceId) => {
     const source = sources.find((x) => x.id === sourceId)
@@ -3566,7 +3573,7 @@ function PanelToolbar({
     const el = addBtnRef.current
     if (!el) return
     const r = el.getBoundingClientRect()
-    const menuHeight = (sceneId == null ? 1 : SOURCE_OPTIONS.length) * 34 + 8
+    const menuHeight = (sceneId == null ? 1 : SOURCE_OPTIONS.length + 1) * 34 + 8
     setCameraSubmenuOpen(false)
     setVtuberSubmenuOpen(false)
     setAddMenu({
@@ -3838,8 +3845,34 @@ function PanelToolbar({
               </IconButton>
             </Box>
           </Hint>
+          {guestSource && (
+            <Hint title="Guest VTuber conversation">
+              <IconButton
+                size="small"
+                aria-label={connectedGuest ? 'Guest VTuber conversation, connected' : 'Guest VTuber conversation'}
+                onClick={() => setGuestVoiceDialog(guestSource.id)}
+                sx={{ ...toolbarBtnSx, ...(connectedGuest && { color: 'success.light' }) }}
+              >
+                <MicIcon fontSize="small" />
+              </IconButton>
+            </Hint>
+          )}
         </Box>
       </Box>
+      {guestVoiceDialog != null && (
+        <GuestVtuberDialog
+          key={guestVoiceDialog}
+          session={session}
+          source={sources.find((source) => source.id === guestVoiceDialog)}
+          onClose={() => setGuestVoiceDialog(null)}
+          onAttach={(controller) => {
+            const id = onAttachGuestVoice(sceneId, guestVoiceDialog, controller)
+            if (id != null) onSelect(id)
+            return id
+          }}
+          onEnd={(id, controller, message) => onEndGuestVoice(sceneId, id, controller, message)}
+        />
+      )}
       {dialogType && (
         <SourceSetupDialog
           key={`${dialogType}-${sceneId}`}
@@ -3927,6 +3960,24 @@ function PanelToolbar({
             <PaidOutlinedIcon fontSize="small" />
             Super Chat Reader{unreadSuperChats > 0 && ` · ${unreadSuperChats} new`}
           </Box>
+          {sceneId != null && (
+            <Box
+              component="button"
+              type="button"
+              role="menuitem"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setAddMenu(null)
+                setCameraSubmenuOpen(false)
+                setVtuberSubmenuOpen(false)
+                setGuestVoiceDialog(guestSource?.id ?? 'new')
+              }}
+              sx={{ ...menuItemSx, gap: 1 }}
+            >
+              <FaceIcon fontSize="small" />
+              Guest VTuber
+            </Box>
+          )}
           <Box
             sx={{ position: 'relative', display: sceneId == null ? 'none' : undefined }}
             onMouseEnter={() => {
@@ -4046,7 +4097,7 @@ function PanelToolbar({
               >
                 {[
                   { type: 'avatar', label: 'VTuber avatar' },
-                  { type: 'remote-vtuber', label: 'Guest VTuber' },
+                  { type: 'remote-vtuber', label: 'Guest VTuber (P2P)' },
                 ].map((o) => (
                   <Box
                     key={o.type}
@@ -4577,7 +4628,7 @@ function PreviewSource({
         view={source.avatarView}
         motion={source.avatarMotion}
         speaking={source.speaking === true}
-        getVoiceLevel={source.aiVtuberController?.getMouthLevel}
+        getVoiceLevel={source.guestVoiceController?.getMouthLevel || source.aiVtuberController?.getMouthLevel}
         label={source.name || 'VTuber avatar'}
       />
     )
@@ -5945,6 +5996,7 @@ function Parts({
 }
 
 function releaseSource(source) {
+  source.guestVoiceController?.stop()
   source.aiVtuberController?.stop?.()
   source.peerSession?.close?.()
   source.stream?._stopBg?.()
@@ -5965,6 +6017,14 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   ])
   const [levels, setLevels] = useState({ main: 0, mic: 0, bySource: {} })
   const [monitor, setMonitor] = useState(false)
+  useEffect(() => {
+    for (const source of sources) {
+      source.guestVoiceController?.setMonitor(!monitor && !source.muted, source.volume)
+    }
+    return () => {
+      for (const source of sources) source.guestVoiceController?.setMonitor(false)
+    }
+  }, [sources, monitor])
   const monitorRef = useRef(false)
   useEffect(() => { monitorRef.current = monitor }, [monitor])
   const [micDevices, setMicDevices] = useState([])
@@ -6557,6 +6617,7 @@ const WORKSPACE_SOURCE_KEYS = [
   'avatarFallbackUrl',
   'avatarView',
   'avatarMotion',
+  'guestVoice',
   'removeBg',
   'captureAudio',
   'deviceId',
@@ -7789,7 +7850,8 @@ function BroadcastApp({ session, onSignOut }) {
     }
     setRestoreItems(reconnect)
     const needsRestart = target.scenes.some((scene) => scene.sources.some((source) =>
-      (source.peerSession || source.aiVtuberController) && !restoredSources.get(source.id)?.stream,
+      (source.peerSession || source.aiVtuberController || source.guestVoiceController) &&
+      !restoredSources.get(source.id)?.stream,
     ))
     setHistoryNotice(needsRestart ? 'Restart the restored guest or AI VTuber session to use its live feed.' : '')
     commitScenes(restored, { record: false })
@@ -7815,6 +7877,17 @@ function BroadcastApp({ session, onSignOut }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+  useEffect(() => {
+    for (const scene of scenesRef.current) {
+      if (scene.id === selectedSceneId) continue
+      scene.sources.forEach((source) => source.guestVoiceController?.stop())
+    }
+  }, [selectedSceneId])
+  useEffect(() => () => {
+    for (const scene of scenesRef.current) {
+      scene.sources.forEach((source) => source.guestVoiceController?.stop())
+    }
   }, [])
   useEffect(() => {
     if (!session || session.guest) return
@@ -7951,6 +8024,51 @@ function BroadcastApp({ session, onSignOut }) {
       updateSource(targetSceneId, id, { speaking }, { record: false })
     })
     return id
+  }
+
+  const attachGuestVoice = (sceneId, sourceId, controller) => {
+    const scene = scenesRef.current.find((candidate) => candidate.id === sceneId)
+    if (!scene || selectedSceneIdRef.current !== sceneId) return null
+    if (scene.sources.some((source) => source.guestVoiceController)) return null
+    let id = sourceId
+    if (sourceId === 'new') {
+      const avatar = AVATAR_PRESETS[0]
+      id = addSource(sceneId, {
+        type: 'avatar',
+        name: 'Guest VTuber',
+        guestVoice: true,
+        avatarId: avatar.id,
+        avatarUrl: avatar.url,
+        avatarFallbackUrl: avatar.fallbackUrl,
+        avatarView: { ...DEFAULT_AVATAR_VIEW },
+        transform: {
+          width: Math.min(480, canvasRef.current.width * 0.48),
+          height: Math.min(640, canvasRef.current.height * 0.8),
+        },
+        stream: controller.stream,
+        guestVoiceController: controller,
+      })
+    } else {
+      if (!scene.sources.some((source) => source.id === id && source.guestVoice)) return null
+      updateSource(sceneId, id, {
+        stream: controller.stream,
+        guestVoiceController: controller,
+        guestVoiceError: '',
+      }, { record: false })
+    }
+    controller.setOnSpeaking((speaking) => updateSource(sceneId, id, { speaking }, { record: false }))
+    return id
+  }
+
+  const endGuestVoice = (sceneId, sourceId, controller, message) => {
+    const source = scenesRef.current.find((scene) => scene.id === sceneId)?.sources.find((item) => item.id === sourceId)
+    if (source?.guestVoiceController !== controller) return
+    updateSource(sceneId, sourceId, {
+      stream: null,
+      guestVoiceController: null,
+      guestVoiceError: message || '',
+      speaking: false,
+    }, { record: false })
   }
 
   const stopAiVtuberSource = (sourceId) => {
@@ -8956,6 +9074,7 @@ function BroadcastApp({ session, onSignOut }) {
               {({ openReader, unread }) => (
                 <PanelToolbar
                   key={selectedSceneId ?? 'none'}
+                  session={session}
                   sceneId={selectedSceneId}
                   sources={selectedScene?.sources || []}
                   onAddSource={addSource}
@@ -8970,6 +9089,8 @@ function BroadcastApp({ session, onSignOut }) {
                   forceAddMenu={tourAddMenuOpen}
                   openSuperChat={openReader}
                   unreadSuperChats={unread}
+                  onAttachGuestVoice={attachGuestVoice}
+                  onEndGuestVoice={endGuestVoice}
                 />
               )}
             </SuperChatReader>

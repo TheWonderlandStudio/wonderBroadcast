@@ -17,6 +17,7 @@
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
     "@pixiv/three-vrm": "^3.7.0",
+    "@sarvam/voice-agents-sdk": "0.0.42",
     "ag-psd": "^34.3.0",
     "peerjs": "^1.5.5",
     "react": "^19.3.1",

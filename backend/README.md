@@ -95,3 +95,9 @@ VITE_AUTH_API_URL=http://localhost:8080
 This folder includes a `Dockerfile`. You can deploy it to Render, Railway, Fly.io, or any Docker host. Set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET` in the host's environment variables. Make sure `ffmpeg` is available in the container; the Dockerfile installs it.
 
 The host must allow WebSocket connections on `/rtmp-relay` and HTTPS calls to `/auth/*`.
+
+## Related docs
+
+- [Project README](../README.md)
+- [Terms of Service](https://thewonderlandstudio.github.io/wonderBroadcast/terms.html)
+- [Privacy Policy](https://thewonderlandstudio.github.io/wonderBroadcast/privacy.html)

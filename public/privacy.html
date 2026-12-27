@@ -80,7 +80,8 @@
         <li><strong>Sign-in data:</strong> your name and email are stored in our backend database. Your browser saves your name, email, profile picture URL and signed session token in local storage. Signing out removes this session.</li>
         <li><strong>YouTube access token:</strong> kept in browser memory only, expires after about one hour, and is never stored in our database.</li>
         <li><strong>Live chat messages:</strong> shown in the app and not stored in our database. The sign-in backend does not receive your YouTube access token or chat messages.</li>
-        <li><strong>App settings:</strong> chat links, stream setup, and optional preset settings (including a Sarvam API key if you save it) are stored in your browser's local storage.</li>
+        <li><strong>App settings and workspace state:</strong> workspace setup, scenes, chat links, stream setup, and optional preset settings (including a Sarvam API key if you save it for the AI VTuber preset) are stored in your browser's local storage. Captions API keys are kept for the current session only. None of these keys are included in scene or preset exports.</li>
+        <li><strong>Guest camera and VTuber (peer-to-peer):</strong> media streams travel directly between browsers via WebRTC. PeerJS's public service handles connection setup messages, and Google's public STUN server (<code>stun:stun.l.google.com:19302</code>) assists connectivity. We do not record or store guest video or audio.</li>
       </ul>
 
       <h2>4. How you can control or delete your data</h2>
@@ -95,7 +96,8 @@
       <ul>
         <li><a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a> — Google Sign-In, YouTube Data API.</li>
         <li><a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a> — YouTube live chat and API use.</li>
-        <li>Sarvam AI — optional AI replies and captions, only when you enter your own Sarvam API key.</li>
+        <li><a href="https://www.sarvam.ai/" target="_blank" rel="noopener noreferrer">Sarvam AI</a> — optional realtime live captions (<code>saaras:v4</code>), AI VTuber chat replies (<code>sarvam-105b-conversations</code>), and speech synthesis (<code>bulbul:v4-flash</code>), only when you enter your own Sarvam API key.</li>
+        <li>PeerJS and Google's public STUN server (<code>stun:stun.l.google.com:19302</code>) — connection setup for optional peer-to-peer guest cameras and VTubers.</li>
         <li>GitHub Pages and our hosting and database providers — to run the app and sign-in backend.</li>
       </ul>
 

@@ -2,36 +2,55 @@
 
 # Wonder Broadcast
 
-### Browser-based live streaming studio
+### Browser-based live streaming studio powered by Sarvam AI
 
-A dark, OBS-style control room that runs in your browser. Build scenes, mix audio, preview your canvas, and go live to YouTube, Twitch, Facebook, Instagram, X, TikTok, Kick, LinkedIn, or any custom RTMP server.
+**Built for the Sarvam Year-End Hackathon** (`#SarvamYearEndHackathon` · `@SarvamForDevs`)
 
+A dark, OBS-style control room that runs in your browser. Build scenes, mix audio, preview your canvas, caption speech across 24 Indian languages in real time, talk to viewers through an AI VTuber co-host, and go live to YouTube, Twitch, Facebook, Instagram, X, TikTok, Kick, LinkedIn, or any custom RTMP server.
+
+[![Sarvam Hackathon](https://img.shields.io/badge/Sarvam-Year--End%20Hackathon-f97316?style=for-the-badge)](https://www.sarvam.ai/)
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-Open%20App-4c8bf5?style=for-the-badge&logo=githubpages&logoColor=white)](https://thewonderlandstudio.github.io/wonderBroadcast/)
 [![React](https://img.shields.io/badge/React-19-61dafb?style=for-the-badge&logo=react&logoColor=black)](https://react.dev/)
 [![MUI](https://img.shields.io/badge/MUI-9-007fff?style=for-the-badge&logo=mui&logoColor=white)](https://mui.com/)
 [![Vite](https://img.shields.io/badge/Vite-8-646cff?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![License](https://img.shields.io/badge/License-Proprietary-red?style=for-the-badge)](LICENSE)
 
-[**Open the app**](https://thewonderlandstudio.github.io/wonderBroadcast/) · [Report a bug](https://github.com/TheWonderlandStudio/wonderBroadcast/issues) · [Source code](https://github.com/TheWonderlandStudio/wonderBroadcast)
+[**Open the Live App**](https://thewonderlandstudio.github.io/wonderBroadcast/) · [Report a bug](https://github.com/TheWonderlandStudio/wonderBroadcast/issues) · [Source code](https://github.com/TheWonderlandStudio/wonderBroadcast) · [Privacy](https://thewonderlandstudio.github.io/wonderBroadcast/privacy.html) · [Terms](https://thewonderlandstudio.github.io/wonderBroadcast/terms.html)
 
 </div>
 
-![Wonder Broadcast app](docs/screenshot.png)
+![Wonder Broadcast studio interface](docs/screenshot.png)
+
+## Sarvam Year-End Hackathon Integration
+
+Wonder Broadcast integrates **three Sarvam AI models** directly into a live browser broadcast workflow:
+
+| Feature | Sarvam Model / Endpoint | What it does |
+| --- | --- | --- |
+| **Live Captions (Realtime STT)** | `saaras:v4` (`wss://api.sarvam.ai/speech-to-text-realtime/ws`) | Streams 16kHz linear16 microphone audio over WebSocket and renders live captions directly on the scene canvas and stream output in **23 Indian languages + auto-detect**. |
+| **AI VTuber Chat Replies** | `sarvam-105b-conversations` (`POST https://api.sarvam.ai/v2/chat/completions`) | Low-latency conversational model tuned for live dialogue (no reasoning-token overhead). Reads YouTube Live Chat messages and replies naturally in the viewer's language. |
+| **AI VTuber Voice (TTS)** | `bulbul:v4-flash` (`POST https://api.sarvam.ai/text-to-speech`) | Synthesizes natural spoken replies mixed directly into the scene audio while driving real-time avatar lip-sync from the audio loudness envelope. |
+
+> **Privacy & key handling:** Both live captions and the AI VTuber reader use the user's own Sarvam API key directly in the browser. Keys are never exported with scenes or presets. YouTube Live Chat reading uses Google OAuth (`youtube.readonly`) and the YouTube Data API v3, not Sarvam.
+
+### Judge & Reviewer Quick Check
+
+- **Live Demo (GitHub Pages):** [https://thewonderlandstudio.github.io/wonderBroadcast/](https://thewonderlandstudio.github.io/wonderBroadcast/) — Full landing page, studio UI, scenes, audio mixer, guest camera/VTuber links, Sarvam live captions, and AI VTuber reader.
+- **Continue as Guest or Google Sign-In:** You can explore the studio immediately without creating an account.
+- **Local RTMP Streaming:** Live H.264/AAC broadcasting to RTMP servers runs via the included Vite relay (`stream-relay.js`) + `ffmpeg` when started locally with `npm run dev`.
+- **Hashtag & Tag:** `#SarvamYearEndHackathon` · `@SarvamForDevs`
 
 ## Features
 
-- **Scenes** — Add, rename, reorder, and switch scenes. Each scene keeps its own sources.
-- **Sources** — Camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files from your desktop onto the preview to add them to the scene.
-- **AI VTuber chat reader** — Add a preset from the source panel to read YouTube Live Chat, generate short Sarvam replies, and speak them through a selected avatar.
-- **Live preview** — See the active scene in real time. Preview layering follows the source list order.
-- **Text tool** — Pick from installed fonts, set size, weight, alignment, and color.
-- **Audio mixer** — Real per-source level meters, master and per-source volume, mute, and listen controls.
-- **Resizable layout** — Three top panels and four bottom tiles, all resizable to fit your screen.
-- **Broadcast setup** — Connect a platform with its server and stream key. The setup form shows only latency, server, and stream key.
-- **Stream key guide** — A built-in help dialog explains where to find the stream key for each platform, with links to the platform page and official docs.
-- **Connected platforms** — Connected platform icons sit at the bottom of the Controls panel. Click one to view or edit its details.
-- **Real streaming (local)** — The local dev server includes an RTMP relay that uses `ffmpeg` to send your composed preview to the stream server.
-- **Dark theme** — Comfortaa font, custom tooltips, and a clean broadcast layout.
+- **Cinematic landing page** — Single-screen, non-scrollable background video hero following Material UI guidelines, featuring a Sarvam AI showcase dialog and WebGL square-particle transitions (`RandomSquares.glsl` from [gl-transitions](https://github.com/gl-transitions/gl-transitions)).
+- **Scenes & sources** — Add, rename, reorder, and switch scenes. Sources include camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files directly from your desktop onto the preview canvas.
+- **AI VTuber chat reader** — Choose a built-in 3D VRM avatar and Sarvam voice, connect read-only YouTube Live Chat, and answer automatically or select individual messages to reply aloud with real-time lip-sync.
+- **Live captions (Sarvam Saaras V4)** — Stream real-time multilingual speech captions directly into the preview and broadcast output across 24 language options.
+- **Audio mixer** — Real per-source level meters, master and per-source volume sliders, mute toggles, and listen/monitor controls.
+- **Guest camera & VTuber (P2P)** — Share a PeerJS invite link for direct browser-to-browser guest video or face-tracked 3D avatars without sending raw webcam video.
+- **Resizable OBS-style layout** — Three top panels and four bottom tiles, all freely resizable with built-in one-click presets.
+- **Broadcast setup & stream key guide** — Connect any supported platform with server + stream key fields and built-in links to official platform docs.
+- **Local RTMP relay** — The dev server includes a WebSocket relay powered by `ffmpeg` to push your composed canvas and audio mix straight to any RTMP/RTMPS endpoint.
 
 ![Broadcast setup](docs/setup.png)
 
@@ -51,72 +70,36 @@ A dark, OBS-style control room that runs in your browser. Build scenes, mix audi
 
 > Server URLs can change. Always confirm the current URL and key in your platform's live dashboard.
 
-## What Sarvam AI is used for
-
-Wonder Broadcast currently uses Sarvam for these features:
-
-- **Live captions / speech recognition:** Sarvam Saaras V4 realtime speech-to-text transcribes
-  microphone audio in the selected language. The resulting captions appear on the preview and
-  broadcast output.
-- **AI VTuber chat replies:** Sarvam `sarvam-105b` generates a short spoken response to YouTube
-  Live Chat messages, either automatically for new messages or when selected by the streamer.
-- **AI VTuber voice:** Sarvam Bulbul `bulbul:v4-flash` turns that reply text into audio, which is
-  added to the scene's audio mix. The avatar's mouth animation is handled by the app while the
-  generated audio plays.
-
-Both AI VTuber text generation and voice synthesis use the user's Sarvam API key. YouTube chat
-reading itself uses Google OAuth and the YouTube Data API, not Sarvam.
-
 ## Live captions (Sarvam)
 
-Add the **Captions (Sarvam)** source from the source panel **+** menu. Enter your Sarvam API key, pick a language, and set the caption font style. Captions update in the preview and in the stream in real time.
+Add the **Captions (Sarvam)** source from the source panel **+** menu. Enter your Sarvam API key, pick a language, and set the caption font style. Captions update in the preview and in the stream in real time via:
 
-The app uses the Sarvam realtime speech-to-text endpoint:
-
-`wss://api.sarvam.ai/speech-to-text-realtime/ws`
+`wss://api.sarvam.ai/speech-to-text-realtime/ws?model=saaras:v4&encoding=linear16&sample_rate=16000`
 
 ### Supported languages
 
-| Code | Language |
-| --- | --- |
-| `auto` | Auto detect |
-| `en-IN` | English (India) |
-| `hi-IN` | Hindi |
-| `bn-IN` | Bengali |
-| `kn-IN` | Kannada |
-| `ml-IN` | Malayalam |
-| `mr-IN` | Marathi |
-| `or-IN` | Odia |
-| `pa-IN` | Punjabi |
-| `ta-IN` | Tamil |
-| `te-IN` | Telugu |
-| `gu-IN` | Gujarati |
-| `as-IN` | Assamese |
-| `ur-IN` | Urdu |
-| `ne-IN` | Nepali |
-| `kok-IN` | Konkani |
-| `ks-IN` | Kashmiri |
-| `sd-IN` | Sindhi |
-| `sa-IN` | Sanskrit |
-| `sat-IN` | Santali |
-| `mni-IN` | Manipuri |
-| `brx-IN` | Bodo |
-| `mai-IN` | Maithili |
-| `doi-IN` | Dogri |
+| Code | Language | Code | Language |
+| --- | --- | --- | --- |
+| `auto` | Auto detect | `as-IN` | Assamese |
+| `en-IN` | English (India) | `ur-IN` | Urdu |
+| `hi-IN` | Hindi | `ne-IN` | Nepali |
+| `bn-IN` | Bengali | `kok-IN` | Konkani |
+| `kn-IN` | Kannada | `ks-IN` | Kashmiri |
+| `ml-IN` | Malayalam | `sd-IN` | Sindhi |
+| `mr-IN` | Marathi | `sa-IN` | Sanskrit |
+| `or-IN` | Odia | `sat-IN` | Santali |
+| `pa-IN` | Punjabi | `mni-IN` | Manipuri |
+| `ta-IN` | Tamil | `brx-IN` | Bodo |
+| `te-IN` | Telugu | `mai-IN` | Maithili |
+| `gu-IN` | Gujarati | `doi-IN` | Dogri |
 
-> The Sarvam API key is stored in the browser for the current session only. Captions need microphone permission.
+> The Sarvam API key for captions is stored in the browser for the current session only. Captions require microphone permission.
 
 ## AI VTuber chat reader
 
-Open the **Presets** panel and choose **AI VTuber — Chat Reader**. Enter a Sarvam API key,
-select a built-in character and voice, then choose whether to answer all new chat messages
-automatically or only messages you select. Replies are spoken aloud and are not posted to
-YouTube chat. The avatar's mouth animates while it speaks. You can manually replay a message
-from the visible chat history.
+Open the **Presets** panel and choose **AI VTuber — Chat Reader**. Enter a Sarvam API key, select a built-in character and voice, then choose whether to answer all new chat messages automatically or only messages you select. Replies are generated via `sarvam-105b-conversations`, synthesized via `bulbul:v4-flash`, spoken aloud into your scene mix, and are **not** posted to YouTube chat.
 
-The Sarvam key for this preset is stored in this browser's local storage so the preset can be
-started quickly next time. It is not included in scene or preset exports. Avoid saving it in a
-shared browser profile and clear it from the preset dialog when you no longer want it stored.
+The Sarvam key for this preset is stored in this browser's local storage so it can be restarted quickly next time. It is never included in scene or preset exports. Avoid saving it in a shared browser profile and clear it from the preset dialog when no longer needed.
 
 ## Quick start
 
@@ -136,62 +119,26 @@ npm run dev
 - **Node.js** 20 or newer
 - **ffmpeg** on your `PATH`
 - A stream key from your platform
-- The **local dev server** (`npm run dev`). The relay that sends video to the RTMP server runs inside Vite, so streaming works locally, not on the static GitHub Pages demo.
+- The **local dev server** (`npm run dev`). The relay that sends video to the RTMP server runs inside Vite, so live RTMP publishing works locally rather than on the static GitHub Pages demo.
 
 ### Sign in setup
 
-Google sign in is verified by the backend and stored in Postgres/Neon. Only the signed-in user's name and email are stored.
+Google sign-in is verified by the backend and stored in Postgres/Neon. Only the signed-in user's name and email are stored.
 
-The sign-in backend runs on a free hosting plan and may take a little while to wake after
-inactivity. The app automatically sends a small `GET /health` request when it opens; if sign-in
-doesn't work at first, wait briefly and try again.
+The sign-in backend runs on a free hosting plan and may take a little while to wake after inactivity. The app automatically sends a small `GET /health` request when it opens; if sign-in doesn't work at first, wait briefly and try again.
 
 1. Create a Google OAuth Web Client ID and add `http://localhost:5173` and `https://thewonderlandstudio.github.io` as authorized JavaScript origins.
 2. Enable **YouTube Data API v3** in the same Google Cloud project. Configure the OAuth consent screen and allow the `youtube.readonly` scope.
 3. If the OAuth app is in **Testing** mode, open **Google Auth Platform → Audience → Test users → Add users** and add the exact Google account that will authorize YouTube access. Otherwise Google blocks the permission request with `Error 403: access_denied`.
-4. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`. Make sure this client ID belongs to the project configured above.
+4. Copy `.env.example` to `.env` and set `VITE_GOOGLE_CLIENT_ID` and `VITE_AUTH_API_URL=http://localhost:8080`.
 5. Copy `backend/.env.example` to `backend/.env` and set `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and `SESSION_SECRET`.
 6. Start the backend (`cd backend && npm install && npm start`) and the frontend (`npm run dev`).
-
-When starting the chat reader, Google asks the signed-in user for YouTube read-only access.
-The app uses that token to find the account's active broadcast and poll its live chat. No
-YouTube permission is needed unless this feature is used.
-For access by people outside the test-user list, publish the OAuth app and complete Google's
-verification requirements for the requested YouTube scope.
-
-#### Publishing the OAuth app for all users
-
-1. In Search Console add the URL-prefix property `https://thewonderlandstudio.github.io/wonderBroadcast/`.
-   Choose HTML tag and copy only its `content` value into the GitHub Actions repository variable
-   `GOOGLE_SITE_VERIFICATION`. Run Deploy to GitHub Pages on main, check the tag in the live HTML,
-   then click Verify. Keep the variable set for future builds. If Google requires ownership of
-   a domain you cannot verify, use a project-controlled domain and update the site and OAuth URLs.
-2. Match the production `VITE_GOOGLE_CLIENT_ID` with the Web client in Google Auth Platform
-   and the backend `GOOGLE_CLIENT_ID`. Check authorized domain `thewonderlandstudio.github.io`,
-   JavaScript origin `https://thewonderlandstudio.github.io`, YouTube Data API v3 enablement,
-   and the `https://www.googleapis.com/auth/youtube.readonly` scope in Data Access.
-3. In Branding, confirm Wonder Broadcast and a monitored support address matching the public
-   pages. Check the homepage above and its `privacy.html` and `terms.html` links while signed out.
-4. Set Audience to External, publish the app and complete branding and scope review in
-   Verification Center. Explain that the reader finds the signed-in channel’s active broadcast
-   and reads its chat. Demonstrate the Sarvam disclosure and both reply modes. Record blockers
-   in [issue #11](https://github.com/TheWonderlandStudio/wonderBroadcast/issues/11).
-5. After approval, use a non-test account with a live broadcast and chat enabled. Open Presets →
-   AI VTuber → Chat Reader, supply a Sarvam key, choose Selected messages and connect.
-   Grant read-only access, confirm the broadcast title and verify a new viewer message appears.
-   If studio sign-in fails separately, check the backend `ALLOWED_EMAILS` setting.
 
 See [backend/README.md](backend/README.md) for backend auth details and deployment notes.
 
 ### Guest camera and VTuber (peer-to-peer)
 
-In the Sources panel, open **+ > Camera** and choose **Guest camera** or **Guest VTuber**, then
-share the invite link. A guest camera shares live video; a guest VTuber can choose a built-in
-avatar and send its rendered, face/hand-tracked output without sending the raw webcam video.
-Guests can also turn off tracking or toggle their microphone. PeerJS's public service exchanges
-connection setup messages; media travels directly between browsers. Both browsers use Google's
-public STUN server (`stun:stun.l.google.com:19302`). Camera access requires HTTPS outside
-localhost. Very restrictive networks may still block direct peer connections.
+In the Sources panel, open **+ > Camera** and choose **Guest camera** or **Guest VTuber**, then share the invite link. A guest camera shares live video; a guest VTuber can choose a built-in avatar and send its rendered, face/hand-tracked output without sending raw webcam video. PeerJS's public service exchanges connection setup messages; media travels directly between browsers using Google's public STUN server (`stun:stun.l.google.com:19302`).
 
 ### Build
 
@@ -203,31 +150,32 @@ npm run preview   # preview the production build
 ## How it works
 
 1. Open **Setup Broadcast** in the Controls panel.
-2. Pick a platform.
-3. Enter the stream key. Use the **(i)** button to see where to find your key.
-4. Save the connection. The platform icon appears under **Connected Platforms**.
-5. Click **Start Streaming**.
+2. Pick a platform and enter your stream key (use the **(i)** guide for help).
+3. Save the connection — the platform icon appears under **Connected Platforms**.
+4. Click **Start Streaming**.
 
 The app draws the active scene to a canvas, captures audio from the mixer, and sends it over WebSocket to the local relay. The relay pipes the stream into `ffmpeg`, which encodes H.264 video and AAC audio and pushes it to the RTMP server.
-
-### GitHub Pages
-
-Every push to `main` runs the [Deploy to GitHub Pages](.github/workflows/deploy.yml) workflow. It builds the app with the `/wonderBroadcast/` base path and publishes `dist/`.
-
-The Pages site is the UI demo only. Live streaming needs the local dev server.
 
 ## Project structure
 
 ```
 .
 ├── .github/workflows/deploy.yml   # GitHub Pages build and deploy
+├── backend/                       # Google OAuth & session backend
 ├── docs/                          # README screenshots
-├── public/                        # Static assets (frame border, favicon)
+├── public/                        # Static assets (screenshots, border, favicon, terms, privacy)
 ├── src/
-│   ├── App.jsx                    # Main UI: scenes, sources, mixer, controls, dialogs
+│   ├── App.jsx                    # Main studio UI: scenes, sources, mixer, controls, dialogs
+│   ├── aiVtuberReader.js          # YouTube chat + sarvam-105b-conversations + bulbul:v4-flash
+│   ├── sarvamCaptions.js          # Saaras V4 realtime WebSocket speech-to-text
 │   ├── stream.js                  # Preview canvas, server check, relay WebSocket client
 │   ├── components/
-│   │   ├── Frame.jsx              # App frame layout
+│   │   ├── LandingPage.jsx        # Video-backed hackathon landing page
+│   │   ├── GlTransitionFrame.jsx  # WebGL RandomSquares.glsl transition (gl-transitions)
+│   │   ├── Frame.jsx              # Studio frame layout
+│   │   ├── AvatarCanvas.jsx       # 3D VRM avatar renderer
+│   │   ├── LiveChatPanel.jsx      # YouTube/Twitch live chat panel
+│   │   ├── PresetsPanel.jsx       # One-click presets & AI VTuber launcher
 │   │   ├── Hint.jsx               # Custom tooltip
 │   │   └── Navbar.jsx             # Top menu bar
 │   ├── main.jsx                   # React entry
@@ -240,8 +188,11 @@ The Pages site is the UI demo only. Live streaming needs the local dev server.
 
 ## Tech stack
 
-- **React 19** with Vite 8
-- **MUI 9** and Emotion for the dark interface
+- **React 19** with **Vite 8**
+- **MUI 9** and **Emotion**
+- **Sarvam AI** (`saaras:v4`, `sarvam-105b-conversations`, `bulbul:v4-flash`)
+- **Three.js / `@pixiv/three-vrm`** & **MediaPipe** for 3D VTuber avatars and tracking
+- **PeerJS** for direct P2P guest cameras and avatars
 - **Comfortaa** font via Fontsource
 - **WebSocket (`ws`)** and **ffmpeg** for the local RTMP relay
 

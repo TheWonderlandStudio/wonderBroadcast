@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
+import Badge from '@mui/material/Badge'
 import KeyboardArrowRightIcon from '@mui/icons-material/KeyboardArrowRight'
 import Button from '@mui/material/Button'
 import Checkbox from '@mui/material/Checkbox'
@@ -32,6 +33,7 @@ import LockIcon from '@mui/icons-material/Lock'
 import LockOpenIcon from '@mui/icons-material/LockOpen'
 import MonitorIcon from '@mui/icons-material/Monitor'
 import MovieIcon from '@mui/icons-material/Movie'
+import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined'
 import SettingsIcon from '@mui/icons-material/Settings'
 import TextFieldsIcon from '@mui/icons-material/TextFields'
 import ChatBubbleIcon from '@mui/icons-material/ChatBubble'
@@ -3354,6 +3356,8 @@ function PanelToolbar({
   selectedId,
   onSelect,
   forceAddMenu = false,
+  openSuperChat,
+  unreadSuperChats,
 }) {
   const [drag, setDrag] = useState(null)
   const listRef = useRef(null)
@@ -3559,13 +3563,13 @@ function PanelToolbar({
 
   const openAddMenu = () => {
     const el = addBtnRef.current
-    if (!el || sceneId == null) return
+    if (!el) return
     const r = el.getBoundingClientRect()
-    const menuHeight = (SOURCE_OPTIONS.length - 1) * 34 + 8
+    const menuHeight = (sceneId == null ? 1 : SOURCE_OPTIONS.length) * 34 + 8
     setCameraSubmenuOpen(false)
     setVtuberSubmenuOpen(false)
     setAddMenu({
-      x: Math.max(8, Math.min(r.left, window.innerWidth - 170)),
+      x: Math.max(8, Math.min(r.left, window.innerWidth - 218)),
       y: Math.max(8, r.top - menuHeight - 4),
     })
   }
@@ -3768,15 +3772,16 @@ function PanelToolbar({
               <IconButton
                 ref={addBtnRef}
                 size="small"
-                aria-label="Add"
+                aria-label={unreadSuperChats ? `Add, ${unreadSuperChats} new Super Chats` : 'Add'}
                 data-tour="add-source"
                 aria-haspopup="menu"
                 aria-expanded={Boolean(addMenu)}
-                disabled={sceneId == null}
                 onClick={() => openAddMenu()}
                 sx={{ ...toolbarBtnSx, p: 0.25 }}
               >
-                <AddIcon fontSize="small" />
+                <Badge color="warning" variant="dot" invisible={!unreadSuperChats}>
+                  <AddIcon fontSize="small" />
+                </Badge>
               </IconButton>
             </Box>
           </Hint>
@@ -3896,7 +3901,8 @@ function PanelToolbar({
             top: addMenu.y,
             left: addMenu.x,
             zIndex: forceAddMenu ? 1405 : 1300,
-            minWidth: 160,
+            width: 210,
+            maxWidth: 'calc(100vw - 16px)',
             py: 0.5,
             bgcolor: '#1e1e1e',
             color: 'rgba(255, 255, 255, 0.92)',
@@ -3905,7 +3911,23 @@ function PanelToolbar({
           }}
         >
           <Box
-            sx={{ position: 'relative' }}
+            component="button"
+            type="button"
+            role="menuitem"
+            aria-haspopup="dialog"
+            onClick={() => {
+              setAddMenu(null)
+              setCameraSubmenuOpen(false)
+              setVtuberSubmenuOpen(false)
+              openSuperChat(addBtnRef.current)
+            }}
+            sx={{ ...menuItemSx, gap: 1 }}
+          >
+            <PaidOutlinedIcon fontSize="small" />
+            Super Chat Reader{unreadSuperChats > 0 && ` · ${unreadSuperChats} new`}
+          </Box>
+          <Box
+            sx={{ position: 'relative', display: sceneId == null ? 'none' : undefined }}
             onMouseEnter={() => {
               setCameraSubmenuOpen(true)
               setVtuberSubmenuOpen(false)
@@ -3973,7 +3995,7 @@ function PanelToolbar({
             )}
           </Box>
           <Box
-            sx={{ position: 'relative' }}
+            sx={{ position: 'relative', display: sceneId == null ? 'none' : undefined }}
             onMouseEnter={() => {
               setVtuberSubmenuOpen(true)
               setCameraSubmenuOpen(false)
@@ -4040,7 +4062,7 @@ function PanelToolbar({
               </Box>
             )}
           </Box>
-          {SOURCE_OPTIONS.filter(
+          {sceneId != null && SOURCE_OPTIONS.filter(
             (o) => o.type !== 'camera' && o.type !== 'remote-camera' && o.type !== 'avatar',
           ).map((o) => (
             <Box
@@ -8800,8 +8822,8 @@ function BroadcastApp({ session, onSignOut }) {
             <ControlsPanel scene={selectedScene} canvas={canvas} audioStream={audioStream} onStreamStarted={openChatTour} />
           }
           secondPanel={
-            <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
-              <Box sx={{ flex: 1, minHeight: 0 }}>
+            <SuperChatReader>
+              {({ openReader, unread }) => (
                 <PanelToolbar
                   key={selectedSceneId ?? 'none'}
                   sceneId={selectedSceneId}
@@ -8816,10 +8838,11 @@ function BroadcastApp({ session, onSignOut }) {
                   selectedId={selectedSourceId}
                   onSelect={setSelectedSourceId}
                   forceAddMenu={tourAddMenuOpen}
+                  openSuperChat={openReader}
+                  unreadSuperChats={unread}
                 />
-              </Box>
-              <SuperChatReader />
-            </Box>
+              )}
+            </SuperChatReader>
           }
         />
       </Box>

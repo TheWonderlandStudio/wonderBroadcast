@@ -3,7 +3,6 @@ import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent,
   DialogTitle, Stack, TextField, Typography,
 } from '@mui/material'
-import PaidOutlinedIcon from '@mui/icons-material/PaidOutlined'
 import { synthesizeSpeech } from '../aiVtuberReader.js'
 import { watchSuperChats } from '../superChatReader.js'
 
@@ -16,7 +15,7 @@ function stopSpeech(playback) {
   if (playback.url) URL.revokeObjectURL(playback.url)
 }
 
-export default function SuperChatReader() {
+export default function SuperChatReader({ children }) {
   const [open, setOpen] = useState(false)
   const [connection, setConnection] = useState('idle')
   const [title, setTitle] = useState('')
@@ -29,6 +28,7 @@ export default function SuperChatReader() {
   const session = useRef(null)
   const playback = useRef(null)
   const dialogOpen = useRef(false)
+  const menuTrigger = useRef(null)
 
   useEffect(() => () => {
     session.current?.abort()
@@ -39,6 +39,11 @@ export default function SuperChatReader() {
     dialogOpen.current = nextOpen
     setOpen(nextOpen)
     if (nextOpen) setUnread(0)
+  }
+
+  const openReader = (trigger) => {
+    menuTrigger.current = trigger
+    setDialogOpen(true)
   }
 
   const connect = () => {
@@ -118,24 +123,22 @@ export default function SuperChatReader() {
 
   return (
     <>
-      <Button
-        size="small"
+      {children({ openReader, unread })}
+      <Dialog
+        open={open}
+        onClose={() => setDialogOpen(false)}
+        slotProps={{ transition: { onExited: () => menuTrigger.current?.focus() } }}
         fullWidth
-        startIcon={<PaidOutlinedIcon />}
-        onClick={() => setDialogOpen(true)}
-        aria-haspopup="dialog"
-        sx={{ borderTop: '1px solid', borderColor: 'divider', borderRadius: 0, flexShrink: 0 }}
+        maxWidth="sm"
+        aria-labelledby="super-chat-title"
       >
-        Super Chat Reader{unread > 0 && ` · ${unread} new`}
-      </Button>
-      <Dialog open={open} onClose={() => setDialogOpen(false)} fullWidth maxWidth="sm" aria-labelledby="super-chat-title">
         <DialogTitle id="super-chat-title">Super Chat Reader</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2}>
             <Typography variant="body2">
               Connect the Google account hosting your YouTube live broadcast to see paid messages and their amounts.
             </Typography>
-            <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
               <Button variant="contained" onClick={connect} disabled={connection !== 'idle'}>
                 {connected ? 'Connected' : connection === 'connecting' ? 'Connecting…' : 'Connect YouTube'}
               </Button>
@@ -164,7 +167,7 @@ export default function SuperChatReader() {
             <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0, maxHeight: 320, overflowY: 'auto' }}>
               {messages.map((message) => (
                 <Box component="li" key={message.id} sx={{ p: 1.5, borderLeft: 3, borderColor: 'warning.main', bgcolor: 'action.hover' }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap' }}>
                     <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>{message.author}</Typography>
                     {message.amount && <Chip size="small" color="warning" label={message.amount} />}
                   </Stack>

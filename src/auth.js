@@ -114,13 +114,6 @@ async function requestBackend(path, options = {}) {
   return data
 }
 
-export async function getGuestVoiceConnection(session, signal) {
-  if (!session?.token) throw new Error('Sign in with Google to use Guest VTuber.')
-  const headers = { Authorization: `Bearer ${session.token}` }
-  const config = await requestBackend('/auth/guest-voice', { headers, signal, cache: 'no-store' })
-  return { config, headers, baseUrl: `${AUTH_API_URL}/auth/guest-voice/` }
-}
-
 async function signInWithBackend(credential) {
   const data = await requestBackend('/auth/google', {
     method: 'POST',

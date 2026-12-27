@@ -13,7 +13,6 @@ import {
   verifySessionToken,
 } from './auth.js'
 import { findUserByEmail, initDatabase, isDatabaseConfigured, upsertUser } from './db.js'
-import { getGuestVoiceConfig, getGuestVoicePath, issueGuestVoiceUrl } from './guestVoice.js'
 
 const PORT = Number(process.env.PORT || 8080)
 const HOST = process.env.HOST || '0.0.0.0'
@@ -267,7 +266,7 @@ function applyCors(req, res) {
   res.setHeader('Access-Control-Allow-Origin', origin)
   res.setHeader('Vary', 'Origin')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
 }
 
 function sendJson(res, status, payload) {
@@ -317,21 +316,6 @@ async function handleAuthRequest(req, res, pathname) {
     return
   }
   try {
-    if (req.method === 'GET' && (pathname === '/auth/guest-voice' || pathname.startsWith('/auth/guest-voice/'))) {
-      res.setHeader('Cache-Control', 'no-store')
-      const header = String(req.headers.authorization || '')
-      if (!header.startsWith('Bearer ')) throw new AuthError('Sign in with Google to use Guest VTuber.', 401)
-      const { email } = verifySessionToken(header.slice(7).trim())
-      const { config, apiKey } = getGuestVoiceConfig(email)
-      if (pathname === '/auth/guest-voice') {
-        sendJson(res, 200, config)
-      } else if (pathname === `/auth/guest-voice/${getGuestVoicePath(config)}`) {
-        sendJson(res, 200, await issueGuestVoiceUrl({ config, apiKey, email }))
-      } else {
-        sendJson(res, 404, { error: 'Voice agent not found.' })
-      }
-      return
-    }
     if (pathname === '/auth/google' && req.method === 'POST') {
       assertAuthConfigured()
       const body = await readJsonBody(req)

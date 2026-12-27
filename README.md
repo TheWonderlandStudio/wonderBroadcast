@@ -46,7 +46,7 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 - **Scenes & sources** — Add, rename, reorder, and switch scenes. Sources include camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files directly from your desktop onto the preview canvas.
 - **AI VTuber chat reader** — Choose a built-in 3D VRM avatar and Sarvam voice, connect read-only YouTube Live Chat, and answer automatically or select individual messages to reply aloud with real-time lip-sync.
 - **Super Chat Reader** — Open **Sources → + → Super Chat Reader** to see paid messages from your active YouTube broadcast. A Sarvam key enables local read-aloud for selected messages.
-- **AI Guest VTuber** — Open **Sources → + → Guest VTuber** to talk with a Sarvam Voice Agent in the browser. The guest's replies animate the avatar and join the scene audio.
+- **AI Guest VTuber** — Open **Sources → + → VTuber → Guest VTuber** to talk with a Sarvam Voice Agent in the browser using your own API key. The guest's replies animate the avatar and join the scene audio.
 - **Live captions (Sarvam Saaras V4)** — Stream real-time multilingual speech captions directly into the preview and broadcast output across 24 language options.
 - **Audio mixer** — Real per-source level meters, master and per-source volume sliders, mute toggles, and listen/monitor controls.
 - **Guest camera & VTuber (P2P)** — Share a PeerJS invite link for direct browser-to-browser guest video or face-tracked 3D avatars without sending raw webcam video.
@@ -75,9 +75,11 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 ## Guest VTuber (Sarvam Voice Agents)
 
 1. Create and test a voice agent in [Sarvam Voice Agents](https://docs.sarvam.ai/voice-agents/overview), then commit a version. A browser conversation uses the web SDK and does not dial a phone number.
-2. On the Wonder Broadcast backend, set `SARVAM_VOICE_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, `SARVAM_VOICE_APP_ID`, and `SARVAM_VOICE_ALLOWED_EMAILS` (comma-separated Google account emails). Deploy or restart the backend. The Voice Agents key stays on the server.
-3. Sign in with an allowed Google account. In the studio, choose **Sources → + → Guest VTuber → Start conversation**. Allow microphone access and use headphones.
-4. Use the mic button in Sources to reopen the conversation controls, mute your mic to the agent, or end the conversation. Changing scenes, removing the source, or signing out ends the live call. The saved avatar can be reconnected from its conversation controls. The human guest link is under **Sources → + → VTuber → Guest VTuber (P2P)**.
+2. Open the studio as a guest or while signed in. Choose **Sources → + → VTuber → Guest VTuber**. Pick the avatar in the usual setup dialog and enter a Sarvam API key with access to your Voice Agent. Enter its organisation, workspace, and agent IDs under **Agent details** if the fields are empty.
+3. Click **Add and start**, allow microphone access, and use headphones. The browser connects directly to Sarvam. The key stays in memory for the call and is excluded from saved scenes and exports.
+4. Use the mic button in Sources to reopen the conversation controls, mute your mic to the agent, or end the conversation. Changing scenes, removing the source, or leaving the studio ends the live call. Reopen the conversation controls and enter your key again to reconnect a saved avatar. The human guest link is under **Sources → + → VTuber → Guest VTuber (P2P)**.
+
+Deployments can prefill the public agent IDs using `VITE_SARVAM_VOICE_ORG_ID`, `VITE_SARVAM_VOICE_WORKSPACE_ID`, and `VITE_SARVAM_VOICE_APP_ID` in the frontend environment or GitHub Actions variables. Each caller still supplies a key with access to the selected agent.
 
 ## Live captions (Sarvam)
 
@@ -147,7 +149,7 @@ See [backend/README.md](backend/README.md) for backend auth details and deployme
 
 ### Guest camera and VTuber (peer-to-peer)
 
-In the Sources panel, open **+ > Camera** and choose **Guest camera** or **Guest VTuber**, then share the invite link. A guest camera shares live video; a guest VTuber can choose a built-in avatar and send its rendered, face/hand-tracked output without sending raw webcam video. PeerJS's public service exchanges connection setup messages; media travels directly between browsers using Google's public STUN server (`stun:stun.l.google.com:19302`).
+In the Sources panel, choose **+ → Camera → Guest camera** or **+ → VTuber → Guest VTuber (P2P)**, then share the invite link. A guest camera shares live video. A guest VTuber can send their rendered, face- and hand-tracked avatar without sending raw webcam video. PeerJS's public service exchanges connection setup messages, and media travels directly between browsers using Google's public STUN server (`stun:stun.l.google.com:19302`).
 
 ### Build
 

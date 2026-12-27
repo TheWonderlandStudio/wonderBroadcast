@@ -63,7 +63,7 @@ import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
 import SuperChatReader from './components/SuperChatReader.jsx'
-import GuestVtuberDialog from './components/GuestVtuberDialog.jsx'
+import GuestVtuberDialog, { GuestVoiceFields, useGuestVoice } from './components/GuestVtuberDialog.jsx'
 import { createStudioHistory, restoreSceneLayout, studioHistoryShortcut } from './studioHistory.js'
 import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
@@ -395,6 +395,7 @@ const SOURCE_ICONS = {
   camera: <VideocamIcon fontSize="small" />,
   'remote-camera': <VideocamIcon fontSize="small" />,
   'remote-vtuber': <FaceIcon fontSize="small" />,
+  'guest-vtuber': <FaceIcon fontSize="small" />,
   screen: <MonitorIcon fontSize="small" />,
   window: <WindowIcon fontSize="small" />,
   image: <ImageIcon fontSize="small" />,
@@ -516,6 +517,7 @@ const SOURCE_TITLES = {
   camera: 'Add camera',
   'remote-camera': 'Invite a guest camera',
   'remote-vtuber': 'Invite a guest VTuber',
+  'guest-vtuber': 'Add Guest VTuber',
   screen: 'Add screen capture',
   window: 'Add window capture',
   avatar: 'Add VTuber avatar',
@@ -1556,7 +1558,10 @@ const avatarPreviewBoxSx = {
   background: 'radial-gradient(circle at 50% 35%, #2b2f3d 0%, #14161c 72%)',
 }
 
-function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
+function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoiceEnd }) {
+  const isGuestVoice = type === 'guest-vtuber'
+  const isAvatar = type === 'avatar' || isGuestVoice
+  const voice = useGuestVoice()
   const [stream, setStream] = useState(null)
   const [error, setError] = useState('')
   const [file, setFile] = useState(null)
@@ -1603,7 +1608,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
     } else if (type === 'captions') {
       setWidth('840')
       setHeight('200')
-    } else if (type === 'avatar') {
+    } else if (isAvatar) {
       setWidth('480')
       setHeight('640')
     } else if (type === 'browser' || type === 'chat') {
@@ -1613,7 +1618,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
       setWidth('640')
       setHeight('360')
     }
-  }, [naturalSize, type, sizeTouched])
+  }, [naturalSize, type, sizeTouched, isAvatar])
   const videoRef = useRef(null)
   const fileRef = useRef(null)
 
@@ -1837,8 +1842,8 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
         ? text.trim().length > 0
         : type === 'captions'
           ? apiKey.trim().length > 0
-          : type === 'avatar'
-            ? Boolean(avatar?.url)
+          : isAvatar
+            ? Boolean(avatar?.url) && (!isGuestVoice || voice.canStart)
             : isBrowser
               ? url.trim().length > 0 && sizeOk
               : Boolean(file) && sizeOk
@@ -1887,11 +1892,10 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           height: Number(height) || size.height || 360,
         },
       })
-    } else if (type === 'avatar') {
-      committed.current = true
-      onAdd({
-        type,
-        name: avatar.name || 'VTuber avatar',
+    } else if (isAvatar) {
+      const source = {
+        type: 'avatar',
+        name: isGuestVoice ? 'Guest VTuber' : avatar.name || 'VTuber avatar',
         avatarId: avatar.id || 'custom',
         avatarUrl: avatar.url,
         ...(avatar.fallbackUrl ? { avatarFallbackUrl: avatar.fallbackUrl } : {}),
@@ -1901,7 +1905,21 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           width: Number(width) || 480,
           height: Number(height) || 640,
         },
-      })
+      }
+      if (isGuestVoice) {
+        voice.start({
+          onAttach: (controller, config) => onAdd({
+            ...source,
+            guestVoice: true,
+            guestVoiceConfig: config,
+          }, controller),
+          onEnd: onGuestVoiceEnd,
+          onReady: onClose,
+        })
+      } else {
+        committed.current = true
+        onAdd(source)
+      }
     } else if (type === 'chat') {
       committed.current = true
       const detected = detectChatUrl(url)
@@ -2417,7 +2435,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
             />
           </>
         )}
-        {type === 'avatar' && (
+        {isAvatar && (
           <>
             <Box sx={sectionLabelSx}>Preview</Box>
             <Box sx={{ ...avatarPreviewBoxSx, height: 200 }}>
@@ -2437,6 +2455,12 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
             </Box>
             <Box sx={sectionLabelSx}>VRoid presets</Box>
             <AvatarPicker value={avatar} onChange={setAvatar} />
+            {isGuestVoice && (
+              <>
+                <Box sx={sectionLabelSx}>Sarvam Voice Agent</Box>
+                <GuestVoiceFields voice={voice} />
+              </>
+            )}
             <Box sx={sectionLabelSx}>Framing &amp; position</Box>
             <AvatarViewControls value={avatarView} onChange={setAvatarView} />
             <Box sx={sectionLabelSx}>Body tracking</Box>
@@ -2493,7 +2517,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd }) {
           Cancel
         </Button>
         <Button variant="contained" size="small" disabled={!canAdd} onClick={commit}>
-          Add
+          {isGuestVoice ? voice.starting ? 'Connecting…' : 'Add and start' : 'Add'}
         </Button>
       </DialogActions>
     </Dialog>
@@ -3346,7 +3370,6 @@ function AppSettingsDialog({ canvas, onClose, onSave }) {
 }
 
 function PanelToolbar({
-  session,
   sceneId,
   sources,
   onAddSource,
@@ -3448,6 +3471,10 @@ function PanelToolbar({
     setCameraSubmenuOpen(false)
     setVtuberSubmenuOpen(false)
     if (sceneId == null) return
+    if (type === 'guest-vtuber' && connectedGuest) {
+      setGuestVoiceDialog(connectedGuest.id)
+      return
+    }
     setError('')
     setDialogType(type)
   }
@@ -3573,7 +3600,7 @@ function PanelToolbar({
     const el = addBtnRef.current
     if (!el) return
     const r = el.getBoundingClientRect()
-    const menuHeight = (sceneId == null ? 1 : SOURCE_OPTIONS.length + 1) * 34 + 8
+    const menuHeight = (sceneId == null ? 1 : SOURCE_OPTIONS.length) * 34 + 8
     setCameraSubmenuOpen(false)
     setVtuberSubmenuOpen(false)
     setAddMenu({
@@ -3859,14 +3886,13 @@ function PanelToolbar({
           )}
         </Box>
       </Box>
-      {guestVoiceDialog != null && (
+      {guestVoiceDialog != null && sources.some((source) => source.id === guestVoiceDialog) && (
         <GuestVtuberDialog
           key={guestVoiceDialog}
-          session={session}
           source={sources.find((source) => source.id === guestVoiceDialog)}
           onClose={() => setGuestVoiceDialog(null)}
-          onAttach={(controller) => {
-            const id = onAttachGuestVoice(sceneId, guestVoiceDialog, controller)
+          onAttach={(controller, config) => {
+            const id = onAttachGuestVoice(sceneId, guestVoiceDialog, controller, { guestVoiceConfig: config })
             if (id != null) onSelect(id)
             return id
           }}
@@ -3879,10 +3905,16 @@ function PanelToolbar({
           type={dialogType}
           defaultTextName={`Text ${sources.filter((s) => s.type === 'text').length + 1}`}
           onClose={() => setDialogType(null)}
-          onAdd={(source) => {
+          onAdd={(source, controller) => {
+            if (controller) {
+              const id = onAttachGuestVoice(sceneId, null, controller, source)
+              if (id != null) onSelect(id)
+              return id
+            }
             addSource(source)
             setDialogType(null)
           }}
+          onGuestVoiceEnd={(id, controller, message) => onEndGuestVoice(sceneId, id, controller, message)}
         />
       )}
       {settingsOpen && selectedSource && (
@@ -3960,24 +3992,6 @@ function PanelToolbar({
             <PaidOutlinedIcon fontSize="small" />
             Super Chat Reader{unreadSuperChats > 0 && ` · ${unreadSuperChats} new`}
           </Box>
-          {sceneId != null && (
-            <Box
-              component="button"
-              type="button"
-              role="menuitem"
-              aria-haspopup="dialog"
-              onClick={() => {
-                setAddMenu(null)
-                setCameraSubmenuOpen(false)
-                setVtuberSubmenuOpen(false)
-                setGuestVoiceDialog(guestSource?.id ?? 'new')
-              }}
-              sx={{ ...menuItemSx, gap: 1 }}
-            >
-              <FaceIcon fontSize="small" />
-              Guest VTuber
-            </Box>
-          )}
           <Box
             sx={{ position: 'relative', display: sceneId == null ? 'none' : undefined }}
             onMouseEnter={() => {
@@ -4097,6 +4111,7 @@ function PanelToolbar({
               >
                 {[
                   { type: 'avatar', label: 'VTuber avatar' },
+                  { type: 'guest-vtuber', label: 'Guest VTuber' },
                   { type: 'remote-vtuber', label: 'Guest VTuber (P2P)' },
                 ].map((o) => (
                   <Box
@@ -6618,6 +6633,7 @@ const WORKSPACE_SOURCE_KEYS = [
   'avatarView',
   'avatarMotion',
   'guestVoice',
+  'guestVoiceConfig',
   'removeBg',
   'captureAudio',
   'deviceId',
@@ -8026,31 +8042,21 @@ function BroadcastApp({ session, onSignOut }) {
     return id
   }
 
-  const attachGuestVoice = (sceneId, sourceId, controller) => {
+  const attachGuestVoice = (sceneId, sourceId, controller, sourceSettings) => {
     const scene = scenesRef.current.find((candidate) => candidate.id === sceneId)
     if (!scene || selectedSceneIdRef.current !== sceneId) return null
     if (scene.sources.some((source) => source.guestVoiceController)) return null
     let id = sourceId
-    if (sourceId === 'new') {
-      const avatar = AVATAR_PRESETS[0]
+    if (sourceId == null) {
       id = addSource(sceneId, {
-        type: 'avatar',
-        name: 'Guest VTuber',
-        guestVoice: true,
-        avatarId: avatar.id,
-        avatarUrl: avatar.url,
-        avatarFallbackUrl: avatar.fallbackUrl,
-        avatarView: { ...DEFAULT_AVATAR_VIEW },
-        transform: {
-          width: Math.min(480, canvasRef.current.width * 0.48),
-          height: Math.min(640, canvasRef.current.height * 0.8),
-        },
+        ...sourceSettings,
         stream: controller.stream,
         guestVoiceController: controller,
       })
     } else {
       if (!scene.sources.some((source) => source.id === id && source.guestVoice)) return null
       updateSource(sceneId, id, {
+        ...sourceSettings,
         stream: controller.stream,
         guestVoiceController: controller,
         guestVoiceError: '',
@@ -9074,7 +9080,6 @@ function BroadcastApp({ session, onSignOut }) {
               {({ openReader, unread }) => (
                 <PanelToolbar
                   key={selectedSceneId ?? 'none'}
-                  session={session}
                   sceneId={selectedSceneId}
                   sources={selectedScene?.sources || []}
                   onAddSource={addSource}

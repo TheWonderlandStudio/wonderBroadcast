@@ -3,6 +3,9 @@ import { requestYouTubeAccessToken } from './auth.js'
 const YOUTUBE_API = 'https://youtube.googleapis.com/youtube/v3'
 const SARVAM_CHAT_API = 'https://api.sarvam.ai/v2/chat/completions'
 const SARVAM_TTS_API = 'https://api.sarvam.ai/text-to-speech'
+// The conversational model is tuned for real-time dialogue and has no reasoning
+// tokens, so the whole max_tokens budget goes to the visible reply.
+const SARVAM_CHAT_MODEL = 'sarvam-105b-conversations'
 const ENVELOPE_FPS = 60
 
 async function youtubeRequest(url, accessToken) {
@@ -54,7 +57,7 @@ async function generateReply(apiKey, author, text) {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({
-      model: 'sarvam-105b',
+      model: SARVAM_CHAT_MODEL,
       messages: [
         {
           role: 'system',
@@ -64,7 +67,7 @@ async function generateReply(apiKey, author, text) {
         { role: 'user', content: `Viewer ${author} wrote: ${text.slice(0, 500)}` },
       ],
       temperature: 0.7,
-      max_tokens: 120,
+      max_tokens: 300,
     }),
   })
   const data = await response.json().catch(() => null)
@@ -72,8 +75,13 @@ async function generateReply(apiKey, author, text) {
     const detail = data?.error?.message || data?.detail || ''
     throw new Error(`Sarvam reply failed (${response.status})${detail ? `: ${detail}` : ''}`)
   }
-  const reply = String(data?.choices?.[0]?.message?.content || '').trim()
-  if (!reply) throw new Error('Sarvam returned an empty chat reply.')
+  const choice = data?.choices?.[0]
+  const content = choice?.message?.content
+  const reply = typeof content === 'string' ? content.trim() : ''
+  if (!reply) {
+    const reason = choice?.finish_reason ? ` (finish: ${choice.finish_reason})` : ''
+    throw new Error(`Sarvam returned an empty chat reply${reason}.`)
+  }
   return reply.slice(0, 500)
 }
 
@@ -259,7 +267,7 @@ export async function connectAiVtuberReader({
       resumeAudio()
       await playEntry(entry)
       if (stopped) return
-      onStatus?.(`${replayed ? 'Replayed the reply' : 'Replied'} to ${author}.`)
+      onStatus?.(`${replayed ? 'Replayed' : 'Replied'} to ${author}: ${entry.reply}`)
     } finally {
       currentAudio = null
       onSpeaking?.(false)
@@ -275,6 +283,7 @@ export async function connectAiVtuberReader({
     const next = queue.shift()
     void playReply(next).catch((error) => {
       processedIds.delete(next.id)
+      console.error('AI VTuber reply failed:', error)
       onStatus?.(error?.message || 'Could not generate the voice reply.')
     })
   }

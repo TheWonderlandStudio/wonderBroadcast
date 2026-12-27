@@ -138,6 +138,10 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
           Connect your YouTube account, choose a character, and the VTuber will answer chat
           aloud. Replies are not posted to chat.
         </Typography>
+        <Typography sx={{ fontSize: 10, color: 'rgba(255,255,255,0.45)' }}>
+          The voice goes through the audio mixer. Turn on Monitor in the Audio mixer to hear it
+          in your speakers.
+        </Typography>
         <TextField
           fullWidth
           size="small"

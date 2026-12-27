@@ -211,6 +211,7 @@ export default function LandingPage({ onEnter }) {
   const videoRef = useRef(null)
   const [muted, setMuted] = useState(true)
   const [paused, setPaused] = useState(false)
+  const [videoFailed, setVideoFailed] = useState(false)
   const [activeTab, setActiveTab] = useState('vtuber')
   const [particleBurst, setParticleBurst] = useState(0)
 
@@ -219,10 +220,12 @@ export default function LandingPage({ onEnter }) {
   const [glReplay, setGlReplay] = useState(0)
   const [glCanvasMap, setGlCanvasMap] = useState({})
   const [glVersion, setGlVersion] = useState(0)
+  const slidesBuiltRef = useRef(false)
 
   const currentTab = FEATURE_TABS.find((t) => t.id === activeTab) || FEATURE_TABS[0]
 
   useEffect(() => {
+    if (!sarvamOpen || slidesBuiltRef.current) return undefined
     let alive = true
     const buildSlides = async () => {
       await document.fonts?.ready?.catch(() => {})
@@ -231,6 +234,7 @@ export default function LandingPage({ onEnter }) {
       SARVAM_SLIDES.forEach((slide) => {
         map[slide.id] = makeSarvamSlideCanvas(slide)
       })
+      slidesBuiltRef.current = true
       setGlCanvasMap(map)
       setGlVersion((v) => v + 1)
     }
@@ -286,13 +290,16 @@ export default function LandingPage({ onEnter }) {
       <Box
         component="video"
         ref={videoRef}
-        src={HERO_VIDEO_URL}
+        src={videoFailed ? undefined : HERO_VIDEO_URL}
         poster={`${import.meta.env.BASE_URL}landing-bg.jpg`}
         autoPlay
         muted
         loop
         playsInline
-        preload="auto"
+        preload="metadata"
+        referrerPolicy="no-referrer"
+        aria-hidden="true"
+        onError={() => setVideoFailed(true)}
         sx={{
           position: 'absolute',
           inset: 0,
@@ -306,6 +313,7 @@ export default function LandingPage({ onEnter }) {
 
       {/* Flat solid translucent dark scrim so spaceship remains visible on the right (no gradients) */}
       <Box
+        aria-hidden="true"
         sx={{
           position: 'absolute',
           inset: 0,
@@ -314,6 +322,7 @@ export default function LandingPage({ onEnter }) {
         }}
       />
       <Box
+        aria-hidden="true"
         sx={{
           position: 'absolute',
           top: 0,
@@ -502,6 +511,7 @@ export default function LandingPage({ onEnter }) {
             onChange={(_, next) => selectTab(next)}
             variant="scrollable"
             scrollButtons={false}
+            aria-label="Feature previews"
             sx={{
               minHeight: 38,
               bgcolor: '#141418',
@@ -795,34 +805,36 @@ export default function LandingPage({ onEnter }) {
           </Box>
         </Stack>
 
-        <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-          <IconButton
-            size="small"
-            onClick={togglePause}
-            aria-label={paused ? 'Play background video' : 'Pause background video'}
-            sx={{
-              color: '#f5f5f7',
-              bgcolor: '#141418',
-              border: '1px solid rgba(255,255,255,0.16)',
-              '&:hover': { bgcolor: '#26262c' },
-            }}
-          >
-            {paused ? <PlayArrowIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
-          </IconButton>
-          <IconButton
-            size="small"
-            onClick={toggleMute}
-            aria-label={muted ? 'Unmute background video' : 'Mute background video'}
-            sx={{
-              color: '#f5f5f7',
-              bgcolor: '#141418',
-              border: '1px solid rgba(255,255,255,0.16)',
-              '&:hover': { bgcolor: '#26262c' },
-            }}
-          >
-            {muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
-          </IconButton>
-        </Stack>
+        {!videoFailed && (
+          <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+            <IconButton
+              size="small"
+              onClick={togglePause}
+              aria-label={paused ? 'Play background video' : 'Pause background video'}
+              sx={{
+                color: '#f5f5f7',
+                bgcolor: '#141418',
+                border: '1px solid rgba(255,255,255,0.16)',
+                '&:hover': { bgcolor: '#26262c' },
+              }}
+            >
+              {paused ? <PlayArrowIcon fontSize="small" /> : <PauseIcon fontSize="small" />}
+            </IconButton>
+            <IconButton
+              size="small"
+              onClick={toggleMute}
+              aria-label={muted ? 'Unmute background video' : 'Mute background video'}
+              sx={{
+                color: '#f5f5f7',
+                bgcolor: '#141418',
+                border: '1px solid rgba(255,255,255,0.16)',
+                '&:hover': { bgcolor: '#26262c' },
+              }}
+            >
+              {muted ? <VolumeOffIcon fontSize="small" /> : <VolumeUpIcon fontSize="small" />}
+            </IconButton>
+          </Stack>
+        )}
       </Box>
 
       {/* AWWWARDS-STYLE FULLSCREEN "WHY SARVAM AI" SECTION WITH GL-TRANSITIONS */}
@@ -952,6 +964,7 @@ export default function LandingPage({ onEnter }) {
                   key={slide.id}
                   component="button"
                   type="button"
+                  aria-pressed={active}
                   onClick={() => {
                     setActiveSlide(slide.id)
                     setGlReplay((n) => n + 1)

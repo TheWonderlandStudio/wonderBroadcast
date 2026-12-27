@@ -95,15 +95,32 @@ export default function GlTransitionFrame({
     const gl = canvas.getContext('webgl', { alpha: false, antialias: true })
     if (!gl) return undefined
 
+    const onContextLost = (e) => {
+      e.preventDefault()
+      cancelAnimationFrame(animRef.current)
+    }
+    canvas.addEventListener('webglcontextlost', onContextLost)
+
     const vs = compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER)
     const fs = compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER)
-    if (!vs || !fs) return undefined
+    if (!vs || !fs) {
+      if (vs) gl.deleteShader(vs)
+      if (fs) gl.deleteShader(fs)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      return undefined
+    }
 
     const program = gl.createProgram()
     gl.attachShader(program, vs)
     gl.attachShader(program, fs)
     gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return undefined
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program)
+      gl.deleteShader(vs)
+      gl.deleteShader(fs)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      return undefined
+    }
 
     gl.useProgram(program)
 
@@ -139,6 +156,7 @@ export default function GlTransitionFrame({
 
     return () => {
       cancelAnimationFrame(animRef.current)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
       Object.values(glStateRef.current?.textures || {}).forEach((tex) => gl.deleteTexture(tex))
       gl.deleteBuffer(buffer)
       gl.deleteProgram(program)
@@ -183,7 +201,11 @@ export default function GlTransitionFrame({
 
     if (!toTex) return undefined
 
-    const shouldReplay = fromId !== activeId || replaySignal > 0
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+    const shouldReplay = !reduceMotion && (fromId !== activeId || replaySignal > 0)
     if (!shouldReplay) {
       gl.viewport(0, 0, gl.canvas.width, gl.canvas.height)
       gl.activeTexture(gl.TEXTURE0)

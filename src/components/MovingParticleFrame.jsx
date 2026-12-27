@@ -69,57 +69,21 @@ export default function MovingParticleFrame({ children, burstSignal = 0, onClick
       return {
         x,
         y,
-        homeSide: side,
         vx: (Math.random() - 0.5) * 0.48,
         vy: (Math.random() - 0.5) * 0.48,
         r: Math.random() < 0.35 ? 2.2 : 1.5,
       }
     })
 
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
     const maxDist = 78
     let rafId = 0
 
-    const tick = () => {
+    const draw = () => {
       ctx.clearRect(0, 0, w + pad * 2, h + pad * 2)
-
-      const speedMult = 1 + boostRef.current * 2.4
-      boostRef.current *= 0.93
-      if (boostRef.current < 0.01) boostRef.current = 0
-
-      // Update positions and keep nodes drifting cleanly in the perimeter band
-      for (let i = 0; i < nodes.length; i += 1) {
-        const n = nodes[i]
-        n.x += n.vx * speedMult
-        n.y += n.vy * speedMult
-
-        // Bounce gently inside outer canvas bounds
-        if (n.x < 4 || n.x > w + pad * 2 - 4) n.vx *= -1
-        if (n.y < 4 || n.y > h + pad * 2 - 4) n.vy *= -1
-
-        // Keep nodes out of the deep center so they frame the card crisply
-        const inX = n.x > pad + 6 && n.x < pad + w - 6
-        const inY = n.y > pad + 6 && n.y < pad + h - 6
-        if (inX && inY) {
-          const dl = n.x - (pad + 6)
-          const dr = pad + w - 6 - n.x
-          const dt = n.y - (pad + 6)
-          const db = pad + h - 6 - n.y
-          const m = Math.min(dl, dr, dt, db)
-          if (m === dl) {
-            n.x = pad + 4
-            n.vx = -Math.abs(n.vx)
-          } else if (m === dr) {
-            n.x = pad + w - 4
-            n.vx = Math.abs(n.vx)
-          } else if (m === dt) {
-            n.y = pad + 4
-            n.vy = -Math.abs(n.vy)
-          } else {
-            n.y = pad + h - 4
-            n.vy = Math.abs(n.vy)
-          }
-        }
-      }
 
       // Draw crisp hairline links between nearby nodes
       ctx.lineWidth = 1
@@ -160,11 +124,62 @@ export default function MovingParticleFrame({ children, burstSignal = 0, onClick
         ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2)
         ctx.fill()
       }
+    }
 
+    const tick = () => {
+      if (document.hidden) {
+        rafId = requestAnimationFrame(tick)
+        return
+      }
+
+      const speedMult = 1 + boostRef.current * 2.4
+      boostRef.current *= 0.93
+      if (boostRef.current < 0.01) boostRef.current = 0
+
+      // Update positions and keep nodes drifting cleanly in the perimeter band
+      for (let i = 0; i < nodes.length; i += 1) {
+        const n = nodes[i]
+        n.x += n.vx * speedMult
+        n.y += n.vy * speedMult
+
+        // Bounce gently inside outer canvas bounds
+        if (n.x < 4 || n.x > w + pad * 2 - 4) n.vx *= -1
+        if (n.y < 4 || n.y > h + pad * 2 - 4) n.vy *= -1
+
+        // Keep nodes out of the deep center so they frame the card crisply
+        const inX = n.x > pad + 6 && n.x < pad + w - 6
+        const inY = n.y > pad + 6 && n.y < pad + h - 6
+        if (inX && inY) {
+          const dl = n.x - (pad + 6)
+          const dr = pad + w - 6 - n.x
+          const dt = n.y - (pad + 6)
+          const db = pad + h - 6 - n.y
+          const m = Math.min(dl, dr, dt, db)
+          if (m === dl) {
+            n.x = pad + 4
+            n.vx = -Math.abs(n.vx)
+          } else if (m === dr) {
+            n.x = pad + w - 4
+            n.vx = Math.abs(n.vx)
+          } else if (m === dt) {
+            n.y = pad + 4
+            n.vy = -Math.abs(n.vy)
+          } else {
+            n.y = pad + h - 4
+            n.vy = Math.abs(n.vy)
+          }
+        }
+      }
+
+      draw()
       rafId = requestAnimationFrame(tick)
     }
 
-    rafId = requestAnimationFrame(tick)
+    if (reduceMotion) {
+      draw()
+    } else {
+      rafId = requestAnimationFrame(tick)
+    }
     return () => {
       cancelAnimationFrame(rafId)
       ro.disconnect()

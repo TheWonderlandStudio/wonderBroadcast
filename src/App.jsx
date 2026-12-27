@@ -7112,7 +7112,13 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
       relayRef.current = null
     }
     if (previewStreamRef.current) {
-      previewStreamRef.current.stop()
+      // If a recording is using the shared preview stream, hand ownership to
+      // the recording so it keeps going after streaming stops.
+      if (recordingRef.current && !recordingOwnPreviewRef.current) {
+        recordingOwnPreviewRef.current = previewStreamRef.current
+      } else {
+        previewStreamRef.current.stop()
+      }
       previewStreamRef.current = null
     }
   }

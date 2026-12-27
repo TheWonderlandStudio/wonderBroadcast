@@ -4,6 +4,7 @@ import {
   HandLandmarker,
   PoseLandmarker,
 } from '@mediapipe/tasks-vision'
+import { startFrameLoop } from './backgroundTicker.js'
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm'
 const POSE_MODEL_FULL_URL =
@@ -829,7 +830,7 @@ function stopSession() {
   session = null
   if (!s) return
   try {
-    cancelAnimationFrame(s.raf)
+    s.loop?.stop()
   } catch (e) {}
   try {
     s.video.pause()
@@ -940,7 +941,7 @@ async function startSession(deviceId) {
       poseLandmarker,
       faceLandmarker,
       handLandmarker,
-      raf: 0,
+      loop: null,
       lastVideoTime: -1,
       lastDetect: 0,
       lastHandDetect: 0,
@@ -958,7 +959,6 @@ async function startSession(deviceId) {
     const loop = () => {
       if (!session || token !== sessionSeq) return
       const s = session
-      s.raf = requestAnimationFrame(loop)
       if (testPose) {
         const changed = snapshot.pose !== testPose
         if (changed) {
@@ -1079,7 +1079,8 @@ async function startSession(deviceId) {
         setSnapshot({ pose: null })
       }
     }
-    session.raf = requestAnimationFrame(loop)
+    // Keep tracking body motion in hidden tabs so avatars stay live on stream.
+    session.loop = startFrameLoop(loop, { fps: 30 })
   } catch (err) {
     if (stream) {
       try {

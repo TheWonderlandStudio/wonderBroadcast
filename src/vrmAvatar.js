@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm'
 import { normalizeAvatarMotion, subscribeAvatarMotion } from './avatarMotion.js'
+import { startFrameLoop } from './backgroundTicker.js'
 import thumbA from './assets/avatars/vroid-preset-a.png'
 import thumbB from './assets/avatars/vroid-preset-b.png'
 import thumbC from './assets/avatars/vroid-preset-c.png'
@@ -259,7 +260,6 @@ export function mountVrmAvatar({
   scene.add(avatarRoot)
 
   let disposed = false
-  let raf = null
   let vrm = null
   let bones = null
   let frame = null
@@ -724,7 +724,6 @@ export function mountVrmAvatar({
 
     const animate = (now) => {
       if (disposed) return
-      raf = requestAnimationFrame(animate)
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000))
       lastTime = now
       if (vrm) {
@@ -741,7 +740,8 @@ export function mountVrmAvatar({
         } catch (e) { }
       }
     }
-    raf = requestAnimationFrame(animate)
+    // Keep rendering in hidden tabs so VTuber canvas captureStream() never freezes.
+    const loop = startFrameLoop(animate, { fps: 60 })
 
     const ready = (async () => {
       const buffer = await fetchVrmBuffer(url, fallbackUrl)
@@ -787,8 +787,7 @@ export function mountVrmAvatar({
     const dispose = () => {
       if (disposed) return
       disposed = true
-      if (raf != null) cancelAnimationFrame(raf)
-      raf = null
+      loop.stop()
       if (interactive) window.removeEventListener('pointermove', onPointerMove)
       if (resizeObserver) resizeObserver.disconnect()
       else window.removeEventListener('resize', resize)

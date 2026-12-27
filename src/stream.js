@@ -1,3 +1,5 @@
+import { startFrameLoop } from './backgroundTicker.js'
+
 const DEFAULT_TEXT = {
   fontFamily: 'sans-serif',
   fontSize: 24,
@@ -192,7 +194,6 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   out.width = Math.max(2, Math.round(srcW * scale))
   out.height = Math.max(2, Math.round(srcH * scale))
   const ctx = out.getContext('2d', { alpha: false })
-  let raf = null
 
   const draw = () => {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -209,9 +210,11 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
         drawSource(ctx, s, previewEl)
       }
     }
-    raf = requestAnimationFrame(draw)
   }
   draw()
+  // Keep compositing frames while the tab is hidden so captureStream() keeps
+  // feeding live streams and MediaRecorder instead of freezing.
+  const loop = startFrameLoop(draw, { fps: 30 })
 
   const stream = out.captureStream(30)
   const audio = getAudioStream && getAudioStream()
@@ -226,8 +229,7 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   return {
     stream,
     stop: () => {
-      if (raf != null) cancelAnimationFrame(raf)
-      raf = null
+      loop.stop()
       stream.getTracks().forEach((t) => t.stop())
     },
   }

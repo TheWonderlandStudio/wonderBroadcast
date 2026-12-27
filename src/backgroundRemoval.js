@@ -1,4 +1,5 @@
 import { FilesetResolver, ImageSegmenter } from '@mediapipe/tasks-vision'
+import { startFrameLoop } from './backgroundTicker.js'
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm'
 
@@ -182,7 +183,6 @@ export async function removeCameraBackground(rawStream) {
   }
 
   let stopped = false
-  let raf = null
   let lastTs = 0
   let lastVideoTime = -1
   let lastSegmentAt = 0
@@ -275,10 +275,11 @@ export async function removeCameraBackground(rawStream) {
         ctx.globalCompositeOperation = 'source-over'
       }
     }
-    raf = requestAnimationFrame(draw)
   }
 
-  raf = requestAnimationFrame(draw)
+  draw()
+  // Keep the processed camera output updating while the tab is hidden.
+  const loop = startFrameLoop(draw, { fps: 15 })
 
   const stream = canvas.captureStream(15)
   rawStream.getAudioTracks().forEach((audioTrack) => {
@@ -290,8 +291,7 @@ export async function removeCameraBackground(rawStream) {
   const stopProcessed = () => {
     if (stopped) return
     stopped = true
-    if (raf != null) cancelAnimationFrame(raf)
-    raf = null
+    loop.stop()
     try {
       stream.getTracks().forEach((t) => t.stop())
     } catch (e) {}

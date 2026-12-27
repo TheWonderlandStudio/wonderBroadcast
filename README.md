@@ -46,6 +46,7 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 - **Scenes & sources** — Add, rename, reorder, and switch scenes. Sources include camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files directly from your desktop onto the preview canvas.
 - **AI VTuber chat reader** — Choose a built-in 3D VRM avatar and Sarvam voice, connect read-only YouTube Live Chat, and answer automatically or select individual messages to reply aloud with real-time lip-sync.
 - **Super Chat Reader** — Open **Sources → + → Super Chat Reader** to see paid messages from your active YouTube broadcast. A Sarvam key enables local read-aloud for selected messages.
+- **AI Guest VTuber** — Open **Sources → + → Guest VTuber** to talk with a Sarvam Voice Agent in the browser. The guest's replies animate the avatar and join the scene audio.
 - **Live captions (Sarvam Saaras V4)** — Stream real-time multilingual speech captions directly into the preview and broadcast output across 24 language options.
 - **Audio mixer** — Real per-source level meters, master and per-source volume sliders, mute toggles, and listen/monitor controls.
 - **Guest camera & VTuber (P2P)** — Share a PeerJS invite link for direct browser-to-browser guest video or face-tracked 3D avatars without sending raw webcam video.
@@ -70,6 +71,13 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 | Custom RTMP | Any RTMP/RTMPS URL | Server + key fields |
 
 > Server URLs can change. Always confirm the current URL and key in your platform's live dashboard.
+
+## Guest VTuber (Sarvam Voice Agents)
+
+1. Create and test a voice agent in [Sarvam Voice Agents](https://docs.sarvam.ai/voice-agents/overview), then commit a version. A browser conversation uses the web SDK and does not dial a phone number.
+2. On the Wonder Broadcast backend, set `SARVAM_VOICE_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, `SARVAM_VOICE_APP_ID`, and `SARVAM_VOICE_ALLOWED_EMAILS` (comma-separated Google account emails). Deploy or restart the backend. The Voice Agents key stays on the server.
+3. Sign in with an allowed Google account. In the studio, choose **Sources → + → Guest VTuber → Start conversation**. Allow microphone access and use headphones.
+4. Use the mic button in Sources to reopen the conversation controls, mute your mic to the agent, or end the conversation. Changing scenes, removing the source, or signing out ends the live call. The saved avatar can be reconnected from its conversation controls. The human guest link is under **Sources → + → VTuber → Guest VTuber (P2P)**.
 
 ## Live captions (Sarvam)
 

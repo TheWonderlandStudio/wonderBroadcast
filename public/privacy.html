@@ -50,7 +50,7 @@
       <p>
         Wonder Broadcast is a browser-based live streaming studio. This policy explains what data the app
         accesses, how it uses that data, and how it stores it. It covers both Google Sign-In and the
-        optional YouTube Chat Reader.
+        optional YouTube Chat Reader and Guest VTuber conversations.
       </p>
 
       <h2>1. Data we access and collect</h2>
@@ -68,6 +68,7 @@
         <li>Your YouTube read-only access token is used only to find your active broadcast and read its live chat messages while the chat reader is running.</li>
         <li>Live chat messages are shown in the app. For each AI reply, your browser sends the display name of the viewer and up to 500 characters of their message to Sarvam AI using your API key. This applies to new messages in automatic mode and messages you select, including earlier messages. Sarvam converts the generated reply to speech. The audio can be heard on your stream. The app does not post replies to YouTube.</li>
         <li>The Super Chat Reader displays paid messages, the viewer's display name, and the amount shown by YouTube. When you choose Read aloud, your browser sends those details to Sarvam AI using your API key to generate audio for local playback.</li>
+        <li>When you start a Guest VTuber conversation, your browser sends microphone audio to Sarvam Voice Agents for the live conversation. The agent's speech is included in the scene audio and can be heard in broadcasts or recordings. The app does not save a separate conversation transcript. The studio operator can control call retention in Sarvam.</li>
       </ul>
       <p>
         Wonder Broadcast does not use Google user data for advertising, does not sell it, and does not share it
@@ -96,7 +97,7 @@
       <ul>
         <li><a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a> — Google Sign-In, YouTube Data API.</li>
         <li><a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a> — YouTube live chat and API use.</li>
-        <li>Sarvam AI — optional AI replies, Super Chat read-aloud, and captions, only when you enter your own Sarvam API key.</li>
+        <li>Sarvam AI — optional AI replies, Super Chat read-aloud, and captions use your own Sarvam key. Guest VTuber conversations use the studio operator's Voice Agents configuration.</li>
         <li>GitHub Pages and our hosting and database providers — to run the app and sign-in backend.</li>
       </ul>
 

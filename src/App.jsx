@@ -59,6 +59,7 @@ import Slider from '@mui/material/Slider'
 import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
+import SuperChatReader from './components/SuperChatReader.jsx'
 import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
@@ -8799,21 +8800,26 @@ function BroadcastApp({ session, onSignOut }) {
             <ControlsPanel scene={selectedScene} canvas={canvas} audioStream={audioStream} onStreamStarted={openChatTour} />
           }
           secondPanel={
-            <PanelToolbar
-              key={selectedSceneId ?? 'none'}
-              sceneId={selectedSceneId}
-              sources={selectedScene?.sources || []}
-              onAddSource={addSource}
-              onRemoveSource={removeSource}
-              onMoveSource={moveSource}
-              onReorderSource={moveSourceTo}
-              onUpdateSource={updateSource}
-              active={activePanel === 'sources'}
-              onActivate={() => setActivePanel('sources')}
-              selectedId={selectedSourceId}
-              onSelect={setSelectedSourceId}
-              forceAddMenu={tourAddMenuOpen}
-            />
+            <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
+              <Box sx={{ flex: 1, minHeight: 0 }}>
+                <PanelToolbar
+                  key={selectedSceneId ?? 'none'}
+                  sceneId={selectedSceneId}
+                  sources={selectedScene?.sources || []}
+                  onAddSource={addSource}
+                  onRemoveSource={removeSource}
+                  onMoveSource={moveSource}
+                  onReorderSource={moveSourceTo}
+                  onUpdateSource={updateSource}
+                  active={activePanel === 'sources'}
+                  onActivate={() => setActivePanel('sources')}
+                  selectedId={selectedSourceId}
+                  onSelect={setSelectedSourceId}
+                  forceAddMenu={tourAddMenuOpen}
+                />
+              </Box>
+              <SuperChatReader />
+            </Box>
           }
         />
       </Box>

@@ -1,61 +1,12 @@
 import { requestYouTubeAccessToken } from './auth.js'
+import { findActiveChat, listLiveChatMessages } from './youtubeLiveChat.js'
 
-const YOUTUBE_API = 'https://youtube.googleapis.com/youtube/v3'
 const SARVAM_CHAT_API = 'https://api.sarvam.ai/v2/chat/completions'
 const SARVAM_TTS_API = 'https://api.sarvam.ai/text-to-speech'
 // The conversational model is tuned for real-time dialogue and has no reasoning
 // tokens, so the whole max_tokens budget goes to the visible reply.
 const SARVAM_CHAT_MODEL = 'sarvam-105b-conversations'
 const ENVELOPE_FPS = 60
-
-async function youtubeRequest(url, accessToken) {
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  })
-  const data = await response.json().catch(() => null)
-  if (!response.ok) {
-    const detail = data?.error?.message || `YouTube API request failed (${response.status}).`
-    const error = new Error(detail)
-    error.status = response.status
-    throw error
-  }
-  return data
-}
-
-async function findActiveChat(accessToken) {
-  const params = new URLSearchParams({
-    part: 'snippet',
-    broadcastStatus: 'active',
-    maxResults: '50',
-  })
-  const data = await youtubeRequest(`${YOUTUBE_API}/liveBroadcasts?${params}`, accessToken)
-  let broadcast = (data?.items || []).find((item) => item?.snippet?.liveChatId)
-  if (!broadcast) {
-    // A live stream is not required. If the channel is not live, use the
-    // newest broadcast that has a chat, so the reader also works offline.
-    const recentParams = new URLSearchParams({
-      part: 'snippet',
-      mine: 'true',
-      maxResults: '50',
-    })
-    const recent = await youtubeRequest(`${YOUTUBE_API}/liveBroadcasts?${recentParams}`, accessToken)
-    const candidates = (recent?.items || [])
-      .filter((item) => item?.snippet?.liveChatId)
-      .sort((a, b) =>
-        String(b.snippet.actualStartTime || b.snippet.publishedAt || '').localeCompare(
-          String(a.snippet.actualStartTime || a.snippet.publishedAt || ''),
-        ),
-      )
-    broadcast = candidates[0]
-  }
-  if (!broadcast) {
-    throw new Error('No YouTube live or past broadcast with chat was found for this Google account.')
-  }
-  return {
-    id: broadcast.snippet.liveChatId,
-    title: broadcast.snippet.title || 'YouTube Live',
-  }
-}
 
 function messageText(item) {
   const snippet = item?.snippet
@@ -167,8 +118,9 @@ async function generateReply(apiKey, author, text, context = {}) {
   throw lastError || new Error('Could not get a reply from Sarvam.')
 }
 
-async function synthesizeSpeech(apiKey, text, voice) {
+export async function synthesizeSpeech(apiKey, text, voice, signal) {
   const response = await fetch(SARVAM_TTS_API, {
+    signal,
     method: 'POST',
     headers: {
       'api-subscription-key': apiKey,
@@ -411,13 +363,7 @@ export async function connectAiVtuberReader({
   const poll = async () => {
     if (stopped) return
     try {
-      const params = new URLSearchParams({
-        part: 'snippet,authorDetails',
-        liveChatId: chatId,
-        maxResults: '200',
-      })
-      if (pageToken) params.set('pageToken', pageToken)
-      const data = await youtubeRequest(`${YOUTUBE_API}/liveChat/messages?${params}`, accessToken)
+      const data = await listLiveChatMessages(chatId, pageToken, accessToken)
       const incoming = (data?.items || []).map((item) => normalizeMessage(item, !pageToken)).filter(Boolean)
       if (!pageToken) {
         messages.push(...incoming)

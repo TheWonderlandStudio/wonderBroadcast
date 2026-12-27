@@ -58,10 +58,26 @@ export default function LandingPage({ onEnter }) {
           justifyContent: 'center',
           px: { xs: 3, md: 6 },
           py: 2,
+          backgroundColor: '#07090f',
+          backgroundImage: `url(${import.meta.env.BASE_URL}landing-bg.jpg)`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
         }}
       >
         <Box
+          aria-hidden
           sx={{
+            position: 'absolute',
+            inset: 0,
+            bgcolor: 'rgba(5,7,13,0.55)',
+            pointerEvents: 'none',
+          }}
+        />
+        <Box
+          sx={{
+            position: 'relative',
+            zIndex: 1,
             width: '100%',
             maxWidth: 1120,
             display: 'grid',
@@ -198,6 +214,7 @@ export default function LandingPage({ onEnter }) {
         <Typography
           sx={{
             position: 'absolute',
+            zIndex: 1,
             bottom: 10,
             left: 0,
             right: 0,

@@ -6500,6 +6500,158 @@ const readStorage = (key, fallback = '') => {
   }
 }
 
+// Workspace persistence: scenes, sources, and canvas survive a page refresh.
+// Live streams are not saved; camera, mic, screen, and window sources ask for
+// permission again after reload.
+const WORKSPACE_KEY = 'broadcast.workspace.v1'
+const WORKSPACE_SOURCE_KEYS = [
+  'id',
+  'type',
+  'name',
+  'visible',
+  'locked',
+  'transform',
+  'text',
+  'style',
+  'autoSize',
+  'apiKey',
+  'language',
+  'captionWindow',
+  'url',
+  'loop',
+  'muted',
+  'controls',
+  'autoplay',
+  'volume',
+  'theme',
+  'avatarId',
+  'avatarUrl',
+  'avatarFallbackUrl',
+  'avatarView',
+  'avatarMotion',
+  'removeBg',
+  'captureAudio',
+  'deviceId',
+]
+const RESTORE_SOURCE_TYPES = ['camera', 'mic', 'screen', 'window']
+const RESTORE_SOURCE_LABELS = {
+  camera: 'Camera',
+  mic: 'Microphone',
+  screen: 'Screen capture',
+  window: 'Window capture',
+}
+
+function sanitizeWorkspaceSource(source) {
+  if (!source || typeof source !== 'object' || typeof source.type !== 'string') return null
+  // Guest camera needs a fresh invite link, so it cannot come back by itself.
+  if (source.type === 'remote-camera' || source.type === 'remote-vtuber') return null
+  if (source.type === 'image' || source.type === 'video' || source.type === 'audio') {
+    if (!source.url || String(source.url).startsWith('blob:')) return null
+  }
+  const clean = {}
+  for (const key of WORKSPACE_SOURCE_KEYS) {
+    const value = source[key]
+    if (value === undefined) continue
+    if (key === 'url' && typeof value === 'string' && value.startsWith('blob:')) continue
+    clean[key] = value
+  }
+  if (source.type === 'camera' && source.stream) {
+    try {
+      const settings = source.stream.getVideoTracks?.()[0]?.getSettings?.()
+      if (settings?.deviceId) clean.deviceId = settings.deviceId
+    } catch (e) {}
+  }
+  return clean
+}
+
+function loadWorkspace() {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_KEY)
+    if (!raw) return null
+    const data = JSON.parse(raw)
+    if (!data || !Array.isArray(data.scenes)) return null
+    const usedSceneIds = new Set()
+    const usedSourceIds = new Set()
+    let maxSceneId = 0
+    let maxSourceId = 0
+    const scenes = []
+    for (const rawScene of data.scenes) {
+      if (!rawScene || !Array.isArray(rawScene.sources)) continue
+      let sceneId = Number(rawScene.id)
+      if (!Number.isFinite(sceneId) || sceneId <= 0 || usedSceneIds.has(sceneId)) sceneId = maxSceneId + 1
+      usedSceneIds.add(sceneId)
+      maxSceneId = Math.max(maxSceneId, sceneId)
+      const sources = []
+      for (const rawSource of rawScene.sources) {
+        const clean = sanitizeWorkspaceSource(rawSource)
+        if (!clean) continue
+        let sourceId = Number(rawSource.id)
+        if (!Number.isFinite(sourceId) || sourceId <= 0 || usedSourceIds.has(sourceId)) {
+          sourceId = maxSourceId + 1
+        }
+        usedSourceIds.add(sourceId)
+        maxSourceId = Math.max(maxSourceId, sourceId)
+        sources.push({
+          ...clean,
+          id: sourceId,
+          visible: clean.visible !== false,
+          locked: clean.locked === true,
+          transform: { ...DEFAULT_TRANSFORM, ...(clean.transform || {}) },
+        })
+      }
+      scenes.push({
+        id: sceneId,
+        name: typeof rawScene.name === 'string' && rawScene.name.trim() ? rawScene.name : `Scene ${sceneId}`,
+        sources,
+      })
+    }
+    if (!scenes.length) return null
+    const canvasRaw = data.canvas && typeof data.canvas === 'object' ? data.canvas : {}
+    const canvas = {
+      width:
+        Number.isFinite(Number(canvasRaw.width)) && Number(canvasRaw.width) >= 100
+          ? Math.round(Number(canvasRaw.width))
+          : DEFAULT_CANVAS.width,
+      height:
+        Number.isFinite(Number(canvasRaw.height)) && Number(canvasRaw.height) >= 100
+          ? Math.round(Number(canvasRaw.height))
+          : DEFAULT_CANVAS.height,
+      bg: typeof canvasRaw.bg === 'string' && canvasRaw.bg.trim() ? canvasRaw.bg : DEFAULT_CANVAS.bg,
+    }
+    const askedSceneId = Number(data.selectedSceneId)
+    const selectedSceneId = scenes.some((s) => s.id === askedSceneId) ? askedSceneId : scenes[0].id
+    const savedNextSceneId = Number(data.nextSceneId)
+    const savedNextSourceId = Number(data.nextSourceId)
+    return {
+      scenes,
+      canvas,
+      selectedSceneId,
+      nextSceneId: Number.isFinite(savedNextSceneId) && savedNextSceneId > maxSceneId ? savedNextSceneId : maxSceneId + 1,
+      nextSourceId:
+        Number.isFinite(savedNextSourceId) && savedNextSourceId > maxSourceId ? savedNextSourceId : maxSourceId + 1,
+    }
+  } catch (e) {
+    return null
+  }
+}
+
+function collectRestoreItems(scenes) {
+  const items = []
+  for (const scene of scenes || []) {
+    for (const source of scene.sources || []) {
+      if (!RESTORE_SOURCE_TYPES.includes(source.type)) continue
+      items.push({
+        key: `${scene.id}:${source.id}`,
+        sceneId: scene.id,
+        sourceId: source.id,
+        type: source.type,
+        name: source.name || RESTORE_SOURCE_LABELS[source.type] || 'Source',
+      })
+    }
+  }
+  return items
+}
+
 const TwitchPlatformIcon = () => (
   <Box
     component="svg"
@@ -7505,14 +7657,21 @@ export default function App() {
 function BroadcastApp({ session, onSignOut }) {
   const [height, setHeight] = useState(DEFAULT_HEIGHT)
   const drag = useRef(null)
-  const [scenes, setScenes] = useState([
-    { id: 1, name: 'Scene 1', sources: [] },
-    { id: 2, name: 'Scene 2', sources: [] },
-  ])
-  const nextSceneId = useRef(3)
-  const nextSourceId = useRef(1)
-  const [selectedSceneId, setSelectedSceneId] = useState(1)
-  const [canvas, setCanvas] = useState(DEFAULT_CANVAS)
+  const [initialWorkspace] = useState(loadWorkspace)
+  const [scenes, setScenes] = useState(() =>
+    initialWorkspace?.scenes || [
+      { id: 1, name: 'Scene 1', sources: [] },
+      { id: 2, name: 'Scene 2', sources: [] },
+    ],
+  )
+  const nextSceneId = useRef(initialWorkspace?.nextSceneId || 3)
+  const nextSourceId = useRef(initialWorkspace?.nextSourceId || 1)
+  const [selectedSceneId, setSelectedSceneId] = useState(() => initialWorkspace?.selectedSceneId ?? 1)
+  const [canvas, setCanvas] = useState(() => initialWorkspace?.canvas || DEFAULT_CANVAS)
+  const [restoreItems, setRestoreItems] = useState(() => collectRestoreItems(initialWorkspace?.scenes))
+  const [restoreDismissed, setRestoreDismissed] = useState(false)
+  const [restoreBusyKey, setRestoreBusyKey] = useState('')
+  const [restoreError, setRestoreError] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [presetSetup, setPresetSetup] = useState(null)
   const [sourcePicker, setSourcePicker] = useState(null)
@@ -8309,6 +8468,134 @@ function BroadcastApp({ session, onSignOut }) {
     })
   }
 
+  // Save the workspace after each change. Live streams and permission-only
+  // sources are restored separately below.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(
+          WORKSPACE_KEY,
+          JSON.stringify({
+            scenes: scenes.map((scene) => ({
+              id: scene.id,
+              name: scene.name,
+              sources: (scene.sources || []).map(sanitizeWorkspaceSource).filter(Boolean),
+            })),
+            canvas,
+            selectedSceneId,
+            nextSceneId: nextSceneId.current,
+            nextSourceId: nextSourceId.current,
+          }),
+        )
+      } catch (e) {}
+    }, 250)
+    return () => clearTimeout(timer)
+  }, [scenes, canvas, selectedSceneId])
+
+  const restoreSourceStream = async (item) => {
+    const targetScene = scenesRef.current.find((scene) => scene.id === item.sceneId)
+    const source = targetScene?.sources.find((s) => s.id === item.sourceId)
+    if (!source) return
+    if (!navigator.mediaDevices) {
+      throw new Error('This browser does not support camera or screen access.')
+    }
+    let stream
+    if (item.type === 'camera') {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: source.deviceId ? { deviceId: { exact: source.deviceId } } : true,
+        })
+      } catch (error) {
+        if (!source.deviceId) throw error
+        stream = await navigator.mediaDevices.getUserMedia({ video: true })
+      }
+      if (source.removeBg) {
+        try {
+          const { stream: processed } = await removeCameraBackground(stream)
+          stream = processed
+        } catch (error) {}
+      }
+    } else if (item.type === 'mic') {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: source.deviceId ? { deviceId: { exact: source.deviceId } } : true,
+        })
+      } catch (error) {
+        if (!source.deviceId) throw error
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      }
+    } else {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: Boolean(source.captureAudio),
+      })
+    }
+    try {
+      source.stream?.getTracks?.().forEach((track) => track.stop())
+    } catch (e) {}
+    let settings = {}
+    try {
+      settings =
+        stream.getVideoTracks?.()[0]?.getSettings?.() ||
+        stream.getAudioTracks?.()[0]?.getSettings?.() ||
+        {}
+    } catch (e) {}
+    updateSource(item.sceneId, item.sourceId, {
+      stream,
+      ...(settings.deviceId ? { deviceId: settings.deviceId } : {}),
+    })
+  }
+
+  const restoreErrorMessage = (item, error) => {
+    const label = RESTORE_SOURCE_LABELS[item.type] || 'Source'
+    const name = error?.name || ''
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return `${label} permission was denied. Allow it in the browser and try again.`
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return `No ${label.toLowerCase()} was found.`
+    }
+    if (name === 'AbortError') return `${label} picker was closed.`
+    if (name === 'NotReadableError') {
+      return `${label} is in use by another app. Close that app and try again.`
+    }
+    return error?.message || `Could not reconnect ${item.name}.`
+  }
+
+  const restoreOneItem = async (item) => {
+    if (restoreBusyKey) return
+    setRestoreBusyKey(item.key)
+    setRestoreError('')
+    try {
+      await restoreSourceStream(item)
+      setRestoreItems((list) => list.filter((x) => x.key !== item.key))
+    } catch (error) {
+      setRestoreError(restoreErrorMessage(item, error))
+    } finally {
+      setRestoreBusyKey('')
+    }
+  }
+
+  const restoreAllItems = async () => {
+    if (restoreBusyKey) return
+    const pending = [...restoreItems]
+    setRestoreError('')
+    const succeeded = new Set()
+    let firstError = ''
+    for (const item of pending) {
+      setRestoreBusyKey(item.key)
+      try {
+        await restoreSourceStream(item)
+        succeeded.add(item.key)
+      } catch (error) {
+        if (!firstError) firstError = restoreErrorMessage(item, error)
+      }
+    }
+    setRestoreBusyKey('')
+    if (succeeded.size) setRestoreItems((list) => list.filter((item) => !succeeded.has(item.key)))
+    if (firstError) setRestoreError(firstError)
+  }
+
   const selectedScene = scenes.find((s) => s.id === selectedSceneId) || null
 
   const handlePointerDown = (e) => {
@@ -8579,6 +8866,77 @@ function BroadcastApp({ session, onSignOut }) {
             setPresetSetup(null)
           }}
         />
+      )}
+      {restoreItems.length > 0 && !restoreDismissed && (
+        <Dialog
+          open
+          onClose={() => setRestoreDismissed(true)}
+          fullWidth
+          maxWidth="xs"
+        >
+          <DialogTitle sx={{ fontSize: 16, fontWeight: 600 }}>Reconnect your sources</DialogTitle>
+          <DialogContent>
+            <Typography sx={{ fontSize: 12, color: 'rgba(255,255,255,0.7)', mb: 1 }}>
+              Your setup is back. Allow access again to reconnect these sources:
+            </Typography>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+              {restoreItems.map((item) => (
+                <Box
+                  key={item.key}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    px: 1,
+                    py: 0.75,
+                    borderRadius: 1.5,
+                    bgcolor: 'rgba(255,255,255,0.05)',
+                  }}
+                >
+                  <Typography sx={{ flex: 1, minWidth: 0, fontSize: 12, overflowWrap: 'anywhere' }}>
+                    <Box component="span" sx={{ fontWeight: 600 }}>
+                      {RESTORE_SOURCE_LABELS[item.type] || item.type}
+                    </Box>
+                    {' — '}
+                    {item.name}
+                  </Typography>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    disabled={Boolean(restoreBusyKey)}
+                    onClick={() => void restoreOneItem(item)}
+                    sx={{ textTransform: 'none', flexShrink: 0 }}
+                  >
+                    {restoreBusyKey === item.key ? 'Allowing…' : 'Allow'}
+                  </Button>
+                </Box>
+              ))}
+            </Box>
+            {restoreError && (
+              <Typography role="alert" sx={{ mt: 1, fontSize: 11, color: '#ff8a80' }}>
+                {restoreError}
+              </Typography>
+            )}
+            <Typography sx={{ mt: 1.25, fontSize: 10, color: 'rgba(255,255,255,0.45)' }}>
+              Guest camera and locally dropped files cannot be restored automatically. Add them again
+              from Sources.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button size="small" onClick={() => setRestoreDismissed(true)} sx={{ textTransform: 'none' }}>
+              Skip for now
+            </Button>
+            <Button
+              size="small"
+              variant="contained"
+              disabled={Boolean(restoreBusyKey)}
+              onClick={() => void restoreAllItems()}
+              sx={{ textTransform: 'none' }}
+            >
+              {restoreBusyKey ? 'Allowing…' : 'Allow all'}
+            </Button>
+          </DialogActions>
+        </Dialog>
       )}
       <AppTour
         key={tourMode}

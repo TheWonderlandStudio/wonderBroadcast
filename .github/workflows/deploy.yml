@@ -28,9 +28,6 @@ jobs:
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
           VITE_AUTH_API_URL: ${{ vars.VITE_AUTH_API_URL }}
-          VITE_SARVAM_VOICE_ORG_ID: ${{ vars.VITE_SARVAM_VOICE_ORG_ID }}
-          VITE_SARVAM_VOICE_WORKSPACE_ID: ${{ vars.VITE_SARVAM_VOICE_WORKSPACE_ID }}
-          VITE_SARVAM_VOICE_APP_ID: ${{ vars.VITE_SARVAM_VOICE_APP_ID }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
       - uses: actions/configure-pages@v5
         with:

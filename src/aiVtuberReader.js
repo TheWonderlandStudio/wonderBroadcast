@@ -3,6 +3,7 @@ import { requestYouTubeAccessToken } from './auth.js'
 const YOUTUBE_API = 'https://youtube.googleapis.com/youtube/v3'
 const SARVAM_CHAT_API = 'https://api.sarvam.ai/v2/chat/completions'
 const SARVAM_TTS_API = 'https://api.sarvam.ai/text-to-speech'
+const ENVELOPE_FPS = 60
 
 async function youtubeRequest(url, accessToken) {
   const response = await fetch(url, {
@@ -63,7 +64,7 @@ async function generateReply(apiKey, author, text) {
         { role: 'user', content: `Viewer ${author} wrote: ${text.slice(0, 500)}` },
       ],
       temperature: 0.7,
-      max_tokens: 80,
+      max_tokens: 120,
     }),
   })
   const data = await response.json().catch(() => null)
@@ -89,6 +90,7 @@ async function synthesizeSpeech(apiKey, text, voice) {
       language_code: voice.language,
       speaker: voice.speaker,
       output_audio_codec: 'wav',
+      enable_preprocessing: true,
     }),
   })
   const data = await response.json().catch(() => null)
@@ -104,6 +106,37 @@ async function synthesizeSpeech(apiKey, text, voice) {
   return bytes.buffer
 }
 
+// Loudness envelope of the reply audio, sampled at ENVELOPE_FPS. It drives the
+// avatar's mouth so lip movement follows the real speech, including pauses.
+function buildSpeechEnvelope(buffer) {
+  const data = buffer.getChannelData(0)
+  const step = Math.max(1, Math.round(buffer.sampleRate / ENVELOPE_FPS))
+  const frames = Math.max(1, Math.ceil(data.length / step))
+  const env = new Float32Array(frames)
+  let peak = 0
+  for (let f = 0; f < frames; f += 1) {
+    const start = f * step
+    const end = Math.min(data.length, start + step)
+    let sum = 0
+    for (let i = start; i < end; i += 1) sum += data[i] * data[i]
+    const rms = Math.sqrt(sum / Math.max(1, end - start))
+    env[f] = rms
+    if (rms > peak) peak = rms
+  }
+  if (peak > 0) {
+    for (let f = 0; f < frames; f += 1) {
+      env[f] = Math.min(1, Math.pow(env[f] / peak, 0.6) * 1.1)
+    }
+  }
+  const smoothed = new Float32Array(frames)
+  for (let f = 0; f < frames; f += 1) {
+    const prev = env[Math.max(0, f - 1)]
+    const next = env[Math.min(frames - 1, f + 1)]
+    smoothed[f] = prev * 0.25 + env[f] * 0.5 + next * 0.25
+  }
+  return { env: smoothed, fps: ENVELOPE_FPS }
+}
+
 export async function connectAiVtuberReader({
   apiKey,
   mode,
@@ -111,6 +144,7 @@ export async function connectAiVtuberReader({
   onMessages,
   onStatus,
   onSpeaking,
+  onStopped,
 }) {
   const key = String(apiKey || '').trim()
   if (!key) throw new Error('Enter your Sarvam API key.')
@@ -133,42 +167,105 @@ export async function connectAiVtuberReader({
   const messages = []
   const queuedIds = new Set()
   const processedIds = new Set()
+  const replyCache = new Map()
+  const mouth = { env: null, fps: ENVELOPE_FPS, startTime: 0, duration: 0, active: false }
+
+  const resumeAudio = () => {
+    if (audioContext.state === 'suspended') audioContext.resume().catch(() => {})
+  }
+  const onUserGesture = () => resumeAudio()
+  window.addEventListener('pointerdown', onUserGesture)
+  window.addEventListener('keydown', onUserGesture)
 
   const publishMessages = () => onMessages?.([...messages])
+
+  // Current mouth openness (0..1) for the avatar. Returns 0 between replies.
+  const getMouthLevel = () => {
+    if (!mouth.active || !mouth.env || !(mouth.duration > 0)) return 0
+    const t = audioContext.currentTime - mouth.startTime
+    if (t < 0 || t > mouth.duration) return 0
+    const pos = t * mouth.fps
+    const i = Math.min(mouth.env.length - 1, Math.floor(pos))
+    const next = mouth.env[Math.min(mouth.env.length - 1, i + 1)]
+    const value = mouth.env[i] + (next - mouth.env[i]) * (pos - Math.floor(pos))
+    return Math.max(0, Math.min(1, value))
+  }
+
+  const playEntry = async (entry) => {
+    resumeAudio()
+    const source = audioContext.createBufferSource()
+    source.buffer = entry.decoded
+    source.connect(audioDestination)
+    currentAudio = source
+    const startAt = audioContext.currentTime + 0.03
+    mouth.env = entry.envelope.env
+    mouth.fps = entry.envelope.fps
+    mouth.startTime = startAt
+    mouth.duration = entry.decoded.duration
+    mouth.active = true
+    onSpeaking?.(true)
+    try {
+      await new Promise((resolve, reject) => {
+        let done = false
+        let guard = null
+        const finish = () => {
+          if (done) return
+          done = true
+          if (guard) clearTimeout(guard)
+          resolve()
+        }
+        // Safety net: close the mouth and free the queue even if audio is blocked.
+        guard = setTimeout(finish, Math.max(3000, (entry.decoded.duration + 1.5) * 1000))
+        source.onended = finish
+        try {
+          source.start(startAt)
+        } catch (error) {
+          if (guard) clearTimeout(guard)
+          reject(error)
+        }
+      })
+    } finally {
+      mouth.active = false
+      mouth.env = null
+      if (currentAudio === source) currentAudio = null
+    }
+  }
 
   const playReply = async (message) => {
     if (stopped || processedIds.has(message.id)) return
     processedIds.add(message.id)
     processing = true
+    const cacheKey = message.sourceId || message.id
+    const author = message.author || 'Viewer'
     try {
-      const author = message.author || 'Viewer'
-      const reply = await generateReply(key, author, message.text)
+      let entry = replyCache.get(cacheKey)
+      let replayed = false
+      if (message.replay && entry) {
+        onStatus?.(`Replaying the reply to ${author}…`)
+        replayed = true
+      } else {
+        if (message.replay) onStatus?.(`Preparing a reply for ${author}…`)
+        const reply = await generateReply(key, author, message.text)
+        if (stopped) return
+        const audioBuffer = await synthesizeSpeech(key, reply, voice)
+        if (stopped) return
+        const decoded = await audioContext.decodeAudioData(audioBuffer)
+        if (stopped) return
+        entry = { reply, decoded, envelope: buildSpeechEnvelope(decoded) }
+        replyCache.set(cacheKey, entry)
+        if (replyCache.size > 80) replyCache.delete(replyCache.keys().next().value)
+      }
       if (stopped) return
-      const audioBuffer = await synthesizeSpeech(key, reply, voice)
+      resumeAudio()
+      await playEntry(entry)
       if (stopped) return
-      const decoded = await audioContext.decodeAudioData(audioBuffer)
-      if (stopped) return
-      const source = audioContext.createBufferSource()
-      source.buffer = decoded
-      source.connect(audioDestination)
-      currentAudio = source
-      onSpeaking?.(true)
-      await new Promise((resolve, reject) => {
-        source.onended = resolve
-        try {
-          source.start()
-        } catch (error) {
-          reject(error)
-        }
-      })
-      currentAudio = null
-      onSpeaking?.(false)
-      onStatus?.(`Replied to ${author}.`)
+      onStatus?.(`${replayed ? 'Replayed the reply' : 'Replied'} to ${author}.`)
     } finally {
       currentAudio = null
       onSpeaking?.(false)
       processing = false
       queuedIds.delete(message.id)
+      if (message.replay) processedIds.delete(message.id)
       if (!stopped) drainQueue()
     }
   }
@@ -184,16 +281,15 @@ export async function connectAiVtuberReader({
 
   const enqueue = (message, replay = false) => {
     if (stopped) return false
-    if (!replay && (processedIds.has(message.id) || queuedIds.has(message.id))) return false
+    const queueId = replay ? `${message.id}:replay:${++replaySequence}` : message.id
+    if (queuedIds.has(queueId)) return false
+    if (!replay && processedIds.has(message.id)) return false
     if (queue.length >= 12) {
-      onStatus?.('Reply queue is full. Pause chat or switch to Selected mode.')
+      onStatus?.('Reply queue is full. Wait for the current reply or switch to Selected mode.')
       return false
     }
-    const queuedMessage = replay
-      ? { ...message, id: `${message.id}:replay:${++replaySequence}` }
-      : message
-    queuedIds.add(queuedMessage.id)
-    queue.push(queuedMessage)
+    queuedIds.add(queueId)
+    queue.push({ ...message, id: queueId, sourceId: message.id, replay })
     drainQueue()
     return true
   }
@@ -252,14 +348,21 @@ export async function connectAiVtuberReader({
     clearTimeout(pollTimer)
     queue = []
     queuedIds.clear()
+    processedIds.clear()
+    replyCache.clear()
+    mouth.active = false
+    mouth.env = null
     try {
       currentAudio?.stop()
     } catch (e) {}
     currentAudio = null
     onSpeaking?.(false)
+    window.removeEventListener('pointerdown', onUserGesture)
+    window.removeEventListener('keydown', onUserGesture)
     audioDestination.stream.getTracks().forEach((track) => track.stop())
     audioContext.close().catch(() => {})
     onStatus?.(statusMessage)
+    onStopped?.(statusMessage)
   }
 
   try {
@@ -267,7 +370,7 @@ export async function connectAiVtuberReader({
     accessToken = token.accessToken
     const chat = await findActiveChat(accessToken)
     chatId = chat.id
-    if (audioContext.state === 'suspended') await audioContext.resume()
+    if (audioContext.state === 'suspended') await audioContext.resume().catch(() => {})
     onStatus?.(`Connected to ${chat.title}.`)
   } catch (error) {
     stop()
@@ -280,6 +383,7 @@ export async function connectAiVtuberReader({
       if (!stopped) void poll()
     },
     stop,
+    getMouthLevel,
     setMode: (nextMode) => {
       currentMode = nextMode === 'all' ? 'all' : 'selected'
     },

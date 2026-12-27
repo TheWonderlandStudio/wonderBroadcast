@@ -221,6 +221,7 @@ export function mountVrmAvatar({
   motion,
   interactive = true,
   speaking: initialSpeaking = false,
+  getVoiceLevel = null,
   onFirstFrame,
   onMotionStatus,
 }) {
@@ -280,6 +281,8 @@ export function mountVrmAvatar({
   let faceBlend = 0
   let armBlendL = 0
   let armBlendR = 0
+  let speechBlend = 0
+  let voiceLevel = 0
   const exprState = {
     blinkLeft: 0,
     blinkRight: 0,
@@ -561,6 +564,47 @@ export function mountVrmAvatar({
         armBlendR += (0 - armBlendR) * damp(6)
       }
 
+      // Speech animation: the mouth follows the real reply audio level, and the
+      // head, body and hands move a little so the avatar looks alive while talking.
+      speechBlend += ((speaking ? 1 : 0) - speechBlend) * damp(8)
+      let rawLevel = 0
+      if (speaking) {
+        const meter =
+          typeof getVoiceLevel === 'function' ? Number(getVoiceLevel()) : Number.NaN
+        if (Number.isFinite(meter)) {
+          rawLevel = meter
+        } else {
+          // Fallback syllable pattern when no audio meter is available.
+          rawLevel =
+            0.42 +
+            0.28 * Math.sin(t * 9.7) +
+            0.2 * Math.sin(t * 15.3 + 0.8) +
+            0.12 * Math.sin(t * 24.1 + 0.3)
+        }
+      }
+      const targetLevel = clamp(rawLevel, 0, 1)
+      voiceLevel += (targetLevel - voiceLevel) * damp(targetLevel > voiceLevel ? 28 : 14)
+
+      if (speechBlend > 0.001) {
+        const sBlend = speechBlend * (1 - 0.6 * motionBlend)
+        const energy = clamp(voiceLevel, 0, 1)
+        const nod = Math.sin(t * 3.1) * 0.022 + Math.sin(t * 5.7 + 0.6) * 0.012
+        headX += nod * (0.5 + energy * 0.9) * sBlend
+        headY += Math.sin(t * 1.3 + 1.1) * 0.035 * sBlend
+        headZ += Math.sin(t * 1.9 + 0.4) * 0.04 * sBlend
+        neckX += nod * 0.35 * sBlend
+        chestX += Math.sin(t * 2.2) * (0.008 + energy * 0.012) * sBlend
+        // Small conversational hand gestures that rise with speech energy.
+        const gestureL = Math.max(0, Math.sin(t * 2.4 + 0.2)) * (0.05 + energy * 0.14)
+        const gestureR = Math.max(0, Math.sin(t * 1.8 + 1.7)) * (0.05 + energy * 0.16)
+        leftForeZ += -gestureL * sBlend
+        rightForeZ += gestureR * sBlend
+        leftForeY += -gestureL * 0.55 * sBlend
+        rightForeY += gestureR * 0.45 * sBlend
+        leftArmZ += -gestureL * 0.3 * sBlend
+        rightArmZ += gestureR * 0.3 * sBlend
+      }
+
       const chestNode = nodes.upperChest ? 'upperChest' : 'chest'
       applySlerp('spine', spineX, spineY, spineZ, 7)
       applySlerp(chestNode, chestX, chestY, chestZ, 8.5)
@@ -616,22 +660,26 @@ export function mountVrmAvatar({
       const ex = hasFace ? m.expressions : null
       const targetBlinkL = ex ? clamp(ex.blinkLeft, 0, 1) : autoBlink
       const targetBlinkR = ex ? clamp(ex.blinkRight, 0, 1) : autoBlink
-      const speechMouth = speaking ? 0.22 + 0.16 * ((Math.sin(elapsed * 17) + 1) / 2) : 0
-      const targetAa = speaking
-        ? speechMouth
+      const speechAa =
+        voiceLevel * (0.62 + 0.28 * (0.5 + 0.5 * Math.sin(t * 5.3 + 0.7)))
+      const speechOh =
+        voiceLevel * (0.14 + 0.22 * (0.5 + 0.5 * Math.sin(t * 4.1 + 2.1))) * voiceLevel
+      const speakingNow = speechBlend > 0.02
+      const targetAa = speakingNow
+        ? clamp(speechAa, 0, 1)
         : ex
           ? clamp(ex.jawOpen * (1 - ex.mouthPucker * 0.45), 0, 1)
           : 0
-      const targetOh = speaking
-        ? speechMouth * 0.55
+      const targetOh = speakingNow
+        ? clamp(speechOh, 0, 1)
         : ex
           ? clamp(Math.max(ex.mouthFunnel, ex.mouthPucker * 0.85), 0, 1)
           : 0
-      const targetHappy = ex ? clamp(ex.mouthSmile * 0.85, 0, 1) : 0
+      const targetHappy = clamp((ex ? ex.mouthSmile * 0.85 : 0) + speechBlend * 0.1, 0, 1)
       const targetSurprised = ex ? clamp(ex.browUp * 0.65, 0, 1) : 0
 
       const blinkK = damp(26)
-      const mouthK = damp(20)
+      const mouthK = damp(speakingNow ? 26 : 18)
       const moodK = damp(10)
       exprState.blinkLeft += (targetBlinkL - exprState.blinkLeft) * blinkK
       exprState.blinkRight += (targetBlinkR - exprState.blinkRight) * blinkK

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Divider from '@mui/material/Divider'
@@ -21,7 +22,8 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
         data-tour="navbar"
         aria-label="Main menu"
       sx={{
-        m: { xs: 1, md: 2 },
+        mt: { xs: 1, md: 2 },
+        mx: { xs: 1, md: 2 },
         mb: 0,
         height: { xs: 48, md: 56 },
         flexShrink: 0,
@@ -87,6 +89,51 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
         </Button>
       </Hint>
 
+      {session && (
+        <Box
+          component="button"
+          type="button"
+          onClick={(e) => setProfileAnchor(e.currentTarget)}
+          aria-label="Open account menu"
+          sx={{
+            ml: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+            px: { xs: 0.75, md: 1 },
+            py: 0.5,
+            bgcolor: 'transparent',
+            border: 0,
+            borderRadius: 3,
+            color: 'rgba(255, 255, 255, 0.85)',
+            font: 'inherit',
+            cursor: 'pointer',
+            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.08)' },
+          }}
+        >
+          <Avatar
+            src={session.picture || undefined}
+            alt={session.name}
+            sx={{ width: 28, height: 28, fontSize: 12 }}
+          >
+            {(session.name || '?').trim().charAt(0).toUpperCase()}
+          </Avatar>
+          <Box
+            component="span"
+            sx={{
+              display: { xs: 'none', sm: 'inline' },
+              fontSize: { xs: 12, md: 13 },
+              maxWidth: 160,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {session.name}
+          </Box>
+        </Box>
+      )}
+
       <Menu
         anchorEl={profileAnchor}
         open={Boolean(profileAnchor)}
@@ -106,9 +153,17 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
         }}
       >
         {session && (
-          <Box sx={{ px: 2, py: 1.25 }}>
-            <Box
-              sx={{
+          <Box sx={{ px: 2, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5 }}>
+            <Avatar
+              src={session.picture || undefined}
+              alt={session.name}
+              sx={{ width: 36, height: 36, fontSize: 14 }}
+            >
+              {(session.name || '?').trim().charAt(0).toUpperCase()}
+            </Avatar>
+            <Box sx={{ minWidth: 0 }}>
+              <Box
+                sx={{
                   fontSize: 13,
                   fontWeight: 600,
                   maxWidth: 160,
@@ -131,6 +186,7 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut 
               >
                 {session.email}
               </Box>
+            </Box>
           </Box>
         )}
         <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.08)' }} />

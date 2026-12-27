@@ -14,17 +14,15 @@ export function isAuthConfigured() {
 export function wakeAuthBackend() {
   if (!AUTH_API_URL) return Promise.reject(new Error('Sign-in server is not configured.'))
   if (!backendWakePromise) {
-    backendWakePromise = fetch(`${AUTH_API_URL}/health`, { cache: 'no-store' })
-      .then(async (response) => {
-        const body = await response.text()
-        if (!response.ok || body.trim() !== 'ok') {
-          throw new Error(`Sign-in server health check failed (${response.status}).`)
-        }
-      })
-      .catch(() => {
-        backendWakePromise = null
-        throw new Error('Could not reach the sign-in server. It may still be waking up.')
-      })
+    // The health check only wakes the free-plan server. Use no-cors so server
+    // deploys without CORS headers on /health still wake up without an error.
+    backendWakePromise = fetch(`${AUTH_API_URL}/health`, {
+      mode: 'no-cors',
+      cache: 'no-store',
+    }).catch(() => {
+      backendWakePromise = null
+      throw new Error('Could not reach the sign-in server. It may still be waking up.')
+    })
   }
   return backendWakePromise
 }

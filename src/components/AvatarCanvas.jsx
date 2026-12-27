@@ -23,6 +23,7 @@ export default function AvatarCanvas({
   label = 'VTuber avatar',
   compact = false,
   speaking = false,
+  getVoiceLevel = null,
 }) {
   const boxRef = useRef(null)
   const canvasRef = useRef(null)
@@ -37,6 +38,8 @@ export default function AvatarCanvas({
   onReadyRef.current = onReady
   const latestSpeakingRef = useRef(speaking)
   latestSpeakingRef.current = speaking
+  const latestVoiceLevelRef = useRef(getVoiceLevel)
+  latestVoiceLevelRef.current = getVoiceLevel
   const [status, setStatus] = useState('loading')
   const [error, setError] = useState('')
   const [motionStatus, setMotionStatus] = useState({ status: 'off', error: '' })
@@ -60,6 +63,11 @@ export default function AvatarCanvas({
         motion: latestMotionRef.current,
         interactive,
         speaking: latestSpeakingRef.current,
+        // Wrapper stays stable while reading the latest meter function.
+        getVoiceLevel: () =>
+          typeof latestVoiceLevelRef.current === 'function'
+            ? Number(latestVoiceLevelRef.current())
+            : Number.NaN,
         onMotionStatus: (next) => {
           if (!active) return
           setMotionStatus(next)

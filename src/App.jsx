@@ -4545,6 +4545,7 @@ function PreviewSource({
         view={source.avatarView}
         motion={source.avatarMotion}
         speaking={source.speaking === true}
+        getVoiceLevel={source.aiVtuberController?.getMouthLevel}
         label={source.name || 'VTuber avatar'}
       />
     )
@@ -5860,8 +5861,13 @@ function Parts({
                 mr: { xs: 0, md: i === count - 1 ? 1 : 0.25 },
                 bgcolor: panelBg,
                 border: { xs: 0, md: 1 },
-                borderColor:
-                  activeIndex === i ? 'rgba(144, 202, 249, 0.55)' : 'rgba(255, 255, 255, 0.08)',
+                borderColor: {
+                  xs: 'transparent',
+                  md:
+                    activeIndex === i
+                      ? 'rgba(144, 202, 249, 0.55)'
+                      : 'rgba(255, 255, 255, 0.08)',
+                },
                 borderRadius: { xs: 0, md: 4 },
                 overflow: 'hidden',
               }}
@@ -8338,7 +8344,8 @@ function BroadcastApp({ session, onSignOut }) {
         component="section"
         aria-label="Top section"
         sx={{
-          m: { xs: 1, md: 2 },
+          mt: { xs: 1, md: 2 },
+          mx: { xs: 1, md: 2 },
           mb: 0,
           flex: 1,
           minHeight: 0,
@@ -8410,7 +8417,7 @@ function BroadcastApp({ session, onSignOut }) {
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         sx={{
-          height: 16,
+          height: 8,
           mx: { xs: 1, md: 2 },
           flexShrink: 0,
           cursor: 'ns-resize',
@@ -8420,8 +8427,8 @@ function BroadcastApp({ session, onSignOut }) {
           justifyContent: 'center',
           '&::before': {
             content: '""',
-            width: 40,
-            height: 4,
+            width: 36,
+            height: 3,
             borderRadius: 2,
             bgcolor: 'rgba(255, 255, 255, 0.25)',
           },
@@ -8435,7 +8442,8 @@ function BroadcastApp({ session, onSignOut }) {
         component="section"
         aria-label="Bottom section"
         sx={{
-          m: { xs: 1, md: 2 },
+          mx: { xs: 1, md: 2 },
+          mb: { xs: 1, md: 2 },
           mt: 0,
           height: {
             xs: 'clamp(180px, 32vh, 280px)',

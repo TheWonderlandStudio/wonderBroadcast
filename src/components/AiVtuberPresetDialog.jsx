@@ -23,10 +23,12 @@ import { AVATAR_PRESETS } from '../vrmAvatar.js'
 import { connectAiVtuberReader } from '../aiVtuberReader.js'
 
 const CONFIG_KEY = 'broadcast.aiVtuberPreset'
+// Bulbul v4 Flash needs persona speaker IDs (<name>_<language>_<style>).
+// Short v3 names like "shubh" are rejected by the API with HTTP 400.
 const VOICES = [
-  { id: 'shubh', speaker: 'shubh', label: 'Shubh — Hinglish', language: 'hi-IN' },
-  { id: 'ishita', speaker: 'ishita', label: 'Ishita — Hindi', language: 'hi-IN' },
-  { id: 'simran', speaker: 'simran', label: 'Simran — English (India)', language: 'en-IN' },
+  { id: 'shubh_enhi_companion', speaker: 'shubh_enhi_companion', label: 'Shubh — Hinglish', language: 'hi-IN' },
+  { id: 'aparna_hi_customer', speaker: 'aparna_hi_customer', label: 'Aparna — Hindi', language: 'hi-IN' },
+  { id: 'simran_en_customer', speaker: 'simran_en_customer', label: 'Simran — English (India)', language: 'en-IN' },
 ]
 
 const loadConfig = () => {
@@ -60,6 +62,7 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
   const [reader, setReader] = useState(null)
   const [sourceId, setSourceId] = useState(null)
   const [starting, setStarting] = useState(false)
+  const [running, setRunning] = useState(false)
 
   const updateConfig = (patch) => {
     const next = { ...config, ...patch }
@@ -75,7 +78,6 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
 
   const selectedAvatar = AVATAR_PRESETS.find((p) => p.id === config.avatarId)
   const selectedVoice = VOICES.find((v) => v.id === config.voiceId) || VOICES[0]
-  const running = Boolean(reader && status !== 'Chat reader stopped.')
 
   const start = async () => {
     if (starting || running) return
@@ -93,6 +95,11 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
         voice: selectedVoice,
         onMessages: setMessages,
         onStatus: setStatus,
+        onStopped: () => {
+          setRunning(false)
+          setReader(null)
+          setSourceId(null)
+        },
       })
       const nextSourceId = await onStart({
         controller,
@@ -100,6 +107,7 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
       })
       setReader(controller)
       setSourceId(nextSourceId)
+      setRunning(true)
       controller.start()
     } catch (e) {
       controller?.stop()
@@ -111,11 +119,13 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
   }
 
   const stop = () => {
-    reader?.stop()
-    if (sourceId != null) onStop?.(sourceId)
+    const id = sourceId
     setReader(null)
     setSourceId(null)
+    setRunning(false)
     setMessages([])
+    reader?.stop()
+    if (id != null) onStop?.(id)
   }
 
   return (
@@ -273,12 +283,12 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
                   <Box component="span" sx={{ fontWeight: 700 }}>{message.author}: </Box>
                   {message.text}
                 </Typography>
-                {reader && (
+                {reader && running && (
                   <Button
                     size="small"
                     onClick={() => {
                       if (!reader.replyToMessage(message.id)) {
-                        setStatus('That message is already in the reply queue or was answered.')
+                        setStatus('Could not queue this reply. Wait for the current reply to finish.')
                       }
                     }}
                     sx={{ minWidth: 0, px: 0.75, py: 0.1, fontSize: 9, textTransform: 'none' }}

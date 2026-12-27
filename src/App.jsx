@@ -62,6 +62,7 @@ import LiveChatPanel from './components/LiveChatPanel.jsx'
 import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
+import LandingPage from './components/LandingPage.jsx'
 import LoginGate from './components/LoginGate.jsx'
 import AppTour from './components/AppTour.jsx'
 import AvatarCanvas from './components/AvatarCanvas.jsx'
@@ -7417,10 +7418,12 @@ export default function App() {
     new URLSearchParams(window.location.hash.slice(1)).has('guest-vtuber') ? 'vtuber' : 'camera',
   )
   const [session, setSession] = useState(() => loadSession())
+  const [showLanding, setShowLanding] = useState(true)
   const [backendWakeStatus, setBackendWakeStatus] = useState('waking')
   const handleSignOut = () => {
     signOut()
     setSession(null)
+    setShowLanding(true)
   }
   useEffect(() => {
     let active = true
@@ -7479,7 +7482,16 @@ export default function App() {
     }
   }, [])
   if (guestPeerId) return <RemoteCameraJoin peerId={guestPeerId} mode={guestMode} />
-  if (!session) return <LoginGate onSignIn={setSession} backendWakeStatus={backendWakeStatus} />
+  if (!session) {
+    if (showLanding) return <LandingPage onEnter={() => setShowLanding(false)} />
+    return (
+      <LoginGate
+        onSignIn={setSession}
+        backendWakeStatus={backendWakeStatus}
+        onBack={() => setShowLanding(true)}
+      />
+    )
+  }
   return <BroadcastApp session={session} onSignOut={handleSignOut} />
 }
 

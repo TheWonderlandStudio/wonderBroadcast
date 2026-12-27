@@ -184,14 +184,21 @@ function drawSource(ctx, source, previewEl) {
 
 export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   const out = document.createElement('canvas')
-  out.width = Math.max(2, Math.round(canvas?.width || 1280))
-  out.height = Math.max(2, Math.round(canvas?.height || 720))
+  const srcW = Math.max(2, Math.round(canvas?.width || 1280))
+  const srcH = Math.max(2, Math.round(canvas?.height || 720))
+  // Cap the stream at 720p. Smaller frames are lighter to encode in the
+  // browser and reach YouTube faster, which keeps the stream smooth.
+  const scale = Math.min(1, 1280 / srcW, 720 / srcH)
+  out.width = Math.max(2, Math.round(srcW * scale))
+  out.height = Math.max(2, Math.round(srcH * scale))
   const ctx = out.getContext('2d', { alpha: false })
   let raf = null
 
   const draw = () => {
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = canvas?.bg || '#000000'
     ctx.fillRect(0, 0, out.width, out.height)
+    if (scale !== 1) ctx.setTransform(scale, 0, 0, scale, 0, 0)
     const scene = getScene && getScene()
     const previewEl = document.querySelector('[data-preview]')
     if (scene) {
@@ -503,7 +510,8 @@ export function startRelayStream({ server, key, stream, onEvent }) {
     recorder.onerror = () => {
       onEvent && onEvent({ type: 'ended', code: 1, message: 'Media recorder error.' })
     }
-    recorder.start(500)
+    // Short slices keep the video flowing to the relay with less delay.
+    recorder.start(250)
     onEvent && onEvent({ type: 'recording' })
   }
 
@@ -515,7 +523,14 @@ export function startRelayStream({ server, key, stream, onEvent }) {
       return
     }
     if (msg.type === 'started' && onEvent) onEvent({ type: 'started' })
-    if (msg.type === 'ended' && onEvent) onEvent({ type: 'ended', code: msg.code, message: msg.message })
+    if (msg.type === 'ended') {
+      // Stop sending video once the relay has ended the stream.
+      cleanup()
+      try {
+        ws.close()
+      } catch (err) {}
+      if (onEvent) onEvent({ type: 'ended', code: msg.code, message: msg.message })
+    }
   }
 
   ws.onerror = () => {

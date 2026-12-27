@@ -5,8 +5,15 @@ const PEER_OPTIONS = {
   port: 443,
   path: '/',
   secure: true,
+  debug: 0,
   config: {
-    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+    // Use several STUN servers so both sides find each other faster.
+    iceServers: [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+    ],
+    iceCandidatePoolSize: 2,
+    bundlePolicy: 'max-bundle',
   },
 }
 
@@ -25,19 +32,50 @@ function getPeerErrorMessage(error) {
 
 function watchIceState(call, onStatus) {
   let connected = false
+  let restartCount = 0
+  let restartTimer = null
+  let stopped = false
+
+  // Try to repair a dropped connection without closing the call.
+  const tryRestart = () => {
+    if (stopped || restartCount >= 3) return false
+    try {
+      const pc = call.peerConnection
+      if (pc && typeof pc.restartIce === 'function' && pc.signalingState !== 'closed') {
+        restartCount += 1
+        pc.restartIce()
+        onStatus('connecting')
+        return true
+      }
+    } catch (e) {}
+    return false
+  }
+
   call.on('iceStateChanged', (state) => {
+    clearTimeout(restartTimer)
     if (state === 'connected' || state === 'completed') {
       connected = true
+      restartCount = 0
       onStatus('connected')
+    } else if (state === 'checking') {
+      if (!connected) onStatus('connecting')
     } else if (state === 'failed') {
       connected = false
-      onStatus('error', 'A direct camera connection could not be established. Check both networks.')
+      if (!tryRestart()) {
+        onStatus('error', 'A direct camera connection could not be established. Check both networks.')
+      }
     } else if (state === 'disconnected') {
       connected = false
-      onStatus('disconnected', 'The camera connection was interrupted.')
-    } else if (state === 'checking' && !connected) {
-      onStatus('connecting')
+      onStatus('disconnected')
+      restartTimer = setTimeout(() => {
+        if (connected || stopped) return
+        tryRestart()
+      }, 1500)
     }
+  })
+  call.on('close', () => {
+    stopped = true
+    clearTimeout(restartTimer)
   })
   return () => {
     connected = true
@@ -167,7 +205,36 @@ export function createGuestCameraSession(peerId, localStream, onStatus = () => {
       onStatus('connecting')
       settled = true
       clearTimeout(timeout)
+      const findSender = (kind) => {
+        try {
+          const senders = call?.peerConnection?.getSenders?.() || []
+          return senders.find((sender) => sender.track && sender.track.kind === kind) || null
+        } catch (e) {
+          return null
+        }
+      }
       resolve({
+        // Swap the camera or microphone without reconnecting.
+        async setVideoTrack(track) {
+          const sender = findSender('video')
+          if (!sender) return false
+          try {
+            await sender.replaceTrack(track)
+            return true
+          } catch (e) {
+            return false
+          }
+        },
+        async setAudioTrack(track) {
+          const sender = findSender('audio')
+          if (!sender) return false
+          try {
+            await sender.replaceTrack(track)
+            return true
+          } catch (e) {
+            return false
+          }
+        },
         close() {
           if (closed) return
           closed = true

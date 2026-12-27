@@ -1080,7 +1080,15 @@ export default function PresetsPanel({
 
   return (
     <Box data-tour="presets" sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0, p: 1, gap: 1, bgcolor: '#141414' }}>
-      {tab === 'ai' && (
+      {aiVtuberOpen && (
+        <AiVtuberPresetDialog
+          open={aiVtuberOpen}
+          onClose={() => setAiVtuberOpen(false)}
+          onStart={onStartAiVtuber}
+          onStop={onStopAiVtuber}
+        />
+      )}
+      {!aiVtuberOpen && tab === 'ai' && (
         <Box data-ai-chat="" sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
           <TextField
             size="small"
@@ -1371,7 +1379,7 @@ export default function PresetsPanel({
         </Box>
       )}
 
-      {tab === 'presets' && (
+      {!aiVtuberOpen && tab === 'presets' && (
         <Box sx={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1, pr: 0.25 }}>
           {READY_MADE.map((p) => (
             <Box
@@ -1432,7 +1440,7 @@ export default function PresetsPanel({
         </Box>
       )}
 
-      {tab === 'assets' && (
+      {!aiVtuberOpen && tab === 'assets' && (
         <Box
           onDragOver={handleAssetsDragOver}
           onDragLeave={handleAssetsDragLeave}
@@ -1635,6 +1643,7 @@ export default function PresetsPanel({
             aria-selected={tab === t.id}
             onClick={() => {
               setTab(t.id)
+              setAiVtuberOpen(false)
               if (t.id === 'ai') setAiError('')
             }}
             sx={{
@@ -1795,13 +1804,6 @@ export default function PresetsPanel({
           </Button>
         </DialogActions>
       </Dialog>
-
-      <AiVtuberPresetDialog
-        open={aiVtuberOpen}
-        onClose={() => setAiVtuberOpen(false)}
-        onStart={onStartAiVtuber}
-        onStop={onStopAiVtuber}
-      />
 
       {assetEditor && (
         <AssetEditorDialog

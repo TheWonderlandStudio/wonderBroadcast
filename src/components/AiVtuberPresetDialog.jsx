@@ -2,10 +2,7 @@ import { useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
-import Dialog from '@mui/material/Dialog'
-import DialogActions from '@mui/material/DialogActions'
-import DialogContent from '@mui/material/DialogContent'
-import DialogTitle from '@mui/material/DialogTitle'
+import CloseIcon from '@mui/icons-material/Close'
 import FormControl from '@mui/material/FormControl'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
@@ -53,6 +50,7 @@ const loadConfig = () => {
 }
 
 export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop }) {
+  if (!open) return null
   const [config, setConfig] = useState(loadConfig)
   const [showKey, setShowKey] = useState(false)
   const [storageError, setStorageError] = useState('')
@@ -129,14 +127,33 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
   }
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle sx={{ fontSize: 16, fontWeight: 700 }}>
-        AI VTuber — Chat Reader
-      </DialogTitle>
-      <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+    <Box
+      sx={{
+        flex: 1,
+        minHeight: 0,
+        overflowY: 'auto',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 1.5,
+        p: 1.25,
+        bgcolor: '#18191d',
+        border: '1px solid rgba(144,202,249,0.24)',
+        borderRadius: 2,
+      }}
+    >
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+        <Typography sx={{ flex: 1, fontSize: 14, fontWeight: 700 }}>
+          AI VTuber — Chat Reader
+        </Typography>
+        <IconButton size="small" aria-label="Close AI VTuber" onClick={onClose} sx={{ color: 'rgba(255,255,255,0.6)' }}>
+          <CloseIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Box>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Typography sx={{ fontSize: 11, color: 'rgba(255,255,255,0.65)' }}>
           Connect your YouTube account, choose a character, and the VTuber will answer chat
-          aloud. Replies are not posted to chat.
+          aloud. Replies are not posted to chat. A live stream is not required; when you are
+          not live, the reader uses your latest broadcast chat.
         </Typography>
         <Typography sx={{ fontSize: 10, color: 'rgba(255,255,255,0.45)' }}>
           The voice goes through the audio mixer. Turn on Monitor in the Audio mixer to hear it
@@ -247,8 +264,8 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
           </ToggleButtonGroup>
         </Box>
         <Typography sx={{ fontSize: 10, color: 'rgba(255,255,255,0.5)' }}>
-          Wonder Broadcast uses read-only YouTube access to find your active broadcast and read
-          its chat. For each spoken reply, Sarvam AI receives the viewer’s display name and message.
+          Wonder Broadcast uses read-only YouTube access to find your live or latest broadcast and
+          read its chat. For each spoken reply, Sarvam AI receives the viewer’s display name and message.
           Automatic replies apply only to new messages. You can select earlier messages manually.{' '}
           <a href={`${import.meta.env.BASE_URL}privacy.html`} target="_blank" rel="noopener noreferrer" style={{ color: '#8ab4ff' }}>
             Privacy Policy
@@ -304,8 +321,8 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
             ))}
           </Box>
         )}
-      </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
+      </Box>
+      <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, flexShrink: 0 }}>
         {running ? (
           <Button color="error" onClick={stop} startIcon={<StopIcon />}>
             Stop reader
@@ -321,7 +338,7 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
           </Button>
         )}
         <Button onClick={onClose}>{running ? 'Close' : 'Cancel'}</Button>
-      </DialogActions>
-    </Dialog>
+      </Box>
+    </Box>
   )
 }

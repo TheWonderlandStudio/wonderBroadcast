@@ -29,9 +29,27 @@ async function findActiveChat(accessToken) {
     maxResults: '50',
   })
   const data = await youtubeRequest(`${YOUTUBE_API}/liveBroadcasts?${params}`, accessToken)
-  const broadcast = (data?.items || []).find((item) => item?.snippet?.liveChatId)
+  let broadcast = (data?.items || []).find((item) => item?.snippet?.liveChatId)
   if (!broadcast) {
-    throw new Error('No active YouTube live chat was found for this Google account.')
+    // A live stream is not required. If the channel is not live, use the
+    // newest broadcast that has a chat, so the reader also works offline.
+    const recentParams = new URLSearchParams({
+      part: 'snippet',
+      mine: 'true',
+      maxResults: '50',
+    })
+    const recent = await youtubeRequest(`${YOUTUBE_API}/liveBroadcasts?${recentParams}`, accessToken)
+    const candidates = (recent?.items || [])
+      .filter((item) => item?.snippet?.liveChatId)
+      .sort((a, b) =>
+        String(b.snippet.actualStartTime || b.snippet.publishedAt || '').localeCompare(
+          String(a.snippet.actualStartTime || a.snippet.publishedAt || ''),
+        ),
+      )
+    broadcast = candidates[0]
+  }
+  if (!broadcast) {
+    throw new Error('No YouTube live or past broadcast with chat was found for this Google account.')
   }
   return {
     id: broadcast.snippet.liveChatId,

@@ -72,12 +72,14 @@ function attachRelay(httpServer) {
   wss.on('connection', (ws) => {
     let ffmpeg = null
     let stderrTail = ''
+    let stopping = false
     const send = (obj) => {
       if (ws.readyState === 1) ws.send(JSON.stringify(obj))
     }
 
     const stopFfmpeg = () => {
       if (!ffmpeg) return
+      stopping = true
       const proc = ffmpeg
       ffmpeg = null
       try {
@@ -87,14 +89,26 @@ function attachRelay(httpServer) {
         try {
           proc.kill('SIGKILL')
         } catch (e) {}
-      }, 2000)
+      }, 4000)
       if (typeof timer.unref === 'function') timer.unref()
     }
 
     ws.on('message', async (data, isBinary) => {
       if (isBinary) {
-        if (ffmpeg && ffmpeg.stdin.writable) {
-          ffmpeg.stdin.write(data)
+        const proc = ffmpeg
+        if (proc && proc.stdin.writable) {
+          // Apply backpressure: pause the socket while ffmpeg is busy so
+          // chunks do not pile up in memory and add delay.
+          if (!proc.stdin.write(data)) {
+            try {
+              ws.pause()
+              proc.stdin.once('drain', () => {
+                try {
+                  ws.resume()
+                } catch (e) {}
+              })
+            } catch (e) {}
+          }
         }
         return
       }
@@ -127,12 +141,20 @@ function attachRelay(httpServer) {
         }
         const target = `${server}/${key}`
         stderrTail = ''
+        stopping = false
         const args = [
           '-hide_banner',
           '-loglevel',
           'warning',
           '-fflags',
           '+genpts',
+          // Small probe settings keep latency low: ffmpeg starts sending as
+          // soon as the first frames arrive, instead of waiting for a full
+          // multi-second analyze buffer.
+          '-probesize',
+          '500000',
+          '-analyzeduration',
+          '500000',
           '-i',
           'pipe:0',
           '-c:v',
@@ -161,10 +183,13 @@ function attachRelay(httpServer) {
           '44100',
           '-f',
           'flv',
+          '-flvflags',
+          'no_duration_filesize',
           target,
         ]
         const proc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] })
         ffmpeg = proc
+        proc.stdin.on('error', () => {})
         proc.stderr.on('data', (chunk) => {
           stderrTail = (stderrTail + chunk.toString()).slice(-4000)
         })
@@ -174,14 +199,21 @@ function attachRelay(httpServer) {
         })
         proc.on('exit', (code) => {
           if (ffmpeg === proc) ffmpeg = null
+          if (stopping) return
           const lines = stderrTail
             .trim()
             .split(/\r?\n/)
             .filter(Boolean)
+          const tail = lines.slice(-2).join(' ')
+          const dropped = /Error writing trailer|Error closing file|End of file|Broken pipe|Connection reset|RTMP_Write/i.test(
+            stderrTail,
+          )
           send({
             type: 'ended',
             code: code ?? 1,
-            message: lines.slice(-2).join(' ') || 'Stream ended.',
+            message: dropped
+              ? 'The stream server closed the connection. Check your internet and start the stream again.'
+              : tail || 'Stream ended.',
           })
         })
         send({ type: 'started' })

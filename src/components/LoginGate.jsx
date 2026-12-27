@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography'
 import Frame from './Frame.jsx'
 import { isAuthConfigured, mountGoogleButton } from '../auth.js'
 
-export default function LoginGate({ onSignIn, backendWakeStatus }) {
+export default function LoginGate({ onSignIn, backendWakeStatus, onBack }) {
   const handleGuest = () => {
     onSignIn({ name: 'Guest', email: 'guest@local', picture: '', guest: true })
   }
@@ -39,12 +39,30 @@ export default function LoginGate({ onSignIn, backendWakeStatus }) {
       <Box
         sx={{
           flex: 1,
+          minHeight: 0,
+          overflow: 'hidden',
+          position: 'relative',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           p: 3,
         }}
       >
+        {onBack && (
+          <Button
+            size="small"
+            onClick={onBack}
+            sx={{
+              position: 'absolute',
+              top: 18,
+              left: 22,
+              textTransform: 'none',
+              color: 'rgba(255,255,255,0.65)',
+            }}
+          >
+            ← Back to home
+          </Button>
+        )}
         <Box
           sx={{
             width: '100%',

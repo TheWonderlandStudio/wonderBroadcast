@@ -58,11 +58,13 @@ import InputLabel from '@mui/material/InputLabel'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Select from '@mui/material/Select'
 import Slider from '@mui/material/Slider'
+import Snackbar from '@mui/material/Snackbar'
 import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
 import SuperChatReader from './components/SuperChatReader.jsx'
 import GuestVtuberDialog from './components/GuestVtuberDialog.jsx'
+import { createStudioHistory, restoreSceneLayout, studioHistoryShortcut } from './studioHistory.js'
 import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
@@ -2782,7 +2784,6 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       }
     }
     if (newUrl) {
-      if (source.url) URL.revokeObjectURL(source.url)
       patch.url = newUrl
       newUrlRef.current = ''
     }
@@ -4907,12 +4908,14 @@ function Preview({
   const ref = useRef(null)
   const canvasRef = useRef(null)
   const dragRef = useRef(null)
+  const stopDragRef = useRef(null)
   const menuRef = useRef(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [menu, setMenu] = useState(null)
   const [renameId, setRenameId] = useState(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [editingTextId, setEditingTextId] = useState(null)
+  const [draftTransform, setDraftTransform] = useState(null)
   const [fileDropActive, setFileDropActive] = useState(false)
   const [fileDropError, setFileDropError] = useState('')
 
@@ -4982,7 +4985,7 @@ function Preview({
     setRenameId(null)
   }
 
-  const editStartRef = useRef(null)
+  useEffect(() => () => stopDragRef.current?.(), [])
 
   const applyTransform = (id, transform, extra = {}) => {
     if (!scene) return
@@ -5016,10 +5019,11 @@ function Preview({
       }
       if (extra.manualResize) patch.autoSize = false
     }
-    onUpdateSource(scene.id, id, patch)
+    onUpdateSource(scene.id, id, patch, { group: dragRef.current })
   }
 
   const startDrag = (drag) => {
+    stopDragRef.current?.()
     dragRef.current = drag
     const onMove = (ev) => {
       const d = dragRef.current
@@ -5162,13 +5166,17 @@ function Preview({
     }
     const onUp = () => {
       dragRef.current = null
+      stopDragRef.current = null
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', onUp)
     }
+    stopDragRef.current = onUp
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+    window.addEventListener('blur', onUp)
   }
 
   const beginMove = (e, source) => {
@@ -5457,7 +5465,7 @@ function Preview({
               return (
                 <PreviewSource
                   key={source.id}
-                  source={source}
+                  source={editingTextId === source.id && draftTransform ? { ...source, transform: draftTransform } : source}
                   canvas={canvas}
                   scale={scale}
                   selected={selected}
@@ -5468,19 +5476,15 @@ function Preview({
                   onContextMenu={(e) => openMenu(e, source)}
                   editing={editingTextId === source.id}
                   onStartEdit={(id) => {
-                    const target = scene.sources.find((s) => s.id === id) || source
                     onSelect(id)
-                    editStartRef.current = {
-                      id,
-                      transform: { ...(target.transform || {}) },
-                    }
+                    setDraftTransform(null)
                     setEditingTextId(id)
                   }}
                   onLiveEdit={(text) => {
                     if (!text.trim()) return
                     const target = scene.sources.find((s) => s.id === source.id) || source
                     const fit = fitTextLayer(target, text, canvas)
-                    onUpdateSource(scene.id, source.id, { transform: fit.transform })
+                    setDraftTransform(fit.transform)
                   }}
                   onCommitText={(text) => {
                     const target = scene.sources.find((s) => s.id === source.id) || source
@@ -5491,15 +5495,11 @@ function Preview({
                       autoSize: fit.autoSize,
                       transform: fit.transform,
                     })
-                    editStartRef.current = null
+                    setDraftTransform(null)
                     setEditingTextId(null)
                   }}
                   onCancelEdit={() => {
-                    const start = editStartRef.current
-                    if (start) {
-                      onUpdateSource(scene.id, start.id, { transform: start.transform })
-                    }
-                    editStartRef.current = null
+                    setDraftTransform(null)
                     setEditingTextId(null)
                   }}
                   onUpdateSource={(patch) => onUpdateSource(scene.id, source.id, patch)}
@@ -6002,10 +6002,10 @@ function releaseSource(source) {
   source.stream?._stopBg?.()
   source.stream?.getTracks().forEach((t) => t.stop())
   source.stream?._rawStream?.getTracks().forEach((t) => t.stop())
-  if (source.url) URL.revokeObjectURL(source.url)
 }
 
 function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, onAudioStream = () => {} }) {
+  const volumeGroups = useRef(new Map())
   const streamDestRef = useRef(null)
   const onAudioStreamRef = useRef(onAudioStream)
   useEffect(() => {
@@ -6359,7 +6359,10 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
       mediaDuration: mediaInfo[s.id]?.duration ?? 0,
       onPlayPause: () => togglePreviewMedia(s.id),
       onSeek: (t) => seekPreviewMedia(s.id, t),
-      onVolume: (v) => onUpdateSource(sceneId, s.id, { volume: v / 100 }),
+      onVolume: (v) => {
+        if (!volumeGroups.current.has(s.id)) volumeGroups.current.set(s.id, {})
+        onUpdateSource(sceneId, s.id, { volume: v / 100 }, { group: volumeGroups.current.get(s.id) })
+      },
       onMute: () => onUpdateSource(sceneId, s.id, { muted: !(s.muted === true) }),
     })),
     {
@@ -6519,6 +6522,8 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
                 size="small"
                 value={row.volume}
                 onChange={(_, v) => row.onVolume(v)}
+                onChangeCommitted={() => volumeGroups.current.delete(row.sourceId)}
+                onBlur={() => volumeGroups.current.delete(row.sourceId)}
                 sx={{ color: row.muted ? 'rgba(255,255,255,0.3)' : '#90caf9', mt: 0.5 }}
               />
             </Box>
@@ -6723,7 +6728,7 @@ function collectRestoreItems(scenes) {
   const items = []
   for (const scene of scenes || []) {
     for (const source of scene.sources || []) {
-      if (!RESTORE_SOURCE_TYPES.includes(source.type)) continue
+      if (!RESTORE_SOURCE_TYPES.includes(source.type) || source.stream) continue
       items.push({
         key: `${scene.id}:${source.id}`,
         sceneId: scene.id,
@@ -7768,12 +7773,111 @@ function BroadcastApp({ session, onSignOut }) {
   const [tourOpen, setTourOpen] = useState(false)
   const [tourMode, setTourMode] = useState('full')
   const [tourAddMenuOpen, setTourAddMenuOpen] = useState(false)
+  const [history] = useState(createStudioHistory)
+  const [historyNotice, setHistoryNotice] = useState('')
+  const blobUrlsRef = useRef(new Set())
   const scenesRef = useRef(scenes)
-  scenesRef.current = scenes
   const selectedSceneIdRef = useRef(selectedSceneId)
   selectedSceneIdRef.current = selectedSceneId
   const canvasRef = useRef(canvas)
-  canvasRef.current = canvas
+
+  const snapshot = () => ({
+    scenes: scenesRef.current,
+    canvas: canvasRef.current,
+    selectedSceneId: selectedSceneIdRef.current,
+  })
+
+  useEffect(() => () => {
+    scenesRef.current.forEach((scene) => scene.sources.forEach(releaseSource))
+    for (const url of blobUrlsRef.current) URL.revokeObjectURL(url)
+    blobUrlsRef.current.clear()
+  }, [])
+
+  const recordHistory = (group) => {
+    if (!history.record(snapshot(), group)) return
+    const retained = new Set()
+    for (const { scenes: layout } of [snapshot(), ...history.snapshots()]) {
+      for (const scene of layout) {
+        for (const { url } of scene.sources) {
+          if (blobUrlsRef.current.has(url)) retained.add(url)
+        }
+      }
+    }
+    for (const url of blobUrlsRef.current) {
+      if (retained.has(url)) continue
+      URL.revokeObjectURL(url)
+      blobUrlsRef.current.delete(url)
+    }
+  }
+
+  const commitScenes = (next, { group, record = true } = {}) => {
+    if (next.length === scenesRef.current.length &&
+        next.every((scene, index) => scene === scenesRef.current[index])) return
+    if (record) recordHistory(group)
+    for (const scene of next) {
+      for (const { url } of scene.sources) {
+        if (url?.startsWith?.('blob:')) blobUrlsRef.current.add(url)
+      }
+    }
+    scenesRef.current = next
+    setScenes(next)
+  }
+
+  const commitCanvas = (next) => {
+    const current = canvasRef.current
+    if (next.width === current.width && next.height === current.height && next.bg === current.bg) return
+    recordHistory()
+    canvasRef.current = next
+    setCanvas(next)
+  }
+
+  const stepHistory = (direction) => {
+    const previous = snapshot()
+    const target = history.step(direction, previous)
+    if (!target) return
+    const currentSources = new Map(previous.scenes.flatMap((scene) => scene.sources.map((source) => [source.id, source])))
+    const restored = restoreSceneLayout(target.scenes, previous.scenes)
+    const restoredSources = new Map(restored.flatMap((scene) => scene.sources.map((source) => [source.id, source])))
+    for (const source of currentSources.values()) {
+      const next = restoredSources.get(source.id)
+      if (!next || next.captureRevision !== source.captureRevision) releaseSource(source)
+    }
+    const reconnect = collectRestoreItems(restored)
+    const previouslyMissing = new Set(collectRestoreItems(previous.scenes).map((item) => item.key))
+    if (reconnect.some((item) => !previouslyMissing.has(item.key))) {
+      setRestoreDismissed(false)
+      setRestoreError('')
+    }
+    setRestoreItems(reconnect)
+    const needsRestart = target.scenes.some((scene) => scene.sources.some((source) =>
+      (source.peerSession || source.aiVtuberController || source.guestVoiceController) &&
+      !restoredSources.get(source.id)?.stream,
+    ))
+    setHistoryNotice(needsRestart ? 'Restart the restored guest or AI VTuber session to use its live feed.' : '')
+    commitScenes(restored, { record: false })
+    canvasRef.current = target.canvas
+    setCanvas(target.canvas)
+    const nextSelected = target.selectedSceneId === null || restored.some((scene) => scene.id === target.selectedSceneId)
+      ? target.selectedSceneId
+      : restored[0]?.id ?? null
+    selectedSceneIdRef.current = nextSelected
+    setSelectedSceneId(nextSelected)
+    const selected = restored.find((scene) => scene.id === nextSelected)
+    setSelectedSourceId((id) => selected?.sources.some((source) => source.id === id) ? id : null)
+  }
+
+  const stepHistoryRef = useRef(stepHistory)
+  stepHistoryRef.current = stepHistory
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const direction = studioHistoryShortcut(event)
+      if (!direction || document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      event.preventDefault()
+      if (!event.repeat) stepHistoryRef.current(direction)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
   useEffect(() => {
     for (const scene of scenesRef.current) {
       if (scene.id === selectedSceneId) continue
@@ -7815,19 +7919,26 @@ function BroadcastApp({ session, onSignOut }) {
   const addScene = () => {
     const id = nextSceneId.current
     nextSceneId.current += 1
-    setScenes((s) => [...s, { id, name: `Scene ${id}`, sources: [] }])
+    commitScenes([...scenesRef.current, { id, name: `Scene ${id}`, sources: [] }])
+    selectedSceneIdRef.current = id
     setSelectedSceneId(id)
   }
 
   const renameScene = (id, name) => {
-    setScenes((s) => s.map((scene) => (scene.id === id ? { ...scene, name } : scene)))
+    commitScenes(scenesRef.current.map((scene) =>
+      scene.id === id && scene.name !== name ? { ...scene, name } : scene,
+    ))
   }
 
   const deleteScene = (id) => {
-    const target = scenes.find((scene) => scene.id === id)
-    target?.sources.forEach(releaseSource)
-    setScenes((s) => s.filter((scene) => scene.id !== id))
-    setSelectedSceneId((cur) => (cur === id ? null : cur))
+    const target = scenesRef.current.find((scene) => scene.id === id)
+    if (!target) return
+    commitScenes(scenesRef.current.filter((scene) => scene.id !== id))
+    target.sources.forEach(releaseSource)
+    if (selectedSceneIdRef.current === id) {
+      selectedSceneIdRef.current = null
+      setSelectedSceneId(null)
+    }
   }
 
   const applyPreset = (sources, name) => {
@@ -7845,23 +7956,26 @@ function BroadcastApp({ session, onSignOut }) {
       }
     })
     const nextScenes = [...scenesRef.current, { id, name: name || `Scene ${id}`, sources: newSources }]
-    scenesRef.current = nextScenes
-    setScenes(nextScenes)
+    commitScenes(nextScenes)
     setSelectedSceneId(id)
     selectedSceneIdRef.current = id
     return id
   }
 
 
-  const updateSources = (sceneId, updater) => {
-    const nextScenes = scenesRef.current.map((scene) =>
-      scene.id === sceneId ? { ...scene, sources: updater(scene.sources) } : scene,
-    )
-    scenesRef.current = nextScenes
-    setScenes(nextScenes)
+  const updateSources = (sceneId, updater, options) => {
+    const nextScenes = scenesRef.current.map((scene) => {
+      if (scene.id !== sceneId) return scene
+      const next = updater(scene.sources)
+      if (next.length === scene.sources.length &&
+          next.every((source, index) => source === scene.sources[index])) return scene
+      return { ...scene, sources: next }
+    })
+    commitScenes(nextScenes, options)
   }
 
   const addSource = (sceneId, source) => {
+    if (!scenesRef.current.some((scene) => scene.id === sceneId)) return null
     const id = nextSourceId.current
     nextSourceId.current += 1
     const c = canvasRef.current || DEFAULT_CANVAS
@@ -7907,7 +8021,7 @@ function BroadcastApp({ session, onSignOut }) {
     })
     if (id == null) throw new Error('Could not add the AI VTuber to the selected scene.')
     controller.setOnSpeaking?.((speaking) => {
-      updateSource(targetSceneId, id, { speaking })
+      updateSource(targetSceneId, id, { speaking }, { record: false })
     })
     return id
   }
@@ -7940,9 +8054,9 @@ function BroadcastApp({ session, onSignOut }) {
         stream: controller.stream,
         guestVoiceController: controller,
         guestVoiceError: '',
-      })
+      }, { record: false })
     }
-    controller.setOnSpeaking((speaking) => updateSource(sceneId, id, { speaking }))
+    controller.setOnSpeaking((speaking) => updateSource(sceneId, id, { speaking }, { record: false }))
     return id
   }
 
@@ -7954,7 +8068,7 @@ function BroadcastApp({ session, onSignOut }) {
       guestVoiceController: null,
       guestVoiceError: message || '',
       speaking: false,
-    })
+    }, { record: false })
   }
 
   const stopAiVtuberSource = (sourceId) => {
@@ -7964,25 +8078,34 @@ function BroadcastApp({ session, onSignOut }) {
     if (targetScene) removeSource(targetScene.id, sourceId)
   }
 
-  const updateSource = (sceneId, sourceId, patch) => {
-    updateSources(sceneId, (list) =>
-      list.map((x) =>
-        x.id === sourceId
-          ? {
-              ...x,
-              ...patch,
-              transform: { ...x.transform, ...(patch.transform || {}) },
-            }
-          : x,
-      ),
-    )
+  const updateSource = (sceneId, sourceId, patch, options) => {
+    updateSources(sceneId, (list) => list.map((source) => {
+      if (source.id !== sourceId) return source
+      const next = { ...source, ...patch }
+      if (patch.transform) {
+        next.transform = { ...source.transform, ...patch.transform }
+      }
+      if (options?.record !== false &&
+          (next.stream !== source.stream || next.captureAudio !== source.captureAudio || next.removeBg !== source.removeBg)) {
+        next.captureRevision = {}
+      }
+      const changed = Object.keys(next).some((key) => {
+        const value = next[key]
+        if (value === source[key]) return false
+        if (['transform', 'style', 'avatarView', 'avatarMotion'].includes(key)) {
+          return JSON.stringify(value) !== JSON.stringify(source[key])
+        }
+        return true
+      })
+      return changed ? next : source
+    }), options)
   }
 
   const removeSource = (sceneId, sourceId) => {
-    const scene = scenes.find((s) => s.id === sceneId)
+    const scene = scenesRef.current.find((s) => s.id === sceneId)
     const target = scene?.sources.find((x) => x.id === sourceId)
-    if (target) releaseSource(target)
     updateSources(sceneId, (list) => list.filter((x) => x.id !== sourceId))
+    if (target) releaseSource(target)
     if (selectedSourceId === sourceId) setSelectedSourceId(null)
   }
 
@@ -8173,8 +8296,7 @@ function BroadcastApp({ session, onSignOut }) {
     nextSceneId.current += 1
     const name = String(args.name || '').trim() || `Scene ${id}`
     const nextScenes = [...(scenesRef.current || []), { id, name, sources: [] }]
-    scenesRef.current = nextScenes
-    setScenes(nextScenes)
+    commitScenes(nextScenes)
     setSelectedSceneId(id)
     selectedSceneIdRef.current = id
     setSelectedSourceId(null)
@@ -8231,9 +8353,7 @@ function BroadcastApp({ session, onSignOut }) {
     if (!target) return { ok: false, error: 'Scene not found. Call list_scenes for valid scene ids.' }
     const name = String(args.name || args.newName || '').trim()
     if (!name) return { ok: false, error: 'Provide a new scene name.' }
-    const nextScenes = allScenes.map((s) => (s.id === target.id ? { ...s, name } : s))
-    scenesRef.current = nextScenes
-    setScenes(nextScenes)
+    renameScene(target.id, name)
     return {
       ok: true,
       id: target.id,
@@ -8252,10 +8372,9 @@ function BroadcastApp({ session, onSignOut }) {
         ? allScenes.find((s) => s.id === rawId)
         : allScenes.find((s) => s.id === selectedSceneIdRef.current)
     if (!target) return { ok: false, error: 'Scene not found. Call list_scenes for valid scene ids.' }
-    target.sources.forEach(releaseSource)
     const nextScenes = allScenes.filter((s) => s.id !== target.id)
-    scenesRef.current = nextScenes
-    setScenes(nextScenes)
+    commitScenes(nextScenes)
+    target.sources.forEach(releaseSource)
     let nextSelected = selectedSceneIdRef.current
     if (nextSelected === target.id) {
       nextSelected = nextScenes[0]?.id ?? null
@@ -8295,8 +8414,7 @@ function BroadcastApp({ session, onSignOut }) {
     if (!hasW && !hasH && next.bg === cur.bg) {
       return { ok: false, error: 'Provide width, height, or bg to update the canvas.' }
     }
-    canvasRef.current = next
-    setCanvas(next)
+    commitCanvas(next)
     return {
       ok: true,
       message: `Canvas is now ${next.width}x${next.height} with background ${next.bg}.`,
@@ -8528,8 +8646,8 @@ function BroadcastApp({ session, onSignOut }) {
         error: `Source id ${args.id} was not found in the selected scene. Call get_state for valid ids.`,
       }
     }
-    releaseSource(target)
     updateSources(sceneId, (list) => list.filter((x) => x.id !== id))
+    releaseSource(target)
     setSelectedSourceId((cur) => (cur === id ? null : cur))
     return { ok: true, message: `Removed source "${target.name}" (id ${id}).` }
   }
@@ -8670,9 +8788,12 @@ function BroadcastApp({ session, onSignOut }) {
         audio: Boolean(source.captureAudio),
       })
     }
-    try {
-      source.stream?.getTracks?.().forEach((track) => track.stop())
-    } catch (e) {}
+    const latest = scenesRef.current.find((scene) => scene.id === item.sceneId)
+      ?.sources.find((candidate) => candidate.id === item.sourceId)
+    if (!latest || latest.captureRevision !== source.captureRevision || latest.stream) {
+      releaseSource({ stream })
+      return
+    }
     let settings = {}
     try {
       settings =
@@ -8683,7 +8804,7 @@ function BroadcastApp({ session, onSignOut }) {
     updateSource(item.sceneId, item.sourceId, {
       stream,
       ...(settings.deviceId ? { deviceId: settings.deviceId } : {}),
-    })
+    }, { record: false })
   }
 
   const restoreErrorMessage = (item, error) => {
@@ -8777,6 +8898,10 @@ function BroadcastApp({ session, onSignOut }) {
   return (
     <Frame>
       <Navbar
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        onUndo={() => stepHistory('undo')}
+        onRedo={() => stepHistory('redo')}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenTour={() => {
           setTourAddMenuOpen(false)
@@ -8785,6 +8910,12 @@ function BroadcastApp({ session, onSignOut }) {
         }}
         session={session}
         onSignOut={onSignOut}
+      />
+      <Snackbar
+        open={Boolean(historyNotice)}
+        message={historyNotice}
+        autoHideDuration={6500}
+        onClose={() => setHistoryNotice('')}
       />
       <Box
         component="section"
@@ -8971,7 +9102,7 @@ function BroadcastApp({ session, onSignOut }) {
           canvas={canvas}
           onClose={() => setSettingsOpen(false)}
           onSave={(next) => {
-            setCanvas(next)
+            commitCanvas(next)
             setSettingsOpen(false)
           }}
         />

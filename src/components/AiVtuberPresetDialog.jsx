@@ -33,6 +33,7 @@ const loadConfig = () => {
     const saved = JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}')
     return {
       apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
+      persona: typeof saved.persona === 'string' ? saved.persona : '',
       avatarId: AVATAR_PRESETS.some((p) => p.id === saved.avatarId)
         ? saved.avatarId
         : AVATAR_PRESETS[0]?.id || '',
@@ -42,6 +43,7 @@ const loadConfig = () => {
   } catch (e) {
     return {
       apiKey: '',
+      persona: '',
       avatarId: AVATAR_PRESETS[0]?.id || '',
       voiceId: VOICES[0].id,
       mode: 'selected',
@@ -91,6 +93,7 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
         apiKey: config.apiKey,
         mode: config.mode,
         voice: selectedVoice,
+        persona: config.persona,
         onMessages: setMessages,
         onStatus: setStatus,
         onStopped: () => {
@@ -243,6 +246,20 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
             ))}
           </Select>
         </FormControl>
+
+        <TextField
+          fullWidth
+          multiline
+          minRows={2}
+          maxRows={4}
+          size="small"
+          label="Train your AI (optional)"
+          placeholder="Name: Riya. Cheerful gaming VTuber. Joke often, call viewers dost, talk in Hinglish."
+          value={config.persona}
+          onChange={(e) => updateConfig({ persona: e.target.value })}
+          inputProps={{ maxLength: 600 }}
+          helperText="Set the host name, personality, and rules. The AI uses these in every reply. Saved only in this browser."
+        />
 
         <Box>
           <Typography sx={{ fontSize: 11, mb: 0.5, color: 'rgba(255,255,255,0.72)' }}>

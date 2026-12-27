@@ -287,6 +287,7 @@ export default function LandingPage({ onEnter }) {
         component="video"
         ref={videoRef}
         src={HERO_VIDEO_URL}
+        poster={`${import.meta.env.BASE_URL}landing-bg.jpg`}
         autoPlay
         muted
         loop

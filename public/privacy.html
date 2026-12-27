@@ -67,6 +67,7 @@
         <li>Your Google account name, email, and picture are used to sign you in and show your profile in the app.</li>
         <li>Your YouTube read-only access token is used only to find your active broadcast and read its live chat messages while the chat reader is running.</li>
         <li>Live chat messages are shown in the app. For each AI reply, your browser sends the display name of the viewer and up to 500 characters of their message to Sarvam AI using your API key. This applies to new messages in automatic mode and messages you select, including earlier messages. Sarvam converts the generated reply to speech. The audio can be heard on your stream. The app does not post replies to YouTube.</li>
+        <li>The Super Chat Reader displays paid messages, the viewer's display name, and the amount shown by YouTube. When you choose Read aloud, your browser sends those details to Sarvam AI using your API key to generate audio for local playback.</li>
       </ul>
       <p>
         Wonder Broadcast does not use Google user data for advertising, does not sell it, and does not share it
@@ -96,7 +97,7 @@
       <ul>
         <li><a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">Google Privacy Policy</a> — Google Sign-In, YouTube Data API.</li>
         <li><a href="https://www.youtube.com/t/terms" target="_blank" rel="noopener noreferrer">YouTube Terms of Service</a> — YouTube live chat and API use.</li>
-        <li><a href="https://www.sarvam.ai/" target="_blank" rel="noopener noreferrer">Sarvam AI</a> — optional realtime live captions (<code>saaras:v4</code>), AI VTuber chat replies (<code>sarvam-105b-conversations</code>), and speech synthesis (<code>bulbul:v4-flash</code>), only when you enter your own Sarvam API key.</li>
+        <li><a href="https://www.sarvam.ai/" target="_blank" rel="noopener noreferrer">Sarvam AI</a> — optional realtime live captions (<code>saaras:v4</code>), AI VTuber chat replies (<code>sarvam-105b-conversations</code>), Super Chat read-aloud, and speech synthesis (<code>bulbul:v4-flash</code>), only when you enter your own Sarvam API key.</li>
         <li>PeerJS and Google's public STUN server (<code>stun:stun.l.google.com:19302</code>) — connection setup for optional peer-to-peer guest cameras and VTubers.</li>
         <li>GitHub Pages and our hosting and database providers — to run the app and sign-in backend.</li>
       </ul>

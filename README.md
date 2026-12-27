@@ -45,6 +45,7 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 - **Cinematic landing page** — Single-screen, non-scrollable background video hero following Material UI guidelines, featuring a Sarvam AI showcase dialog and WebGL square-particle transitions (`RandomSquares.glsl` from [gl-transitions](https://github.com/gl-transitions/gl-transitions)).
 - **Scenes & sources** — Add, rename, reorder, and switch scenes. Sources include camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files directly from your desktop onto the preview canvas.
 - **AI VTuber chat reader** — Choose a built-in 3D VRM avatar and Sarvam voice, connect read-only YouTube Live Chat, and answer automatically or select individual messages to reply aloud with real-time lip-sync.
+- **Super Chat Reader** — Open **Sources → + → Super Chat Reader** to see paid messages from your active YouTube broadcast. A Sarvam key enables local read-aloud for selected messages.
 - **Live captions (Sarvam Saaras V4)** — Stream real-time multilingual speech captions directly into the preview and broadcast output across 24 language options.
 - **Audio mixer** — Real per-source level meters, master and per-source volume sliders, mute toggles, and listen/monitor controls.
 - **Guest camera & VTuber (P2P)** — Share a PeerJS invite link for direct browser-to-browser guest video or face-tracked 3D avatars without sending raw webcam video.

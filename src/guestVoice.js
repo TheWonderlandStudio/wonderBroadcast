@@ -1,5 +1,4 @@
 import { AgentState, BrowserAudioInterface, ConversationAgent, InteractionType } from '@sarvam/voice-agents-sdk/browser'
-import { getGuestVoiceConnection } from './auth.js'
 
 const SAMPLE_RATE = 16000
 
@@ -70,7 +69,7 @@ function createGuestOutput(context) {
   }
 }
 
-export function startGuestVoice(session, { onEnd } = {}) {
+export function startGuestVoice({ apiKey, config }, { onEnd } = {}) {
   const AudioContext = window.AudioContext || window.webkitAudioContext
   if (!AudioContext || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('Guest VTuber needs microphone access in a secure browser tab.')
@@ -100,7 +99,7 @@ export function startGuestVoice(session, { onEnd } = {}) {
 
   const ready = (async () => {
     try {
-      const [connection] = await Promise.all([getGuestVoiceConnection(session, abort.signal), resume])
+      await resume
       abort.signal.throwIfAborted()
       let connected = false
       let micReady = false
@@ -110,11 +109,9 @@ export function startGuestVoice(session, { onEnd } = {}) {
         if (connected && micReady) resolveReady()
       }
       agent = new ConversationAgent({
-        apiKey: '',
-        baseUrl: connection.baseUrl,
-        customHeaders: connection.headers,
+        apiKey,
         config: {
-          ...connection.config,
+          ...config,
           user_identifier: crypto.randomUUID(),
           user_identifier_type: 'custom',
           interaction_type: InteractionType.CALL,
@@ -164,7 +161,11 @@ export function startGuestVoice(session, { onEnd } = {}) {
       if (!abort.signal.aborted) {
         // SDK response errors can include upstream details. Keep them out of the UI.
         const message = error.name === 'TimeoutError' ? 'The voice session timed out. Try again.' :
-          agent ? 'Could not connect to the Sarvam voice agent.' : error.message
+          error.name === 'AuthenticationError' || error.name === 'ForbiddenError' ?
+            'Check that your Sarvam API key can access this organisation, workspace, and agent.' :
+            error.name === 'NotFoundError' ?
+              'Check the agent IDs and make sure the Voice Agent has a committed version.' :
+              'Could not connect to Sarvam Voice Agents. Check your connection and agent settings.'
         stop(message)
       }
       throw error

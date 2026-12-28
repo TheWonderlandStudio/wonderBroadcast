@@ -517,7 +517,7 @@ const SOURCE_TITLES = {
   camera: 'Add camera',
   'remote-camera': 'Invite a guest camera',
   'remote-vtuber': 'Invite a guest VTuber',
-  'guest-vtuber': 'Add Guest VTuber',
+  'guest-vtuber': 'Add AI Guest VTuber',
   screen: 'Add screen capture',
   window: 'Add window capture',
   avatar: 'Add VTuber avatar',
@@ -1895,7 +1895,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
     } else if (isAvatar) {
       const source = {
         type: 'avatar',
-        name: isGuestVoice ? 'Guest VTuber' : avatar.name || 'VTuber avatar',
+        name: isGuestVoice ? 'AI Guest VTuber' : avatar.name || 'VTuber avatar',
         avatarId: avatar.id || 'custom',
         avatarUrl: avatar.url,
         ...(avatar.fallbackUrl ? { avatarFallbackUrl: avatar.fallbackUrl } : {}),
@@ -1908,10 +1908,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
       }
       if (isGuestVoice) {
         voice.start({
-          onAttach: (controller, config) => onAdd({
+          onAttach: (controller) => onAdd({
             ...source,
             guestVoice: true,
-            guestVoiceConfig: config,
           }, controller),
           onEnd: onGuestVoiceEnd,
           onReady: onClose,
@@ -2457,7 +2456,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
             <AvatarPicker value={avatar} onChange={setAvatar} />
             {isGuestVoice && (
               <>
-                <Box sx={sectionLabelSx}>Sarvam Voice Agent</Box>
+                <Box sx={sectionLabelSx}>Sarvam voice conversation</Box>
                 <GuestVoiceFields voice={voice} />
               </>
             )}
@@ -3873,10 +3872,10 @@ function PanelToolbar({
             </Box>
           </Hint>
           {guestSource && (
-            <Hint title="Guest VTuber conversation">
+            <Hint title="AI Guest VTuber conversation">
               <IconButton
                 size="small"
-                aria-label={connectedGuest ? 'Guest VTuber conversation, connected' : 'Guest VTuber conversation'}
+                aria-label={connectedGuest ? 'AI Guest VTuber conversation, connected' : 'AI Guest VTuber conversation'}
                 onClick={() => setGuestVoiceDialog(guestSource.id)}
                 sx={{ ...toolbarBtnSx, ...(connectedGuest && { color: 'success.light' }) }}
               >
@@ -3891,8 +3890,8 @@ function PanelToolbar({
           key={guestVoiceDialog}
           source={sources.find((source) => source.id === guestVoiceDialog)}
           onClose={() => setGuestVoiceDialog(null)}
-          onAttach={(controller, config) => {
-            const id = onAttachGuestVoice(sceneId, guestVoiceDialog, controller, { guestVoiceConfig: config })
+          onAttach={(controller) => {
+            const id = onAttachGuestVoice(sceneId, guestVoiceDialog, controller)
             if (id != null) onSelect(id)
             return id
           }}
@@ -4111,7 +4110,7 @@ function PanelToolbar({
               >
                 {[
                   { type: 'avatar', label: 'VTuber avatar' },
-                  { type: 'guest-vtuber', label: 'Guest VTuber' },
+                  { type: 'guest-vtuber', label: 'AI Guest VTuber' },
                   { type: 'remote-vtuber', label: 'Guest VTuber (P2P)' },
                 ].map((o) => (
                   <Box
@@ -6633,7 +6632,6 @@ const WORKSPACE_SOURCE_KEYS = [
   'avatarView',
   'avatarMotion',
   'guestVoice',
-  'guestVoiceConfig',
   'removeBg',
   'captureAudio',
   'deviceId',
@@ -6660,6 +6658,7 @@ function sanitizeWorkspaceSource(source) {
     if (key === 'url' && typeof value === 'string' && value.startsWith('blob:')) continue
     clean[key] = value
   }
+  if (clean.guestVoice && clean.name === 'Guest VTuber') clean.name = 'AI Guest VTuber'
   if (source.type === 'camera' && source.stream) {
     try {
       const settings = source.stream.getVideoTracks?.()[0]?.getSettings?.()
@@ -8062,7 +8061,6 @@ function BroadcastApp({ session, onSignOut }) {
     } else {
       if (!scene.sources.some((source) => source.id === id && source.guestVoice)) return null
       updateSource(sceneId, id, {
-        ...sourceSettings,
         stream: controller.stream,
         guestVoiceController: controller,
         guestVoiceError: '',

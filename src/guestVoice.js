@@ -1,6 +1,8 @@
-import { AgentState, BrowserAudioInterface, ConversationAgent, InteractionType } from '@sarvam/voice-agents-sdk/browser'
+import { SARVAM_CHAT_API, SARVAM_CHAT_MODEL, synthesizeSpeech } from './aiVtuberReader.js'
 
 const SAMPLE_RATE = 16000
+const STT_URL = 'wss://api.sarvam.ai/speech-to-text-realtime/ws?model=saaras:v4&language_code=auto&encoding=linear16&sample_rate=16000&stream_type=fast'
+const SPEECH_LANGUAGES = new Set(['en-IN', 'hi-IN', 'bn-IN', 'gu-IN', 'kn-IN', 'ml-IN', 'mr-IN', 'od-IN', 'pa-IN', 'ta-IN', 'te-IN'])
 
 function createGuestOutput(context) {
   const destination = context.createMediaStreamDestination()
@@ -11,14 +13,14 @@ function createGuestOutput(context) {
   analyser.connect(destination)
   analyser.connect(monitor)
   monitor.connect(context.destination)
-  const playing = new Set()
-  let nextStart = 0
+  let playing
   let onSpeaking
 
   const interrupt = () => {
-    for (const source of playing) source.stop()
-    playing.clear()
-    nextStart = 0
+    if (!playing) return
+    const source = playing
+    playing = null
+    source.stop()
     onSpeaking?.(false)
   }
 
@@ -26,36 +28,29 @@ function createGuestOutput(context) {
     stream: destination.stream,
     setOnSpeaking(callback) {
       onSpeaking = callback
-      onSpeaking?.(playing.size > 0)
+      onSpeaking?.(Boolean(playing))
     },
-    output(bytes, sampleRate = SAMPLE_RATE) {
-      const count = Math.floor(bytes.byteLength / 2)
-      if (!count || context.state === 'closed') return
-      const pcm = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-      const buffer = context.createBuffer(1, count, sampleRate)
-      const output = buffer.getChannelData(0)
-      for (let i = 0; i < count; i += 1) output[i] = pcm.getInt16(i * 2, true) / 32768
+    play(buffer) {
+      interrupt()
       const source = context.createBufferSource()
       source.buffer = buffer
       source.connect(analyser)
-      const wasSilent = playing.size === 0
-      playing.add(source)
       source.onended = () => {
-        playing.delete(source)
         source.disconnect()
-        if (!playing.size) onSpeaking?.(false)
+        if (playing !== source) return
+        playing = null
+        onSpeaking?.(false)
       }
-      const start = Math.max(nextStart, context.currentTime)
-      source.start(start)
-      nextStart = start + buffer.duration
-      if (wasSilent) onSpeaking?.(true)
+      playing = source
+      source.start()
+      onSpeaking?.(true)
     },
     interrupt,
     setMonitor(enabled, volume = 1) {
       if (context.state !== 'closed') monitor.gain.value = enabled ? volume : 0
     },
     getMouthLevel() {
-      if (!playing.size) return 0
+      if (!playing) return 0
       analyser.getFloatTimeDomainData(samples)
       let energy = 0
       for (const value of samples) energy += value * value
@@ -69,106 +64,173 @@ function createGuestOutput(context) {
   }
 }
 
-export function startGuestVoice({ apiKey, config }, { onEnd } = {}) {
-  const AudioContext = window.AudioContext || window.webkitAudioContext
-  if (!AudioContext || !navigator.mediaDevices?.getUserMedia) {
-    throw new Error('Guest VTuber needs microphone access in a secure browser tab.')
+function replyVoice(detectedLanguage) {
+  const code = detectedLanguage === 'or-IN' ? 'od-IN' : detectedLanguage
+  if (code === 'hi-IN') return { language: code, speaker: 'shubh_enhi_companion' }
+  if (!SPEECH_LANGUAGES.has(code) || code === 'en-IN') {
+    return { language: 'en-IN', speaker: 'simran_en_customer' }
   }
-  const context = new AudioContext()
-  const resume = context.resume()
-  const abort = new AbortController()
+  return { language: code }
+}
+
+async function generateGuestReply(apiKey, history, text, voice, signal) {
+  const response = await fetch(SARVAM_CHAT_API, {
+    method: 'POST',
+    signal,
+    headers: { 'api-subscription-key': apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: SARVAM_CHAT_MODEL,
+      max_tokens: 180,
+      messages: [
+        { role: 'system', content: 'You are a friendly AI guest having a live voice conversation with a streamer. Reply conversationally in one or two short sentences. Use plain speech with no formatting, links, stage directions, or emoji. Write the reply in the native script for this output language: ' + voice.language + '.' },
+        ...history,
+        { role: 'user', content: text },
+      ],
+    }),
+  })
+  if (!response.ok) throw new Error('Sarvam reply failed (' + response.status + ').')
+  const reply = (await response.json())?.choices?.[0]?.message?.content
+  if (typeof reply !== 'string' || !reply.trim()) throw new Error('Sarvam returned an empty reply.')
+  return reply.trim().slice(0, 500)
+}
+
+export function startGuestVoice(apiKey, { onEnd } = {}) {
+  const AudioContext = window.AudioContext || window.webkitAudioContext
+  if (!AudioContext || !window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error('AI Guest VTuber needs a secure tab with microphone and AudioWorklet support.')
+  }
+
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE })
   const audio = createGuestOutput(context)
-  const microphone = new BrowserAudioInterface(SAMPLE_RATE)
-  let agent
-  let inputStart
-  let inputStop
-  const stopInput = () => {
-    if (!inputStart) return Promise.resolve()
-    inputStop ??= inputStart.catch(() => {}).then(() => microphone.stop()).catch(() => {})
-    return inputStop
+  const history = []
+  let mic
+  let processor
+  let socket
+  let turn
+  let muted = false
+  let connected = false
+  let stopped = false
+  let closeTimer
+  let resolveReady
+  let rejectReady
+  const ready = new Promise((resolve, reject) => { resolveReady = resolve; rejectReady = reject })
+
+  const interrupt = () => {
+    turn?.abort()
+    turn = null
+    audio.interrupt()
   }
 
   const stop = (message) => {
-    if (abort.signal.aborted) return
-    abort.abort()
+    if (stopped) return
+    stopped = true
+    clearTimeout(startupTimer)
+    rejectReady(new Error(message || 'Conversation cancelled.'))
+    interrupt()
+    history.length = 0
+    if (processor) {
+      processor.port.onmessage = null
+      processor.port.close()
+      processor.disconnect()
+    }
+    mic?.getTracks().forEach((track) => track.stop())
     audio.stop()
-    if (agent) void agent.stop().catch(() => {})
-    void stopInput()
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ event: 'end' }))
+      closeTimer = setTimeout(() => socket.close(), 750)
+    } else {
+      socket?.close()
+    }
     onEnd?.(message)
   }
 
-  const ready = (async () => {
+  const startupTimer = setTimeout(() => stop('Could not start the voice session. Check your mic and connection.'), 25_000)
+
+  const respond = async (transcript, detectedLanguage) => {
+    interrupt()
+    const current = new AbortController()
+    turn = current
+    const signal = AbortSignal.any([current.signal, AbortSignal.timeout(20_000)])
+    const text = transcript.slice(0, 1000)
+    const voice = replyVoice(detectedLanguage)
     try {
-      await resume
-      abort.signal.throwIfAborted()
-      let connected = false
-      let micReady = false
-      let resolveReady
-      const handshake = new Promise((resolve) => { resolveReady = resolve })
-      const checkReady = () => {
-        if (connected && micReady) resolveReady()
+      const reply = await generateGuestReply(apiKey, history, text, voice, signal)
+      const bytes = await synthesizeSpeech(apiKey, reply, voice, signal)
+      if (current.signal.aborted || stopped) return
+      const buffer = await context.decodeAudioData(bytes)
+      if (current.signal.aborted || stopped) return
+      history.push({ role: 'user', content: text }, { role: 'assistant', content: reply })
+      if (history.length > 8) history.splice(0, 2)
+      audio.play(buffer)
+    } catch {
+      if (!current.signal.aborted && !stopped) {
+        stop('Could not generate a voice reply. Check your Sarvam key, credits, and connection.')
       }
-      agent = new ConversationAgent({
-        apiKey,
-        config: {
-          ...config,
-          user_identifier: crypto.randomUUID(),
-          user_identifier_type: 'custom',
-          interaction_type: InteractionType.CALL,
-          input_sample_rate: SAMPLE_RATE,
-          output_sample_rate: SAMPLE_RATE,
-        },
-        audioInterface: {
-          async start(callback) {
-            if (abort.signal.aborted) return
-            inputStart = microphone.start((...args) => abort.signal.aborted ? Promise.resolve() : callback(...args))
-            try {
-              await inputStart
-              if (abort.signal.aborted) return
-              micReady = true
-              checkReady()
-            } catch (error) {
-              stop(error.name === 'NotAllowedError' ? 'Microphone access was denied.' : 'Could not start the microphone.')
-            }
-          },
-          stop: async () => { void stopInput() },
-          output: (bytes, rate) => audio.output(bytes, rate),
-          interrupt: audio.interrupt,
-        },
-        stateCallback(state) {
-          if (abort.signal.aborted) return
-          if (state === AgentState.ERROR) stop('The Sarvam voice connection failed.')
-          if (state === AgentState.CONNECTED) {
-            connected = true
-            checkReady()
-          }
-        },
-        endCallback: async () => stop('The voice conversation ended.'),
+    } finally {
+      if (turn === current) turn = null
+    }
+  }
+
+  void (async () => {
+    try {
+      await context.resume()
+      if (stopped) return
+      mic = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       })
-      // Race startup against cancellation, including a dismissed mic prompt.
-      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(25_000)])
-      await new Promise((resolve, reject) => {
-        const cancel = () => reject(signal.reason)
-        signal.addEventListener('abort', cancel, { once: true })
-        void agent.start().then(() => {
-          if (signal.aborted) return agent.stop()
-          void agent.waitForDisconnect().then(() => stop('The voice conversation ended.'))
-          return handshake
-        }).then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel))
-      })
-      abort.signal.throwIfAborted()
+      if (stopped) {
+        mic.getTracks().forEach((track) => track.stop())
+        return
+      }
+      mic.getAudioTracks()[0]?.addEventListener('ended', () => stop('Microphone disconnected.'))
+      await context.audioWorklet.addModule(new URL('./guestMic.worklet.js', import.meta.url))
+      if (stopped) return
+
+      processor = new AudioWorkletNode(context, 'guest-mic', { channelCount: 1 })
+      const input = context.createMediaStreamSource(mic)
+      const silentOutput = context.createGain()
+      silentOutput.gain.value = 0
+      input.connect(processor)
+      processor.connect(silentOutput)
+      silentOutput.connect(context.destination)
+      const silence = new ArrayBuffer(Math.round(SAMPLE_RATE * 0.04) * 2)
+
+      socket = new WebSocket(STT_URL, ['api-subscription-key.' + apiKey])
+      processor.port.onmessage = ({ data }) => {
+        if (stopped || !connected || socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > SAMPLE_RATE) return
+        socket.send(muted ? silence : data)
+      }
+      socket.onmessage = ({ data }) => {
+        let message
+        try { message = JSON.parse(data) } catch { return }
+        if (message?.event === 'session.end') {
+          if (!stopped) stop('The Sarvam voice session ended. Start a new conversation to continue.')
+          socket.close()
+          return
+        }
+        if (stopped) return
+        if (message?.event === 'session.begin') {
+          connected = true
+          clearTimeout(startupTimer)
+          resolveReady()
+        } else if (message?.event === 'error' && message.is_fatal !== false) {
+          stop('Sarvam could not transcribe your microphone. Check your API key and credits.')
+        } else if (connected && !muted && message?.event === 'vad.speech_start') {
+          interrupt()
+        } else if (connected && !muted && message?.event === 'transcript.final') {
+          const text = typeof message.text === 'string' ? message.text.trim() : ''
+          if (text) void respond(text, message.language)
+        }
+      }
+      socket.onerror = () => stop('Could not connect to Saaras. Check your Sarvam key and network.')
+      socket.onclose = () => {
+        clearTimeout(closeTimer)
+        if (!stopped) stop('The Sarvam voice connection closed. Start a new conversation to reconnect.')
+      }
     } catch (error) {
-      if (!abort.signal.aborted) {
-        // SDK response errors can include upstream details. Keep them out of the UI.
-        const message = error.name === 'TimeoutError' ? 'The voice session timed out. Try again.' :
-          error.name === 'AuthenticationError' || error.name === 'ForbiddenError' ?
-            'Check that your Sarvam API key can access this organisation, workspace, and agent.' :
-            error.name === 'NotFoundError' ?
-              'Check the agent IDs and make sure the Voice Agent has a committed version.' :
-              'Could not connect to Sarvam Voice Agents. Check your connection and agent settings.'
-        stop(message)
-      }
-      throw error
+      if (stopped) return
+      stop(error.name === 'NotAllowedError' ? 'Microphone access was denied.' :
+        'Could not start the microphone or connect to Sarvam. Check your key and browser permissions.')
     }
   })()
 
@@ -179,7 +241,7 @@ export function startGuestVoice({ apiKey, config }, { onEnd } = {}) {
     getMouthLevel: audio.getMouthLevel,
     setOnSpeaking: audio.setOnSpeaking,
     setMonitor: audio.setMonitor,
-    isMicMuted: () => agent?.isMuted() === true,
-    setMicMuted(muted) { if (muted) agent?.mute(); else agent?.unmute() },
+    isMicMuted: () => muted,
+    setMicMuted(value) { muted = value },
   }
 }

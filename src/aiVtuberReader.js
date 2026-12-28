@@ -1,11 +1,11 @@
 import { requestYouTubeAccessToken } from './auth.js'
 import { findActiveChat, listLiveChatMessages } from './youtubeLiveChat.js'
 
-const SARVAM_CHAT_API = 'https://api.sarvam.ai/v2/chat/completions'
+export const SARVAM_CHAT_API = 'https://api.sarvam.ai/v2/chat/completions'
 const SARVAM_TTS_API = 'https://api.sarvam.ai/text-to-speech'
 // The conversational model is tuned for real-time dialogue and has no reasoning
 // tokens, so the whole max_tokens budget goes to the visible reply.
-const SARVAM_CHAT_MODEL = 'sarvam-105b-conversations'
+export const SARVAM_CHAT_MODEL = 'sarvam-105b-conversations'
 const ENVELOPE_FPS = 60
 
 function messageText(item) {

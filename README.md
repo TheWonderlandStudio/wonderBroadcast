@@ -46,7 +46,7 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 - **Scenes & sources** — Add, rename, reorder, and switch scenes. Sources include camera, screen capture, window capture, image, video, audio file, microphone, text, browser, and live captions (Sarvam). Drag image, video, or audio files directly from your desktop onto the preview canvas.
 - **AI VTuber chat reader** — Choose a built-in 3D VRM avatar and Sarvam voice, connect read-only YouTube Live Chat, and answer automatically or select individual messages to reply aloud with real-time lip-sync.
 - **Super Chat Reader** — Open **Sources → + → Super Chat Reader** to see paid messages from your active YouTube broadcast. A Sarvam key enables local read-aloud for selected messages.
-- **AI Guest VTuber** — Open **Sources → + → VTuber → Guest VTuber** to talk with a Sarvam Voice Agent in the browser using your own API key. The guest's replies animate the avatar and join the scene audio.
+- **AI Guest VTuber** — Open **Sources → + → VTuber → AI Guest VTuber** for a live voice conversation using your Sarvam API key. Spoken replies animate the avatar and join the scene audio.
 - **Live captions (Sarvam Saaras V4)** — Stream real-time multilingual speech captions directly into the preview and broadcast output across 24 language options.
 - **Audio mixer** — Real per-source level meters, master and per-source volume sliders, mute toggles, and listen/monitor controls.
 - **Guest camera & VTuber (P2P)** — Share a PeerJS invite link for direct browser-to-browser guest video or face-tracked 3D avatars without sending raw webcam video.
@@ -72,14 +72,13 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 
 > Server URLs can change. Always confirm the current URL and key in your platform's live dashboard.
 
-## Guest VTuber (Sarvam Voice Agents)
+## AI Guest VTuber
 
-1. Create and test a voice agent in [Sarvam Voice Agents](https://docs.sarvam.ai/voice-agents/overview), then commit a version. A browser conversation uses the web SDK and does not dial a phone number.
-2. Open the studio as a guest or while signed in. Choose **Sources → + → VTuber → Guest VTuber**. Pick the avatar in the usual setup dialog and enter a Sarvam API key with access to your Voice Agent. Enter its organisation, workspace, and agent IDs under **Agent details** if the fields are empty.
-3. Click **Add and start**, allow microphone access, and use headphones. The browser connects directly to Sarvam. The key stays in memory for the call and is excluded from saved scenes and exports.
-4. Use the mic button in Sources to reopen the conversation controls, mute your mic to the agent, or end the conversation. Changing scenes, removing the source, or leaving the studio ends the live call. Reopen the conversation controls and enter your key again to reconnect a saved avatar. The human guest link is under **Sources → + → VTuber → Guest VTuber (P2P)**.
+1. Open the studio as a guest or while signed in. Choose **Sources → + → VTuber → AI Guest VTuber**, pick your avatar, and enter your Sarvam API key.
+2. Click **Add and start**, allow microphone access, and use headphones. Saaras streams your microphone and detects when you finish speaking. Sarvam 105B Conversations drafts the reply, and Bulbul speaks it through the avatar. Start speaking again to interrupt the reply.
+3. Use the mic button in Sources to mute the input or end the conversation. Switching scenes, removing the source, or leaving the studio ends the session. To reconnect a saved avatar, open its conversation controls and enter your key again.
 
-Deployments can prefill the public agent IDs using `VITE_SARVAM_VOICE_ORG_ID`, `VITE_SARVAM_VOICE_WORKSPACE_ID`, and `VITE_SARVAM_VOICE_APP_ID` in the frontend environment or GitHub Actions variables. Each caller still supplies a key with access to the selected agent.
+This workflow uses the same Sarvam model APIs as the rest of the studio. Your browser connects directly to Sarvam and keeps the key and conversation history in memory. The human guest invite is under **Sources → + → VTuber → Guest VTuber (P2P)**.
 
 ## Live captions (Sarvam)
 

@@ -6335,9 +6335,9 @@ function Parts({
                       onPointerDown={(e) => e.stopPropagation()}
                       sx={{
                         position: 'absolute',
-                        top: '50%',
+                        bottom: 10,
                         left: '50%',
-                        transform: 'translate(-50%, -50%)',
+                        transform: 'translateX(-50%)',
                         zIndex: 20,
                         display: { xs: 'none', md: 'block' },
                       }}
@@ -7913,7 +7913,7 @@ function ControlsPanel({
       </Button>
       {onToggleStudioMode && (
         <Button
-          variant={studioMode ? 'contained' : 'outlined'}
+          variant="contained"
           color={studioMode ? 'primary' : 'inherit'}
           startIcon={<SwitchVideoIcon />}
           aria-pressed={studioMode}
@@ -7921,12 +7921,13 @@ function ControlsPanel({
           sx={{
             textTransform: 'none',
             border: 'none',
+            boxShadow: 'none',
             ...(studioMode
               ? {}
               : {
                   color: 'rgba(255, 255, 255, 0.85)',
-                  bgcolor: 'rgba(255, 255, 255, 0.06)',
-                  '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.12)' },
+                  bgcolor: 'rgba(255, 255, 255, 0.08)',
+                  '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.14)', boxShadow: 'none' },
                 }),
           }}
         >
@@ -8343,7 +8344,11 @@ function TransitionControls({
     fontSize: 11,
     height: 28,
     color: '#e0e0e0',
-    '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.16)' },
+    bgcolor: '#222222',
+    borderRadius: 1,
+    '.MuiOutlinedInput-notchedOutline': { border: 'none' },
+    '&:hover .MuiOutlinedInput-notchedOutline': { border: 'none' },
+    '&.Mui-focused .MuiOutlinedInput-notchedOutline': { border: 'none' },
     '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
   }
   return (
@@ -8357,8 +8362,8 @@ function TransitionControls({
           ? {
               width: 148,
               p: 1,
-              bgcolor: '#171717',
-              border: '1px solid #343434',
+              bgcolor: '#1c1c1c',
+              border: 'none',
               borderRadius: 2,
               boxShadow: '0 10px 28px rgba(0, 0, 0, 0.45)',
             }

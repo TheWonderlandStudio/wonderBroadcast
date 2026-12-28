@@ -6,9 +6,8 @@ import Divider from '@mui/material/Divider'
 import IconButton from '@mui/material/IconButton'
 import UndoIcon from '@mui/icons-material/Undo'
 import RedoIcon from '@mui/icons-material/Redo'
-import SwitchVideoIcon from '@mui/icons-material/SwitchVideo'
-import VisibilityIcon from '@mui/icons-material/Visibility'
-import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
+import FullscreenIcon from '@mui/icons-material/Fullscreen'
+import FullscreenExitIcon from '@mui/icons-material/FullscreenExit'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
@@ -28,8 +27,6 @@ export default function Navbar({
   canRedo,
   onUndo,
   onRedo,
-  studioMode = false,
-  onToggleStudioMode,
   panelsHidden = false,
   onTogglePanels,
 }) {
@@ -145,35 +142,8 @@ export default function Navbar({
         </Button>
       </Hint>
 
-      {onToggleStudioMode && (
-        <Hint title={studioMode ? 'Turn off Studio Mode' : 'Studio Mode: preview scenes before going live'}>
-          <Button
-            color="inherit"
-            size="small"
-            aria-pressed={studioMode}
-            onClick={onToggleStudioMode}
-            startIcon={<SwitchVideoIcon sx={{ fontSize: { xs: 18, md: 20 } }} />}
-            sx={{
-              textTransform: 'none',
-              fontWeight: 600,
-              fontSize: { xs: 12, md: 14 },
-              px: { xs: 0.75, md: 1.25 },
-              py: { xs: 0.5, md: 0.75 },
-              borderRadius: 3,
-              color: studioMode ? '#90caf9' : 'rgba(255, 255, 255, 0.85)',
-              bgcolor: studioMode ? 'rgba(144, 202, 249, 0.14)' : 'transparent',
-              '&:hover': { bgcolor: studioMode ? 'rgba(144, 202, 249, 0.22)' : 'rgba(255, 255, 255, 0.1)' },
-            }}
-          >
-            <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
-              Studio Mode
-            </Box>
-          </Button>
-        </Hint>
-      )}
-
       {onTogglePanels && (
-        <Hint title={panelsHidden ? 'Show panels' : 'Hide panels'}>
+        <Hint title={panelsHidden ? 'Exit full screen' : 'Full screen (hide panels)'}>
           <Button
             color="inherit"
             size="small"
@@ -181,9 +151,9 @@ export default function Navbar({
             onClick={onTogglePanels}
             startIcon={
               panelsHidden ? (
-                <VisibilityOffIcon sx={{ fontSize: { xs: 18, md: 20 } }} />
+                <FullscreenExitIcon sx={{ fontSize: { xs: 18, md: 20 } }} />
               ) : (
-                <VisibilityIcon sx={{ fontSize: { xs: 18, md: 20 } }} />
+                <FullscreenIcon sx={{ fontSize: { xs: 18, md: 20 } }} />
               )
             }
             sx={{
@@ -199,7 +169,7 @@ export default function Navbar({
             }}
           >
             <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
-              Panels
+              Full screen
             </Box>
           </Button>
         </Hint>

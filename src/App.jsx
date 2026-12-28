@@ -60,6 +60,7 @@ import Select from '@mui/material/Select'
 import Slider from '@mui/material/Slider'
 import Snackbar from '@mui/material/Snackbar'
 import Switch from '@mui/material/Switch'
+import SwitchVideoIcon from '@mui/icons-material/SwitchVideo'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
 import SuperChatReader from './components/SuperChatReader.jsx'
@@ -6083,6 +6084,8 @@ function Parts({
   activeIndex = null,
   onMobilePanelChange,
   hidden = [],
+  legends = [],
+  separatorContent = {},
 }) {
   const panelName = (i) => names?.[i] || `${label} ${i + 1}`
   const panels = [firstPanel, secondPanel, thirdPanel, fourthPanel].slice(0, count)
@@ -6239,6 +6242,7 @@ function Parts({
               aria-label={panelName(i)}
               data-active={activeIndex === i || undefined}
               sx={{
+                position: 'relative',
                 display: { xs: mobileIndex === i ? 'flex' : 'none', md: 'flex' },
                 flexDirection: 'column',
                 flex: { xs: '1 1 auto', md: `${w} 1 0` },
@@ -6256,10 +6260,44 @@ function Parts({
                       : 'rgba(255, 255, 255, 0.08)',
                 },
                 borderRadius: { xs: 0, md: 4 },
-                overflow: 'hidden',
+                overflow: 'visible',
               }}
             >
-              {panels[i]}
+              {legends[i] && (
+                <Box
+                  component="span"
+                  sx={{
+                    position: 'absolute',
+                    top: -8,
+                    left: 12,
+                    zIndex: 3,
+                    px: 0.75,
+                    bgcolor: panelBg,
+                    color: '#e0e0e0',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: 0.8,
+                    lineHeight: 1,
+                    display: { xs: 'none', md: 'block' },
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {legends[i]}
+                </Box>
+              )}
+              <Box
+                sx={{
+                  flex: 1,
+                  minHeight: 0,
+                  minWidth: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  overflow: 'hidden',
+                  borderRadius: 'inherit',
+                }}
+              >
+                {panels[i]}
+              </Box>
             </Box>
             {i < count - 1 && !hidden[i + 1] && (
               <Hint title={`Drag to resize ${panelName(i)} and ${panelName(i + 1)} panels`}>
@@ -6272,6 +6310,7 @@ function Parts({
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
                   sx={{
+                    position: 'relative',
                     width: 6,
                     flexShrink: 0,
                     display: { xs: 'none', md: 'flex' },
@@ -6290,7 +6329,23 @@ function Parts({
                       bgcolor: 'rgba(255, 255, 255, 0.45)',
                     },
                   }}
-                />
+                >
+                  {separatorContent[i] && (
+                    <Box
+                      onPointerDown={(e) => e.stopPropagation()}
+                      sx={{
+                        position: 'absolute',
+                        top: '50%',
+                        left: '50%',
+                        transform: 'translate(-50%, -50%)',
+                        zIndex: 20,
+                        display: { xs: 'none', md: 'block' },
+                      }}
+                    >
+                      {separatorContent[i]}
+                    </Box>
+                  )}
+                </Box>
               </Hint>
             )}
           </Fragment>
@@ -7483,6 +7538,8 @@ function ControlsPanel({
   onStreamStarted = null,
   getTransition = null,
   onStreamingChange = null,
+  studioMode = false,
+  onToggleStudioMode = null,
 }) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -7854,6 +7911,28 @@ function ControlsPanel({
       >
         Setup Broadcast
       </Button>
+      {onToggleStudioMode && (
+        <Button
+          variant={studioMode ? 'contained' : 'outlined'}
+          color={studioMode ? 'primary' : 'inherit'}
+          startIcon={<SwitchVideoIcon />}
+          aria-pressed={studioMode}
+          onClick={onToggleStudioMode}
+          sx={{
+            textTransform: 'none',
+            border: 'none',
+            ...(studioMode
+              ? {}
+              : {
+                  color: 'rgba(255, 255, 255, 0.85)',
+                  bgcolor: 'rgba(255, 255, 255, 0.06)',
+                  '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.12)' },
+                }),
+          }}
+        >
+          {studioMode ? 'Exit Studio Mode' : 'Studio Mode'}
+        </Button>
+      )}
       <Button
         variant="text"
         size="small"
@@ -8250,6 +8329,109 @@ function ControlsPanel({
   )
 }
 
+function TransitionControls({
+  vertical = false,
+  transitionType,
+  transitionDuration,
+  onTransitionTypeChange,
+  onTransitionDurationChange,
+  onTake,
+  canTake,
+  busy = false,
+}) {
+  const selectSx = {
+    fontSize: 11,
+    height: 28,
+    color: '#e0e0e0',
+    '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.16)' },
+    '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
+  }
+  return (
+    <Box
+      sx={{
+        display: 'flex',
+        flexDirection: vertical ? 'column' : 'row',
+        alignItems: vertical ? 'stretch' : 'center',
+        gap: 0.75,
+        ...(vertical
+          ? {
+              width: 148,
+              p: 1,
+              bgcolor: '#171717',
+              border: '1px solid #343434',
+              borderRadius: 2,
+              boxShadow: '0 10px 28px rgba(0, 0, 0, 0.45)',
+            }
+          : { flexWrap: 'wrap' }),
+      }}
+    >
+      {vertical && (
+        <Typography
+          component="span"
+          sx={{
+            fontSize: 9,
+            fontWeight: 700,
+            letterSpacing: 0.8,
+            color: '#9a9a9a',
+            lineHeight: 1,
+          }}
+        >
+          TRANSITION
+        </Typography>
+      )}
+      <Select
+        size="small"
+        value={transitionType}
+        onChange={(e) => onTransitionTypeChange(e.target.value)}
+        inputProps={{ 'aria-label': 'Transition type' }}
+        sx={{ ...selectSx, minWidth: vertical ? '100%' : 92 }}
+      >
+        <MenuItem value="cut" sx={{ fontSize: 12 }}>Cut</MenuItem>
+        <MenuItem value="fade" sx={{ fontSize: 12 }}>Fade</MenuItem>
+        <MenuItem value="slide" sx={{ fontSize: 12 }}>Slide</MenuItem>
+        <MenuItem value="dip" sx={{ fontSize: 12 }}>Dip to Black</MenuItem>
+        <MenuItem value="wipe" sx={{ fontSize: 12 }}>Wipe</MenuItem>
+      </Select>
+      <Select
+        size="small"
+        value={transitionDuration}
+        onChange={(e) => onTransitionDurationChange(Number(e.target.value))}
+        disabled={transitionType === 'cut'}
+        inputProps={{ 'aria-label': 'Transition duration' }}
+        sx={{ ...selectSx, minWidth: vertical ? '100%' : 74 }}
+      >
+        {TRANSITION_DURATIONS.map((value) => (
+          <MenuItem key={value} value={value} sx={{ fontSize: 12 }}>
+            {`${value / 1000}s`}
+          </MenuItem>
+        ))}
+      </Select>
+      <Button
+        size="small"
+        variant="contained"
+        disabled={!canTake || busy}
+        onClick={onTake}
+        sx={{
+          ...(vertical ? { width: '100%' } : { ml: 'auto' }),
+          textTransform: 'none',
+          fontWeight: 700,
+          fontSize: 11.5,
+          height: 28,
+          px: 1.5,
+          borderRadius: 1,
+          bgcolor: '#90caf9',
+          color: '#0c0c0c',
+          boxShadow: 'none',
+          '&:hover': { bgcolor: '#b3d9fb', boxShadow: 'none' },
+          '&.Mui-disabled': { bgcolor: 'rgba(144, 202, 249, 0.25)', color: 'rgba(12, 12, 12, 0.6)' },
+        }}
+      >
+        {busy ? 'Transitioning...' : 'Transition'}
+      </Button>
+    </Box>
+  )
+}
+
 function ProgramPanel({
   scene,
   fromScene,
@@ -8276,34 +8458,6 @@ function ProgramPanel({
         flexDirection: 'column',
       }}
     >
-      <Box
-        sx={{
-          position: 'absolute',
-          top: 8,
-          left: 8,
-          zIndex: 6,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 0.75,
-          px: 1,
-          py: 0.4,
-          borderRadius: 1,
-          bgcolor: 'rgba(12, 12, 12, 0.8)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          pointerEvents: 'none',
-        }}
-      >
-        <Box
-          component="span"
-          sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: '#90caf9' }}
-        />
-        <Typography
-          component="span"
-          sx={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.8, color: '#e0e0e0', lineHeight: 1 }}
-        >
-          PROGRAM
-        </Typography>
-      </Box>
       <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
         <Preview
           scene={scene}
@@ -8325,79 +8479,24 @@ function ProgramPanel({
       <Box
         sx={{
           flexShrink: 0,
-          display: 'flex',
+          display: { xs: 'flex', md: 'none' },
           alignItems: 'center',
           gap: 0.75,
           px: 1,
           py: 0.75,
           bgcolor: '#101010',
           borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-          flexWrap: 'wrap',
         }}
       >
-        <Select
-          size="small"
-          value={transitionType}
-          onChange={(e) => onTransitionTypeChange(e.target.value)}
-          inputProps={{ 'aria-label': 'Transition type' }}
-          sx={{
-            fontSize: 11,
-            height: 28,
-            minWidth: 92,
-            color: '#e0e0e0',
-            '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.16)' },
-            '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
-          }}
-        >
-          <MenuItem value="cut" sx={{ fontSize: 12 }}>Cut</MenuItem>
-          <MenuItem value="fade" sx={{ fontSize: 12 }}>Fade</MenuItem>
-          <MenuItem value="slide" sx={{ fontSize: 12 }}>Slide</MenuItem>
-          <MenuItem value="dip" sx={{ fontSize: 12 }}>Dip to Black</MenuItem>
-          <MenuItem value="wipe" sx={{ fontSize: 12 }}>Wipe</MenuItem>
-        </Select>
-        <Select
-          size="small"
-          value={transitionDuration}
-          onChange={(e) => onTransitionDurationChange(Number(e.target.value))}
-          disabled={transitionType === 'cut'}
-          inputProps={{ 'aria-label': 'Transition duration' }}
-          sx={{
-            fontSize: 11,
-            height: 28,
-            minWidth: 74,
-            color: '#e0e0e0',
-            '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.16)' },
-            '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
-          }}
-        >
-          {TRANSITION_DURATIONS.map((value) => (
-            <MenuItem key={value} value={value} sx={{ fontSize: 12 }}>
-              {`${value / 1000}s`}
-            </MenuItem>
-          ))}
-        </Select>
-        <Button
-          size="small"
-          variant="contained"
-          disabled={!canTake || busy}
-          onClick={onTake}
-          sx={{
-            ml: 'auto',
-            textTransform: 'none',
-            fontWeight: 700,
-            fontSize: 11.5,
-            height: 28,
-            px: 1.5,
-            borderRadius: 1,
-            bgcolor: '#90caf9',
-            color: '#0c0c0c',
-            boxShadow: 'none',
-            '&:hover': { bgcolor: '#b3d9fb', boxShadow: 'none' },
-            '&.Mui-disabled': { bgcolor: 'rgba(144, 202, 249, 0.25)', color: 'rgba(12, 12, 12, 0.6)' },
-          }}
-        >
-          {busy ? 'Transitioning...' : 'Transition'}
-        </Button>
+        <TransitionControls
+          transitionType={transitionType}
+          transitionDuration={transitionDuration}
+          onTransitionTypeChange={onTransitionTypeChange}
+          onTransitionDurationChange={onTransitionDurationChange}
+          onTake={onTake}
+          canTake={canTake}
+          busy={busy}
+        />
       </Box>
     </Box>
   )
@@ -9905,10 +10004,11 @@ function BroadcastApp({ session, onSignOut }) {
     programSceneId != null &&
     selectedSceneId !== programSceneId &&
     !transition
+  const studioSplit = studioMode && !panelsHidden && !streaming ? 1.5 : 1
   const topWeights = [
     panelsHidden ? 0 : 1,
-    studioMode ? 1 : 1.4,
-    studioMode ? 1 : panelsHidden || !streaming ? 0 : 1,
+    studioMode ? studioSplit : panelsHidden ? 1 : streaming ? 2 : 3,
+    studioMode ? studioSplit : panelsHidden || !streaming ? 0 : 1,
     studioMode && !panelsHidden && streaming ? 1 : 0,
   ]
   const topHidden = [
@@ -9955,8 +10055,6 @@ function BroadcastApp({ session, onSignOut }) {
         }}
         session={session}
         onSignOut={onSignOut}
-        studioMode={studioMode}
-        onToggleStudioMode={toggleStudioMode}
         panelsHidden={panelsHidden}
         onTogglePanels={() => setPanelsHidden((value) => !value)}
       />
@@ -9990,6 +10088,25 @@ function BroadcastApp({ session, onSignOut }) {
           names={['Studio', 'Preview', 'Program', 'Live chat']}
           weights={topWeights}
           hidden={topHidden}
+          legends={studioMode ? ['', 'PREVIEW', 'PROGRAM', ''] : []}
+          separatorContent={
+            studioMode
+              ? {
+                  1: (
+                    <TransitionControls
+                      vertical
+                      transitionType={transitionType}
+                      transitionDuration={transitionDuration}
+                      onTransitionTypeChange={setTransitionType}
+                      onTransitionDurationChange={setTransitionDuration}
+                      onTake={startTransition}
+                      canTake={canTake}
+                      busy={Boolean(transition)}
+                    />
+                  ),
+                }
+              : {}
+          }
           panelBg="#141414"
           firstPanel={
             <PresetsPanel
@@ -10017,56 +10134,22 @@ function BroadcastApp({ session, onSignOut }) {
             />
           }
           secondPanel={
-            <Box sx={{ position: 'relative', width: '100%', height: '100%', minHeight: 0 }}>
-              {studioMode && (
-                <Box
-                  sx={{
-                    position: 'absolute',
-                    top: 8,
-                    left: 8,
-                    zIndex: 6,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 0.75,
-                    px: 1,
-                    py: 0.4,
-                    borderRadius: 1,
-                    bgcolor: 'rgba(12, 12, 12, 0.8)',
-                    border: '1px solid rgba(255, 255, 255, 0.12)',
-                    pointerEvents: 'none',
-                  }}
-                >
-                  <Typography
-                    component="span"
-                    sx={{
-                      fontSize: 10,
-                      fontWeight: 700,
-                      letterSpacing: 0.8,
-                      color: '#e0e0e0',
-                      lineHeight: 1,
-                    }}
-                  >
-                    PREVIEW
-                  </Typography>
-                </Box>
-              )}
-              <Preview
-                scene={selectedScene}
-                canvas={canvas}
-                selectedId={selectedSourceId}
-                onSelect={(id) => {
-                  setSelectedSourceId(id)
-                  if (id != null) setActivePanel('sources')
-                }}
-                onAddSource={addSource}
-                onUpdateSource={updateSource}
-                onMoveSource={moveSource}
-                onRemoveSource={removeSource}
-                role={studioMode ? 'preview' : 'program'}
-                silent={studioMode}
-                runCaptions
-              />
-            </Box>
+            <Preview
+              scene={selectedScene}
+              canvas={canvas}
+              selectedId={selectedSourceId}
+              onSelect={(id) => {
+                setSelectedSourceId(id)
+                if (id != null) setActivePanel('sources')
+              }}
+              onAddSource={addSource}
+              onUpdateSource={updateSource}
+              onMoveSource={moveSource}
+              onRemoveSource={removeSource}
+              role={studioMode ? 'preview' : 'program'}
+              silent={studioMode}
+              runCaptions
+            />
           }
           thirdPanel={
             studioMode ? (
@@ -10183,6 +10266,8 @@ function BroadcastApp({ session, onSignOut }) {
               audioStream={audioStream}
               getTransition={getTransition}
               onStreamingChange={setStreaming}
+              studioMode={studioMode}
+              onToggleStudioMode={toggleStudioMode}
               onStreamStarted={() => {
                 pendingChatTourRef.current = true
                 if (panelsHidden) setPanelsHidden(false)

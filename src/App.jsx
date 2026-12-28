@@ -8033,6 +8033,10 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
 }
 
 export default function App() {
+  // The desktop app opens straight into sign-in / the studio; the marketing
+  // landing page is only for the web version.
+  const isDesktopApp =
+    typeof window !== 'undefined' && Boolean(window.wonderDesktop?.isDesktop)
   const [guestPeerId, setGuestPeerId] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('guest-vtuber') ||
     new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') ||
@@ -8042,12 +8046,12 @@ export default function App() {
     new URLSearchParams(window.location.hash.slice(1)).has('guest-vtuber') ? 'vtuber' : 'camera',
   )
   const [session, setSession] = useState(() => loadSession())
-  const [showLanding, setShowLanding] = useState(true)
+  const [showLanding, setShowLanding] = useState(() => !isDesktopApp)
   const [backendWakeStatus, setBackendWakeStatus] = useState('waking')
   const handleSignOut = () => {
     signOut()
     setSession(null)
-    setShowLanding(true)
+    setShowLanding(!isDesktopApp)
   }
   useEffect(() => {
     let active = true
@@ -8107,12 +8111,14 @@ export default function App() {
   }, [])
   if (guestPeerId) return <RemoteCameraJoin peerId={guestPeerId} mode={guestMode} />
   if (!session) {
-    if (showLanding) return <LandingPage onEnter={() => setShowLanding(false)} />
+    if (showLanding && !isDesktopApp) {
+      return <LandingPage onEnter={() => setShowLanding(false)} />
+    }
     return (
       <LoginGate
         onSignIn={setSession}
         backendWakeStatus={backendWakeStatus}
-        onBack={() => setShowLanding(true)}
+        onBack={isDesktopApp ? undefined : () => setShowLanding(true)}
       />
     )
   }

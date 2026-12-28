@@ -6432,7 +6432,7 @@ function Parts({
                   width: betweenPanels[i].width || 150,
                   flexShrink: 0,
                   display: { xs: 'none', md: 'flex' },
-                  alignItems: 'flex-start',
+                  alignItems: 'center',
                   justifyContent: 'center',
                   my: { md: 1 },
                 }}

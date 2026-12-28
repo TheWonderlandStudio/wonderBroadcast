@@ -39,6 +39,43 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut,
         borderRadius: 4,
       }}
     >
+      <Box
+        aria-label="Wonder Broadcast"
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          mr: { xs: 0.5, md: 1.25 },
+          flexShrink: 0,
+        }}
+      >
+        <Box
+          component="img"
+          src={`${import.meta.env.BASE_URL}favicon.svg`}
+          alt=""
+          draggable={false}
+          sx={{ width: 30, height: 30, borderRadius: '8px', display: 'block' }}
+        />
+        <Box
+          component="span"
+          sx={{
+            display: { xs: 'none', lg: 'inline' },
+            fontSize: 14,
+            fontWeight: 700,
+            letterSpacing: '-0.01em',
+            color: '#f5f5f5',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          Wonder Broadcast
+        </Box>
+      </Box>
+      <Divider
+        orientation="vertical"
+        flexItem
+        sx={{ mr: { xs: 0.5, md: 1 }, my: 1.25, borderColor: 'rgba(255, 255, 255, 0.12)' }}
+      />
+
       <Stack direction="row" spacing={0.5}>
         {OPTIONS.map((option) => (
           <Hint key={option.label} title={option.title}>

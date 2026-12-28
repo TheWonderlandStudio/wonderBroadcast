@@ -1,7 +1,7 @@
 {
   "name": "wonder-broadcast",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Browser and desktop live streaming studio with scenes, sources, audio mixer, and RTMP streaming.",
   "author": "The Wonderland Studio",
   "repository": {

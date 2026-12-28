@@ -68,11 +68,19 @@
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: #e0e0e0;
+  background: transparent;
   color: #141414;
   display: grid;
   place-items: center;
+  overflow: hidden;
   flex-shrink: 0;
+}
+
+.wb-brand-mark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
 }
 
 .wb-brand-mark svg {

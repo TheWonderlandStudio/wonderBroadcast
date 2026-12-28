@@ -10,7 +10,6 @@ import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded'
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded'
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded'
 import DownloadRounded from '@mui/icons-material/DownloadRounded'
-import VideocamRounded from '@mui/icons-material/VideocamRounded'
 import {
   DOWNLOAD_CAPABILITIES,
   DOWNLOAD_LINKS,
@@ -78,7 +77,11 @@ function BrandLockup() {
   return (
     <Box component="a" href="#/" className="wb-brand" aria-label="Wonder Broadcast home">
       <Box component="span" className="wb-brand-mark">
-        <VideocamRounded />
+        <img
+          src={`${import.meta.env.BASE_URL}favicon.svg`}
+          alt=""
+          draggable={false}
+        />
       </Box>
       <Typography component="span" className="wb-brand-name">
         Wonder Broadcast

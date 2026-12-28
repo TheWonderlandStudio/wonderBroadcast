@@ -7,6 +7,7 @@ import ffmpegStatic from 'ffmpeg-static'
 import { attachRelay } from '../stream-relay.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const ICON_PATH = path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png')
 
 // The desktop app opens the same studio URL as the web app so Google sign-in
 // and YouTube authorization use the exact same origin. Local processing (the
@@ -140,6 +141,7 @@ function pickSource(sources, audioRequested) {
       show: false,
       backgroundColor: '#141414',
       title: 'Share your screen',
+      icon: ICON_PATH,
       autoHideMenuBar: true,
       webPreferences: {
         preload: path.join(__dirname, 'picker-preload.cjs'),
@@ -223,6 +225,7 @@ function createMainWindow() {
     show: false,
     backgroundColor: '#0c0c0c',
     title: 'Wonder Broadcast',
+    icon: ICON_PATH,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),

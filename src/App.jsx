@@ -60,7 +60,6 @@ import Select from '@mui/material/Select'
 import Slider from '@mui/material/Slider'
 import Snackbar from '@mui/material/Snackbar'
 import Switch from '@mui/material/Switch'
-import SwitchVideoIcon from '@mui/icons-material/SwitchVideo'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
 import SuperChatReader from './components/SuperChatReader.jsx'
@@ -7540,6 +7539,8 @@ function ControlsPanel({
   onStreamingChange = null,
   studioMode = false,
   onToggleStudioMode = null,
+  studioPanelOpen = false,
+  onToggleStudioPanel = null,
 }) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -7915,7 +7916,6 @@ function ControlsPanel({
         <Button
           variant="contained"
           color={studioMode ? 'primary' : 'inherit'}
-          startIcon={<SwitchVideoIcon />}
           aria-pressed={studioMode}
           onClick={onToggleStudioMode}
           sx={{
@@ -7932,6 +7932,24 @@ function ControlsPanel({
           }}
         >
           {studioMode ? 'Exit Studio Mode' : 'Studio Mode'}
+        </Button>
+      )}
+      {studioMode && onToggleStudioPanel && (
+        <Button
+          variant="contained"
+          color="inherit"
+          aria-pressed={studioPanelOpen}
+          onClick={onToggleStudioPanel}
+          sx={{
+            textTransform: 'none',
+            border: 'none',
+            boxShadow: 'none',
+            color: 'rgba(255, 255, 255, 0.85)',
+            bgcolor: 'rgba(255, 255, 255, 0.08)',
+            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.14)', boxShadow: 'none' },
+          }}
+        >
+          {studioPanelOpen ? 'Hide Studio Panel' : 'Show Studio Panel'}
         </Button>
       )}
       <Button
@@ -8626,6 +8644,7 @@ function BroadcastApp({ session, onSignOut }) {
   const [programSceneId, setProgramSceneId] = useState(() => initialWorkspace?.selectedSceneId ?? 1)
   const programSceneIdRef = useRef(programSceneId)
   programSceneIdRef.current = programSceneId
+  const [studioPanelOpen, setStudioPanelOpen] = useState(false)
   const [panelsHidden, setPanelsHidden] = useState(false)
   const [streaming, setStreaming] = useState(false)
   const pendingChatTourRef = useRef(false)
@@ -8727,6 +8746,7 @@ function BroadcastApp({ session, onSignOut }) {
         setSelectedSceneId(liveId)
       }
     }
+    setStudioPanelOpen(false)
     clearTransition()
     setStudioMode(next)
   }
@@ -10009,18 +10029,30 @@ function BroadcastApp({ session, onSignOut }) {
     programSceneId != null &&
     selectedSceneId !== programSceneId &&
     !transition
-  const studioSplit = studioMode && !panelsHidden && !streaming ? 1.5 : 1
-  const topWeights = [
-    panelsHidden ? 0 : 1,
-    studioMode ? studioSplit : panelsHidden ? 1 : streaming ? 2 : 3,
-    studioMode ? studioSplit : panelsHidden || !streaming ? 0 : 1,
-    studioMode && !panelsHidden && streaming ? 1 : 0,
-  ]
+  const showStudioPanel = !panelsHidden && (!studioMode || studioPanelOpen)
+  const topWeights = studioMode
+    ? streaming && !panelsHidden
+      ? showStudioPanel
+        ? [1, 1, 1, 1]
+        : [0, 1.5, 1.5, 1]
+      : [showStudioPanel ? 1 : 0, 1.5, 1.5, 0]
+    : [
+        panelsHidden ? 0 : 1,
+        panelsHidden ? 1 : streaming ? 2 : 3,
+        panelsHidden || !streaming ? 0 : 1,
+        0,
+      ]
   const topHidden = [
-    panelsHidden,
+    !showStudioPanel,
     false,
     studioMode ? false : panelsHidden || !streaming,
     !studioMode || panelsHidden || !streaming,
+  ]
+  const topLegends = [
+    'STUDIO',
+    'PREVIEW',
+    studioMode ? 'PROGRAM' : streaming && !panelsHidden ? 'LIVE CHAT' : '',
+    studioMode && streaming && !panelsHidden ? 'LIVE CHAT' : '',
   ]
 
   const handlePointerDown = (e) => {
@@ -10093,7 +10125,7 @@ function BroadcastApp({ session, onSignOut }) {
           names={['Studio', 'Preview', 'Program', 'Live chat']}
           weights={topWeights}
           hidden={topHidden}
-          legends={studioMode ? ['', 'PREVIEW', 'PROGRAM', ''] : []}
+          legends={topLegends}
           separatorContent={
             studioMode
               ? {
@@ -10236,6 +10268,7 @@ function BroadcastApp({ session, onSignOut }) {
           label="Part"
           weights={[1, 1, 1, 1]}
           names={['Scenes', 'Sources', 'Audio', 'Controls']}
+          legends={['SCENES', 'SOURCES', 'AUDIO', 'CONTROLS']}
           panelBg="#141414"
           activeIndex={activePanel === 'scenes' ? 0 : 1}
           onMobilePanelChange={(index) => {
@@ -10273,6 +10306,8 @@ function BroadcastApp({ session, onSignOut }) {
               onStreamingChange={setStreaming}
               studioMode={studioMode}
               onToggleStudioMode={toggleStudioMode}
+              studioPanelOpen={studioPanelOpen}
+              onToggleStudioPanel={() => setStudioPanelOpen((value) => !value)}
               onStreamStarted={() => {
                 pendingChatTourRef.current = true
                 if (panelsHidden) setPanelsHidden(false)

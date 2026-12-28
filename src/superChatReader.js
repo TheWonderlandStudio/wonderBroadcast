@@ -1,5 +1,5 @@
-import { requestYouTubeAccessToken } from './auth.js'
-import { findActiveChat, listLiveChatMessages } from './youtubeLiveChat.js'
+import { clearYouTubeAccessToken, requestYouTubeAccessToken } from './auth.js'
+import { findActiveChat, isYouTubeAuthError, listLiveChatMessages } from './youtubeLiveChat.js'
 
 export function getSuperChats(items) {
   return items.flatMap(({ id, snippet, authorDetails }) => {
@@ -54,13 +54,31 @@ export async function watchSuperChats({ signal, onConnect, onMessages, onRetry, 
         interval = Math.max(1000, Number(data?.pollingIntervalMillis) || interval)
       } catch (error) {
         if (signal.aborted) return
-        if (error.reason === 'liveChatEnded') {
+        const status = Number(error?.status) || 0
+        const reason = String(error?.reason || '')
+        if (reason === 'liveChatEnded') {
           finish('The YouTube broadcast ended.')
           return
         }
-        if (error.status >= 400 && error.status < 500 &&
-            error.status !== 429 && error.reason !== 'rateLimitExceeded') {
-          finish(`${error.message} Reconnect YouTube to try again.`)
+        if (reason === 'liveChatDisabled') {
+          finish('Live chat is disabled for this broadcast.')
+          return
+        }
+        if (reason === 'liveChatNotFound' || status === 404) {
+          finish('This YouTube live chat could not be found.')
+          return
+        }
+        if (reason === 'quotaExceeded') {
+          finish('YouTube API quota exceeded. Try again later.')
+          return
+        }
+        if (status >= 400 && status < 500 && status !== 429 && reason !== 'rateLimitExceeded') {
+          if (isYouTubeAuthError(error)) {
+            clearYouTubeAccessToken()
+            finish(`${error.message} Reconnect YouTube to try again.`)
+          } else {
+            finish(error.message || 'Could not read YouTube live chat.')
+          }
           return
         }
         onRetry('Could not refresh Super Chats. Retrying…')
@@ -71,6 +89,7 @@ export async function watchSuperChats({ signal, onConnect, onMessages, onRetry, 
 
     void poll()
   } catch (error) {
+    if (isYouTubeAuthError(error)) clearYouTubeAccessToken()
     finish(error.message || 'Could not connect to YouTube.')
   }
 }

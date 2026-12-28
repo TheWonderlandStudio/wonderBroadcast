@@ -1,5 +1,5 @@
-import { requestYouTubeAccessToken } from './auth.js'
-import { findActiveChat, listLiveChatMessages } from './youtubeLiveChat.js'
+import { clearYouTubeAccessToken, requestYouTubeAccessToken } from './auth.js'
+import { findActiveChat, isYouTubeAuthError, listLiveChatMessages } from './youtubeLiveChat.js'
 
 export const SARVAM_CHAT_API = 'https://api.sarvam.ai/v2/chat/completions'
 const SARVAM_TTS_API = 'https://api.sarvam.ai/text-to-speech'
@@ -199,10 +199,14 @@ export async function connectAiVtuberReader({
   const audioContext = new AudioContextCtor()
   const audioDestination = audioContext.createMediaStreamDestination()
   let accessToken = ''
+  let tokenExpiresAt = 0
   let chatId = ''
   let pageToken = ''
   let pollTimer = null
   let stopped = false
+  let ended = false
+  let authRefreshAttempted = false
+  let proactiveRefreshDisabled = false
   let processing = false
   let currentAudio = null
   let replaySequence = 0
@@ -360,9 +364,41 @@ export async function connectAiVtuberReader({
     }
   }
 
+  const setAccessToken = (token) => {
+    accessToken = token.accessToken
+    tokenExpiresAt = Date.now() + (Number(token.expiresIn) || 3600) * 1000
+  }
+
+  const refreshAccessToken = async () => {
+    const token = await requestYouTubeAccessToken({ force: true, silent: true })
+    setAccessToken(token)
+    return token
+  }
+
+  const endPolling = (message) => {
+    ended = true
+    clearTimeout(pollTimer)
+    pollTimer = null
+    if (message) onStatus?.(message)
+  }
+
   const poll = async () => {
-    if (stopped) return
+    if (stopped || ended) return
     try {
+      if (
+        !proactiveRefreshDisabled &&
+        tokenExpiresAt &&
+        tokenExpiresAt - Date.now() < 5 * 60 * 1000
+      ) {
+        try {
+          await refreshAccessToken()
+        } catch (refreshError) {
+          // Keep using the current token. If YouTube rejects it, the error
+          // handling below tries one silent refresh and then asks to reconnect.
+          proactiveRefreshDisabled = true
+        }
+        if (stopped || ended) return
+      }
       const data = await listLiveChatMessages(chatId, pageToken, accessToken)
       const incoming = (data?.items || []).map((item) => normalizeMessage(item, !pageToken)).filter(Boolean)
       if (!pageToken) {
@@ -374,18 +410,84 @@ export async function connectAiVtuberReader({
         }
       }
       if (messages.length > 60) messages.splice(0, messages.length - 60)
+      const recoveredAccess = authRefreshAttempted
+      authRefreshAttempted = false
       pageToken = data?.nextPageToken || pageToken
       intervalMs = Math.max(1000, Number(data?.pollingIntervalMillis) || intervalMs)
       publishMessages()
-      if (!stopped) pollTimer = setTimeout(poll, intervalMs)
-    } catch (error) {
-      if (error?.status === 401 || error?.status === 403) {
-        onStatus?.('YouTube access expired or is missing permission. Reconnect YouTube to continue.')
-        stop('YouTube access expired or is missing permission. Reconnect YouTube to continue.')
-      } else {
-        onStatus?.(error?.message || 'Could not read YouTube live chat.')
-        if (!stopped) pollTimer = setTimeout(poll, Math.max(intervalMs, 5000))
+      if (recoveredAccess) onStatus?.(`Connected to ${streamTitle || 'YouTube live'}.`)
+      if (data?.offlineAt) {
+        endPolling(
+          messages.length
+            ? 'This YouTube broadcast has ended. Older messages are still available for manual replies.'
+            : 'This YouTube broadcast has ended.',
+        )
+        return
       }
+      if (!stopped && !ended) pollTimer = setTimeout(poll, intervalMs)
+    } catch (error) {
+      if (stopped) return
+      const status = Number(error?.status) || 0
+      const reason = String(error?.reason || '')
+      if (reason === 'liveChatEnded') {
+        endPolling(
+          messages.length
+            ? 'This YouTube live chat has ended. Older messages are still available for manual replies.'
+            : 'This YouTube live chat has ended.',
+        )
+        return
+      }
+      if (reason === 'liveChatDisabled') {
+        endPolling('Live chat is disabled for this YouTube broadcast.')
+        return
+      }
+      if (reason === 'liveChatNotFound' || status === 404) {
+        endPolling('This YouTube live chat could not be found.')
+        return
+      }
+      if (reason === 'pageTokenInvalid') {
+        pageToken = ''
+        onStatus?.('Refreshing YouTube chat…')
+        if (!stopped && !ended) pollTimer = setTimeout(poll, 1000)
+        return
+      }
+      if (reason === 'youtubeSignupRequired') {
+        endPolling('This Google account is not linked to a YouTube channel. Use a Google account with a YouTube channel.')
+        return
+      }
+      if (isYouTubeAuthError(error)) {
+        if (!authRefreshAttempted) {
+          authRefreshAttempted = true
+          onStatus?.('Refreshing YouTube access…')
+          try {
+            await refreshAccessToken()
+            if (stopped || ended) return
+            pollTimer = setTimeout(poll, 500)
+            return
+          } catch (refreshError) {
+            // Fall through to the reconnect message below.
+          }
+        }
+        clearYouTubeAccessToken()
+        stop('YouTube access expired or is missing permission. Reconnect YouTube to continue.')
+        return
+      }
+      if (reason === 'quotaExceeded') {
+        endPolling('YouTube API quota exceeded. Try again later.')
+        return
+      }
+      if (reason === 'rateLimitExceeded' || status === 429) {
+        intervalMs = Math.max(Math.min(intervalMs * 2, 60000), 5000)
+        onStatus?.('YouTube rate limit reached. Retrying…')
+        if (!stopped && !ended) pollTimer = setTimeout(poll, intervalMs)
+        return
+      }
+      if (status >= 400 && status < 500) {
+        endPolling(error?.message || 'Could not read YouTube live chat.')
+        return
+      }
+      onStatus?.(error?.message || 'Could not read YouTube live chat.')
+      if (!stopped && !ended) pollTimer = setTimeout(poll, Math.max(intervalMs, 5000))
     }
   }
 
@@ -415,13 +517,36 @@ export async function connectAiVtuberReader({
 
   try {
     const token = await requestYouTubeAccessToken()
-    accessToken = token.accessToken
-    const chat = await findActiveChat(accessToken)
+    setAccessToken(token)
+    let chat
+    try {
+      chat = await findActiveChat(accessToken)
+    } catch (error) {
+      if (!isYouTubeAuthError(error) || error?.reason === 'youtubeSignupRequired') throw error
+      try {
+        await refreshAccessToken()
+      } catch (refreshError) {
+        clearYouTubeAccessToken()
+        throw error
+      }
+      chat = await findActiveChat(accessToken)
+    }
     chatId = chat.id
     streamTitle = chat.title
     if (audioContext.state === 'suspended') await audioContext.resume().catch(() => {})
     onStatus?.(`Connected to ${chat.title}.`)
   } catch (error) {
+    if (isYouTubeAuthError(error)) {
+      clearYouTubeAccessToken()
+      if (error.reason === 'youtubeSignupRequired') {
+        stop()
+        throw new Error('This Google account is not linked to a YouTube channel. Use a Google account with a YouTube channel and try again.')
+      }
+      if (error.status === 401 || error.status === 403) {
+        stop()
+        throw new Error('YouTube access expired or was not granted. Reconnect YouTube and allow read-only access.')
+      }
+    }
     stop()
     throw error
   }
@@ -429,7 +554,7 @@ export async function connectAiVtuberReader({
   return {
     stream: audioDestination.stream,
     start: () => {
-      if (!stopped) void poll()
+      if (!stopped && !ended) void poll()
     },
     stop,
     getMouthLevel,

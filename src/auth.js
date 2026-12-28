@@ -6,6 +6,10 @@ const GSI_SRC = 'https://accounts.google.com/gsi/client'
 
 let scriptPromise = null
 let backendWakePromise = null
+let youtubeToken = null
+let youtubeTokenPromise = null
+
+const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly'
 
 export function isAuthConfigured() {
   return Boolean(CLIENT_ID && AUTH_API_URL)
@@ -177,49 +181,134 @@ export async function mountGoogleButton(container, { onSuccess, onError }) {
   })
 }
 
-export async function requestYouTubeAccessToken() {
+function signedInEmail() {
+  const session = loadSession()
+  const email = String(session?.email || '').trim()
+  if (!email || session?.guest || !email.includes('@') || email.endsWith('@local')) return ''
+  return email
+}
+
+export function clearYouTubeAccessToken() {
+  youtubeToken = null
+}
+
+export async function requestYouTubeAccessToken({ force = false, silent = false } = {}) {
   if (!CLIENT_ID) throw new Error('Google OAuth is not configured.')
+  const email = signedInEmail()
+  if (
+    !force &&
+    youtubeToken &&
+    youtubeToken.email === email &&
+    youtubeToken.expiresAt - 60_000 > Date.now()
+  ) {
+    return {
+      accessToken: youtubeToken.accessToken,
+      expiresIn: Math.max(0, Math.floor((youtubeToken.expiresAt - Date.now()) / 1000)),
+    }
+  }
   await loadGoogleScript()
   const oauth2 = window.google?.accounts?.oauth2
   if (!oauth2) throw new Error('Google OAuth could not be loaded.')
 
-  return new Promise((resolve, reject) => {
-    let client
+  const key = `${email}|${silent ? 'silent' : 'interactive'}`
+  if (youtubeTokenPromise && youtubeTokenPromise.key === key) {
+    return youtubeTokenPromise.promise
+  }
+
+  const promise = new Promise((resolve, reject) => {
+    let settled = false
+    const fail = (message, code) => {
+      if (settled) return
+      settled = true
+      const error = new Error(message)
+      if (code) error.code = code
+      reject(error)
+    }
     try {
-      client = oauth2.initTokenClient({
+      const client = oauth2.initTokenClient({
         client_id: CLIENT_ID,
-        scope: 'https://www.googleapis.com/auth/youtube.readonly',
+        scope: YOUTUBE_SCOPE,
         callback: (response) => {
+          if (settled) return
           if (response?.error) {
-            if (response.error === 'access_denied') {
-              reject(
-                new Error(
-                  'Google blocked YouTube access. If this OAuth app is in Testing, add this Google account under Google Auth Platform > Audience > Test users, then try again.',
-                ),
+            const code = response.error
+            if (code === 'access_denied') {
+              fail(
+                'Google blocked YouTube access. If this OAuth app is in Testing, add this Google account under Google Auth Platform > Audience > Test users, then try again.',
+                code,
               )
               return
             }
-            reject(new Error(response.error_description || response.error))
+            if (
+              code === 'interaction_required' ||
+              code === 'consent_required' ||
+              code === 'login_required'
+            ) {
+              fail(
+                'Google needs your permission to read YouTube chat. Try again and allow YouTube access.',
+                code,
+              )
+              return
+            }
+            fail(response.error_description || code, code)
             return
           }
           if (!response?.access_token) {
-            reject(new Error('Google did not return a YouTube access token.'))
+            fail('Google did not return a YouTube access token.', 'missing_token')
             return
           }
-          resolve({
+          const expiresIn = Number(response.expires_in) || 3600
+          settled = true
+          youtubeToken = {
             accessToken: response.access_token,
-            expiresIn: Number(response.expires_in) || 3600,
-          })
+            expiresAt: Date.now() + expiresIn * 1000,
+            email,
+          }
+          resolve({ accessToken: response.access_token, expiresIn })
         },
         error_callback: (error) => {
-          reject(new Error(error?.message || 'YouTube authorization was cancelled.'))
+          const code = error?.type || ''
+          if (code === 'popup_closed') {
+            fail('YouTube authorization was cancelled.', code)
+            return
+          }
+          if (code === 'popup_failed_to_open') {
+            fail(
+              'The Google sign-in popup was blocked. Allow popups for this site and try again.',
+              code,
+            )
+            return
+          }
+          if (
+            code === 'interaction_required' ||
+            code === 'consent_required' ||
+            code === 'login_required'
+          ) {
+            fail(
+              'Google needs your permission to read YouTube chat. Try again and allow YouTube access.',
+              code,
+            )
+            return
+          }
+          fail(error?.message || 'YouTube authorization was cancelled.', code)
         },
       })
-      client.requestAccessToken({ prompt: '' })
+      const override = { prompt: silent ? 'none' : '' }
+      if (email) override.login_hint = email
+      client.requestAccessToken(override)
     } catch (error) {
-      reject(error instanceof Error ? error : new Error('Could not start YouTube authorization.'))
+      fail(
+        error instanceof Error ? error.message : 'Could not start YouTube authorization.',
+        error?.code,
+      )
     }
   })
+  youtubeTokenPromise = { key, promise }
+  try {
+    return await promise
+  } finally {
+    if (youtubeTokenPromise?.promise === promise) youtubeTokenPromise = null
+  }
 }
 
 export function signOut() {
@@ -228,5 +317,6 @@ export function signOut() {
   } catch (err) {
     // Google script may not be loaded
   }
+  clearYouTubeAccessToken()
   clearSession()
 }

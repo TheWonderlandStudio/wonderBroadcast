@@ -18,6 +18,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility'
 import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import { AVATAR_PRESETS } from '../vrmAvatar.js'
 import { connectAiVtuberReader } from '../aiVtuberReader.js'
+import { loadSession } from '../auth.js'
 
 const CONFIG_KEY = 'broadcast.aiVtuberPreset'
 // Bulbul v4 Flash needs persona speaker IDs (<name>_<language>_<style>).
@@ -78,6 +79,7 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
 
   const selectedAvatar = AVATAR_PRESETS.find((p) => p.id === config.avatarId)
   const selectedVoice = VOICES.find((v) => v.id === config.voiceId) || VOICES[0]
+  const signedInEmail = loadSession()?.email || ''
 
   const start = async () => {
     if (starting || running) return
@@ -158,6 +160,12 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
           aloud. Replies are not posted to chat. A live stream is not required; when you are
           not live, the reader uses your latest broadcast chat.
         </Typography>
+        {signedInEmail && (
+          <Typography sx={{ fontSize: 10.5, color: 'rgba(255,255,255,0.55)' }}>
+            YouTube account: {signedInEmail} — same Google account as your studio sign-in. Google
+            only asks for read-only YouTube access the first time.
+          </Typography>
+        )}
         <Typography sx={{ fontSize: 10, color: 'rgba(255,255,255,0.45)' }}>
           The voice goes through the audio mixer. Turn on Monitor in the Audio mixer to hear it
           in your speakers.

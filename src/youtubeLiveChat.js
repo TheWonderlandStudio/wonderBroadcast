@@ -16,6 +16,27 @@ async function youtubeRequest(path, params, accessToken, signal) {
   return data
 }
 
+// 403 reasons that describe the chat state or API limits, not a missing or
+// expired Google login. These must never tell the user to sign in again.
+const CHAT_STATE_REASONS = new Set([
+  'liveChatEnded',
+  'liveChatDisabled',
+  'liveChatNotFound',
+  'rateLimitExceeded',
+  'quotaExceeded',
+  'forbidden',
+  'pageTokenInvalid',
+])
+
+export function isYouTubeAuthError(error) {
+  if (!error) return false
+  if (error.status === 401) return true
+  if (error.status !== 403) return false
+  const reason = String(error.reason || '')
+  if (!reason) return true
+  return !CHAT_STATE_REASONS.has(reason)
+}
+
 export async function findActiveChat(accessToken, { liveOnly = false, signal } = {}) {
   const params = new URLSearchParams({
     part: 'snippet',

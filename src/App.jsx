@@ -104,10 +104,11 @@ import {
 
 const MIN_HEIGHT = 80
 const DEFAULT_HEIGHT = 300
-const TOP_PANEL_COUNT = 3
-const TOP_PANEL_WEIGHTS = [1, 2, 1]
+const TOP_PANEL_COUNT = 4
 const BOTTOM_PANEL_COUNT = 4
 const MIN_PANEL_WIDTH = 48
+const TRANSITION_TYPES = ['cut', 'fade', 'slide', 'dip', 'wipe']
+const TRANSITION_DURATIONS = [150, 300, 500, 1000, 2000]
 const SELECTED_BG = '#3b5875'
 
 const tileSx = {
@@ -166,6 +167,8 @@ function SceneGrid({
   onDelete,
   active,
   onActivate,
+  studioMode = false,
+  programId = null,
 }) {
   const [menu, setMenu] = useState(null)
   const menuRef = useRef(null)
@@ -271,7 +274,44 @@ function SceneGrid({
                 ...(selectedId === scene.id && selectedSx),
               }}
             >
-              {scene.name}
+              <Box
+                component="span"
+                sx={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 0.25,
+                  minWidth: 0,
+                  maxWidth: '100%',
+                }}
+              >
+                <Box
+                  component="span"
+                  sx={{
+                    maxWidth: '100%',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {scene.name}
+                </Box>
+                {studioMode && (programId === scene.id || selectedId === scene.id) && (
+                  <Box
+                    component="span"
+                    sx={{
+                      fontSize: 7.5,
+                      fontWeight: 700,
+                      letterSpacing: 0.6,
+                      lineHeight: 1,
+                      color: programId === scene.id ? '#90caf9' : 'rgba(255, 255, 255, 0.55)',
+                    }}
+                  >
+                    {programId === scene.id ? 'LIVE' : 'PREVIEW'}
+                  </Box>
+                )}
+              </Box>
             </Box>
           </Hint>
         ))}
@@ -4390,7 +4430,7 @@ const isMediaSource = (s) =>
 
 const getPreviewMediaEl = (sourceId) =>
   document.querySelector(
-    `[data-preview-source="${sourceId}"] video, [data-preview-source="${sourceId}"] audio`,
+    `[data-preview="program"] [data-preview-source="${sourceId}"] video, [data-preview="program"] [data-preview-source="${sourceId}"] audio, [data-preview-source="${sourceId}"] video, [data-preview-source="${sourceId}"] audio`,
   )
 
 const formatMediaTime = (seconds) => {
@@ -4455,6 +4495,8 @@ function PreviewSource({
   onCancelEdit,
   onLiveEdit,
   onUpdateSource,
+  silent = false,
+  runCaptions = true,
 }) {
   const onUpdateSourceRef = useRef(onUpdateSource)
   useEffect(() => {
@@ -4467,7 +4509,7 @@ function PreviewSource({
 
   useEffect(() => {
     if (source.type !== 'captions') return
-    if (!source.apiKey) return
+    if (!source.apiKey || !runCaptions) return
     const controller = startSarvamCaptions({
       apiKey: source.apiKey,
       language: source.language || 'auto',
@@ -4483,7 +4525,7 @@ function PreviewSource({
     return () => {
       controller.stop()
     }
-  }, [source.type, source.apiKey, source.language, source.captionWindow])
+  }, [source.type, source.apiKey, source.language, source.captionWindow, runCaptions])
   const videoRef = useRef(null)
 
   useEffect(() => {
@@ -4536,7 +4578,7 @@ function PreviewSource({
   const rotateOffset = 24 / scale
 
   const mediaLoop = source.loop !== false
-  const mediaMuted = source.muted === true
+  const mediaMuted = source.muted === true || silent === true
   const mediaControls = source.controls === true
   const mediaAutoplay = source.autoplay !== false
   const mediaVolume = typeof source.volume === 'number' ? source.volume : 1
@@ -5054,6 +5096,12 @@ function Preview({
   onUpdateSource,
   onMoveSource,
   onRemoveSource,
+  role = '',
+  readOnly = false,
+  silent = false,
+  runCaptions = true,
+  transitionFromScene = null,
+  transition = null,
 }) {
   const ref = useRef(null)
   const canvasRef = useRef(null)
@@ -5514,16 +5562,95 @@ function Preview({
     }
   }
 
+  const renderSourceList = (list, options = {}) => {
+    const {
+      layerSilent = false,
+      layerRunCaptions = true,
+      interactive = !readOnly,
+    } = options
+    return (list || []).map((source, index) => {
+      if (source.visible === false) return null
+      const selected = interactive && selectedId === source.id
+      return (
+        <PreviewSource
+          key={source.id}
+          source={
+            interactive && editingTextId === source.id && draftTransform
+              ? { ...source, transform: draftTransform }
+              : source
+          }
+          canvas={canvas}
+          scale={scale}
+          selected={selected}
+          zIndex={(list || []).length - index}
+          onPointerDown={interactive ? (e) => beginMove(e, source) : undefined}
+          onResizeStart={interactive ? beginResize : undefined}
+          onRotateStart={interactive ? beginRotate : undefined}
+          onContextMenu={
+            interactive ? (e) => openMenu(e, source) : (e) => e.preventDefault()
+          }
+          editing={interactive && editingTextId === source.id}
+          onStartEdit={
+            interactive
+              ? (id) => {
+                  onSelect(id)
+                  setDraftTransform(null)
+                  setEditingTextId(id)
+                }
+              : () => {}
+          }
+          onLiveEdit={
+            interactive
+              ? (text) => {
+                  if (!text.trim()) return
+                  const target = scene.sources.find((s) => s.id === source.id) || source
+                  const fit = fitTextLayer(target, text, canvas)
+                  setDraftTransform(fit.transform)
+                }
+              : undefined
+          }
+          onCommitText={
+            interactive
+              ? (text) => {
+                  const target = scene.sources.find((s) => s.id === source.id) || source
+                  const nextText = text.trim() ? text : target.text || ''
+                  const fit = fitTextLayer(target, nextText, canvas)
+                  onUpdateSource(scene.id, source.id, {
+                    text: nextText,
+                    autoSize: fit.autoSize,
+                    transform: fit.transform,
+                  })
+                  setDraftTransform(null)
+                  setEditingTextId(null)
+                }
+              : undefined
+          }
+          onCancelEdit={
+            interactive
+              ? () => {
+                  setDraftTransform(null)
+                  setEditingTextId(null)
+                }
+              : undefined
+          }
+          onUpdateSource={(patch) => onUpdateSource(scene.id, source.id, patch)}
+          silent={layerSilent}
+          runCaptions={layerRunCaptions}
+        />
+      )
+    })
+  }
+
   return (
     <>
     <Box
       ref={ref}
-      data-preview=""
+      data-preview={role}
       data-tour="preview"
-      onDragEnter={handleFileDragEnter}
-      onDragOver={handleFileDragOver}
-      onDragLeave={handleFileDragLeave}
-      onDrop={handleFileDrop}
+      onDragEnter={readOnly ? undefined : handleFileDragEnter}
+      onDragOver={readOnly ? undefined : handleFileDragOver}
+      onDragLeave={readOnly ? undefined : handleFileDragLeave}
+      onDrop={readOnly ? undefined : handleFileDrop}
       sx={{
         position: 'relative',
         width: '100%',
@@ -5588,7 +5715,7 @@ function Preview({
           ref={canvasRef}
           data-preview-canvas=""
           onPointerDown={(e) => {
-            if (e.button === 0) onSelect(null)
+            if (!readOnly && e.button === 0) onSelect(null)
           }}
           sx={{
             position: 'relative',
@@ -5601,6 +5728,15 @@ function Preview({
             boxShadow: '0 0 0 1px rgba(255, 255, 255, 0.12)',
           }}
         >
+          {transitionFromScene && transition && (
+            <style>{`
+              @keyframes wbFadeIn { from { opacity: 0 } to { opacity: 1 } }
+              @keyframes wbSlideIn { from { transform: translateX(100%) } to { transform: translateX(0) } }
+              @keyframes wbDipOut { 0% { opacity: 1 } 50% { opacity: 0 } 100% { opacity: 0 } }
+              @keyframes wbDipIn { 0% { opacity: 0 } 50% { opacity: 0 } 100% { opacity: 1 } }
+              @keyframes wbWipeIn { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) } }
+            `}</style>
+          )}
           <Box
             sx={{
               position: 'absolute',
@@ -5612,55 +5748,47 @@ function Preview({
               transformOrigin: 'top left',
             }}
           >
-            {sources.map((source, index) => {
-              if (source.visible === false) return null
-              const selected = selectedId === source.id
-              return (
-                <PreviewSource
-                  key={source.id}
-                  source={editingTextId === source.id && draftTransform ? { ...source, transform: draftTransform } : source}
-                  canvas={canvas}
-                  scale={scale}
-                  selected={selected}
-                  zIndex={sources.length - index}
-                  onPointerDown={(e) => beginMove(e, source)}
-                  onResizeStart={beginResize}
-                  onRotateStart={beginRotate}
-                  onContextMenu={(e) => openMenu(e, source)}
-                  editing={editingTextId === source.id}
-                  onStartEdit={(id) => {
-                    onSelect(id)
-                    setDraftTransform(null)
-                    setEditingTextId(id)
-                  }}
-                  onLiveEdit={(text) => {
-                    if (!text.trim()) return
-                    const target = scene.sources.find((s) => s.id === source.id) || source
-                    const fit = fitTextLayer(target, text, canvas)
-                    setDraftTransform(fit.transform)
-                  }}
-                  onCommitText={(text) => {
-                    const target = scene.sources.find((s) => s.id === source.id) || source
-                    const nextText = text.trim() ? text : target.text || ''
-                    const fit = fitTextLayer(target, nextText, canvas)
-                    onUpdateSource(scene.id, source.id, {
-                      text: nextText,
-                      autoSize: fit.autoSize,
-                      transform: fit.transform,
-                    })
-                    setDraftTransform(null)
-                    setEditingTextId(null)
-                  }}
-                  onCancelEdit={() => {
-                    setDraftTransform(null)
-                    setEditingTextId(null)
-                  }}
-                  onUpdateSource={(patch) => onUpdateSource(scene.id, source.id, patch)}
-                />
-              )
-            })}
+            {transitionFromScene && transition && (
+              <Box
+                data-transition-from=""
+                sx={{
+                  position: 'absolute',
+                  inset: 0,
+                  ...(transition.type === 'dip'
+                    ? { animation: `wbDipOut ${transition.duration}ms linear forwards` }
+                    : {}),
+                }}
+              >
+                {renderSourceList(transitionFromScene.sources, {
+                  layerSilent: true,
+                  layerRunCaptions: false,
+                  interactive: false,
+                })}
+              </Box>
+            )}
+            <Box
+              sx={{
+                position: 'absolute',
+                inset: 0,
+                ...(transitionFromScene && transition
+                  ? transition.type === 'slide'
+                    ? { animation: `wbSlideIn ${transition.duration}ms ease-out forwards` }
+                    : transition.type === 'wipe'
+                      ? { animation: `wbWipeIn ${transition.duration}ms linear forwards` }
+                      : transition.type === 'dip'
+                        ? { animation: `wbDipIn ${transition.duration}ms linear forwards` }
+                        : { animation: `wbFadeIn ${transition.duration}ms linear forwards` }
+                  : {}),
+              }}
+            >
+              {renderSourceList(sources, {
+                layerSilent: silent,
+                layerRunCaptions: runCaptions,
+                interactive: !readOnly,
+              })}
+            </Box>
           </Box>
-          {sources.length === 0 && (
+          {!transitionFromScene && sources.length === 0 && (
             <Box
               sx={{
                 position: 'absolute',
@@ -5954,21 +6082,42 @@ function Parts({
   panelBg = '#000000',
   activeIndex = null,
   onMobilePanelChange,
+  hidden = [],
 }) {
   const panelName = (i) => names?.[i] || `${label} ${i + 1}`
   const panels = [firstPanel, secondPanel, thirdPanel, fourthPanel].slice(0, count)
+  const hiddenKey = panels.map((_, i) => (hidden[i] ? '1' : '0')).join('')
+  const weightsKey = (weights || Array(count).fill(1)).join(',')
   const [widths, setWidths] = useState(() => {
     const w = weights || Array(count).fill(1)
-    const sum = w.reduce((a, b) => a + b, 0)
-    return w.map((x) => x / sum)
+    const effective = w.map((x, i) => (hidden[i] ? 0 : x))
+    const sum = effective.reduce((a, b) => a + b, 0) || 1
+    return effective.map((x) => x / sum)
   })
   const [mobileIndex, setMobileIndex] = useState(activeIndex ?? 0)
   const drag = useRef(null)
   const ref = useRef(null)
 
   useEffect(() => {
+    const w = weights || Array(count).fill(1)
+    const effective = w.map((x, i) => (hidden[i] ? 0 : x))
+    const sum = effective.reduce((a, b) => a + b, 0) || 1
+    setWidths(effective.map((x) => x / sum))
+  }, [count, weightsKey, hiddenKey])
+
+  useEffect(() => {
     if (activeIndex != null) setMobileIndex(activeIndex)
   }, [activeIndex])
+
+  useEffect(() => {
+    if (hidden[mobileIndex]) {
+      const first = panels.findIndex((_, i) => !hidden[i])
+      if (first >= 0) setMobileIndex(first)
+    }
+  }, [hiddenKey, count])
+
+  const firstVisible = widths.findIndex((_, i) => !hidden[i])
+  const lastVisible = widths.reduce((acc, _, i) => (!hidden[i] ? i : acc), -1)
 
   const selectMobilePanel = (index) => {
     setMobileIndex(index)
@@ -6034,6 +6183,7 @@ function Parts({
         }}
       >
         {panels.map((_, i) => {
+          if (hidden[i]) return null
           const selected = mobileIndex === i
           return (
             <Box
@@ -6078,7 +6228,9 @@ function Parts({
           overflow: 'hidden',
         }}
       >
-        {widths.map((w, i) => (
+        {widths.map((w, i) => {
+          if (hidden[i]) return null
+          return (
           <Fragment key={i}>
             <Box
               id={`${label.replace(/\s+/g, '-')}-panel-${i}`}
@@ -6092,8 +6244,8 @@ function Parts({
                 flex: { xs: '1 1 auto', md: `${w} 1 0` },
                 minWidth: 0,
                 my: { xs: 0, md: 1 },
-                ml: { xs: 0, md: i === 0 ? 1 : 0.25 },
-                mr: { xs: 0, md: i === count - 1 ? 1 : 0.25 },
+                ml: { xs: 0, md: i === firstVisible ? 1 : 0.25 },
+                mr: { xs: 0, md: i === lastVisible ? 1 : 0.25 },
                 bgcolor: panelBg,
                 border: { xs: 0, md: 1 },
                 borderColor: {
@@ -6109,7 +6261,7 @@ function Parts({
             >
               {panels[i]}
             </Box>
-            {i < count - 1 && (
+            {i < count - 1 && !hidden[i + 1] && (
               <Hint title={`Drag to resize ${panelName(i)} and ${panelName(i + 1)} panels`}>
                 <Box
                   role="separator"
@@ -6142,7 +6294,8 @@ function Parts({
               </Hint>
             )}
           </Fragment>
-        ))}
+          )
+        })}
       </Box>
     </Box>
   )
@@ -6196,7 +6349,7 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   const audioContextRef = useRef(null)
   const rafRef = useRef(null)
   const streamsRef = useRef([])
-  const connectedMediaRef = useRef(new Set())
+  const mediaNodesRef = useRef(new Map())
   const streamNodesRef = useRef(new Map())
   const sourceNodesRef = useRef(new Map())
   const levelBuffersRef = useRef(new WeakMap())
@@ -6321,22 +6474,59 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
     const mainGain = mainGainRef.current
     if (!ctx || !mainGain) return
     // Media elements (video/audio files) are routed through Web Audio so
-    // their sound goes to the stream/recording bus. The element itself keeps
-    // applying its volume/mute state.
-    const sourceEls = Array.from(document.querySelectorAll('[data-preview] [data-preview-source]'))
+    // their sound goes to the stream/recording bus. Only the program preview
+    // is connected; the studio-mode preview panel stays silent.
+    const previewRoot =
+      document.querySelector('[data-preview="program"]') || document.querySelector('[data-preview]')
+    const sourceEls = previewRoot
+      ? Array.from(previewRoot.querySelectorAll('[data-preview-source]'))
+      : []
+    const activeMediaEls = new Set()
     sourceEls.forEach((sourceEl) => {
+      // The outgoing scene during a transition is visual only.
+      if (sourceEl.closest('[data-transition-from]')) return
       const sourceId = Number(sourceEl.getAttribute('data-preview-source'))
       const el = sourceEl.querySelector('video, audio')
-      if (!el || el.srcObject || connectedMediaRef.current.has(el)) return
+      if (!el || el.srcObject) return
+      activeMediaEls.add(el)
+      const existing = mediaNodesRef.current.get(el)
+      if (existing) {
+        if (existing.connected && existing.sourceId === sourceId) return
+        try {
+          existing.node.disconnect()
+        } catch (e) {}
+        try {
+          const chain = ensureSourceChain(ctx, sourceId, mainGain, 'media')
+          existing.node.connect(chain.gain)
+          existing.sourceId = sourceId
+          existing.connected = true
+        } catch (e) {}
+        return
+      }
       try {
         const node = ctx.createMediaElementSource(el)
         const chain = ensureSourceChain(ctx, sourceId, mainGain, 'media')
         node.connect(chain.gain)
-        connectedMediaRef.current.add(el)
+        mediaNodesRef.current.set(el, { node, sourceId, connected: true })
       } catch (e) {
         // Element already connected or blocked by CORS; leave it as-is.
       }
     })
+    for (const [el, entry] of mediaNodesRef.current) {
+      if (activeMediaEls.has(el)) continue
+      if (entry.connected) {
+        try {
+          entry.node.disconnect()
+        } catch (e) {}
+        entry.connected = false
+      }
+      if (!el.isConnected) {
+        mediaNodesRef.current.delete(el)
+        try {
+          el.pause()
+        } catch (e) {}
+      }
+    }
     // Capture audio from live MediaStream sources (screen/window/camera/mic
     // capture, guest voice, AI VTuber). Track changes are tracked by key so a
     // stream that gains an audio track later is connected as well.
@@ -6561,7 +6751,12 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
       rafRef.current = null
       streamsRef.current.forEach((s) => s.getTracks().forEach((t) => t.stop()))
       streamsRef.current = []
-      connectedMediaRef.current.clear()
+      for (const entry of mediaNodesRef.current.values()) {
+        try {
+          entry.node.disconnect()
+        } catch (e) {}
+      }
+      mediaNodesRef.current.clear()
       for (const entry of streamNodesRef.current.values()) {
         try {
           entry.node.disconnect()
@@ -7281,7 +7476,14 @@ const InfoRow = ({ label, value }) => (
   </Box>
 )
 
-function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStreamStarted = null }) {
+function ControlsPanel({
+  scene = null,
+  canvas = null,
+  audioStream = null,
+  onStreamStarted = null,
+  getTransition = null,
+  onStreamingChange = null,
+}) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
   const recordingRef = useRef(null)
@@ -7290,6 +7492,20 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
   useEffect(() => {
     sceneRef.current = scene
   }, [scene])
+  const getTransitionRef = useRef(getTransition)
+  useEffect(() => {
+    getTransitionRef.current = getTransition
+  }, [getTransition])
+  const onStreamingChangeRef = useRef(onStreamingChange)
+  useEffect(() => {
+    onStreamingChangeRef.current = onStreamingChange
+  }, [onStreamingChange])
+  useEffect(() => {
+    onStreamingChangeRef.current?.(streaming)
+  }, [streaming])
+  useEffect(() => () => {
+    onStreamingChangeRef.current?.(false)
+  }, [])
   const audioStreamRef = useRef(audioStream)
   useEffect(() => {
     audioStreamRef.current = audioStream
@@ -7410,6 +7626,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
         canvas: canvas || { width: 1280, height: 720, bg: '#000000' },
         getScene: () => sceneRef.current,
         getAudioStream: () => audioStreamRef.current,
+        getTransition: () => getTransitionRef.current?.(),
       })
       preview.users = 0
       previewStreamRef.current = preview
@@ -8033,6 +8250,159 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
   )
 }
 
+function ProgramPanel({
+  scene,
+  fromScene,
+  transition,
+  canvas,
+  onUpdateSource,
+  runCaptions,
+  transitionType,
+  transitionDuration,
+  onTransitionTypeChange,
+  onTransitionDurationChange,
+  onTake,
+  canTake,
+}) {
+  const busy = Boolean(transition)
+  return (
+    <Box
+      sx={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      <Box
+        sx={{
+          position: 'absolute',
+          top: 8,
+          left: 8,
+          zIndex: 6,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.75,
+          px: 1,
+          py: 0.4,
+          borderRadius: 1,
+          bgcolor: 'rgba(12, 12, 12, 0.8)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          pointerEvents: 'none',
+        }}
+      >
+        <Box
+          component="span"
+          sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: '#90caf9' }}
+        />
+        <Typography
+          component="span"
+          sx={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.8, color: '#e0e0e0', lineHeight: 1 }}
+        >
+          PROGRAM
+        </Typography>
+      </Box>
+      <Box sx={{ flex: 1, minHeight: 0, position: 'relative' }}>
+        <Preview
+          scene={scene}
+          canvas={canvas}
+          selectedId={null}
+          onSelect={() => {}}
+          onAddSource={() => {}}
+          onUpdateSource={onUpdateSource}
+          onMoveSource={() => {}}
+          onRemoveSource={() => {}}
+          role="program"
+          readOnly
+          silent={false}
+          runCaptions={runCaptions}
+          transitionFromScene={fromScene}
+          transition={transition}
+        />
+      </Box>
+      <Box
+        sx={{
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.75,
+          px: 1,
+          py: 0.75,
+          bgcolor: '#101010',
+          borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+          flexWrap: 'wrap',
+        }}
+      >
+        <Select
+          size="small"
+          value={transitionType}
+          onChange={(e) => onTransitionTypeChange(e.target.value)}
+          inputProps={{ 'aria-label': 'Transition type' }}
+          sx={{
+            fontSize: 11,
+            height: 28,
+            minWidth: 92,
+            color: '#e0e0e0',
+            '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.16)' },
+            '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
+          }}
+        >
+          <MenuItem value="cut" sx={{ fontSize: 12 }}>Cut</MenuItem>
+          <MenuItem value="fade" sx={{ fontSize: 12 }}>Fade</MenuItem>
+          <MenuItem value="slide" sx={{ fontSize: 12 }}>Slide</MenuItem>
+          <MenuItem value="dip" sx={{ fontSize: 12 }}>Dip to Black</MenuItem>
+          <MenuItem value="wipe" sx={{ fontSize: 12 }}>Wipe</MenuItem>
+        </Select>
+        <Select
+          size="small"
+          value={transitionDuration}
+          onChange={(e) => onTransitionDurationChange(Number(e.target.value))}
+          disabled={transitionType === 'cut'}
+          inputProps={{ 'aria-label': 'Transition duration' }}
+          sx={{
+            fontSize: 11,
+            height: 28,
+            minWidth: 74,
+            color: '#e0e0e0',
+            '.MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.16)' },
+            '& .MuiSvgIcon-root': { color: 'rgba(255,255,255,0.6)' },
+          }}
+        >
+          {TRANSITION_DURATIONS.map((value) => (
+            <MenuItem key={value} value={value} sx={{ fontSize: 12 }}>
+              {`${value / 1000}s`}
+            </MenuItem>
+          ))}
+        </Select>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={!canTake || busy}
+          onClick={onTake}
+          sx={{
+            ml: 'auto',
+            textTransform: 'none',
+            fontWeight: 700,
+            fontSize: 11.5,
+            height: 28,
+            px: 1.5,
+            borderRadius: 1,
+            bgcolor: '#90caf9',
+            color: '#0c0c0c',
+            boxShadow: 'none',
+            '&:hover': { bgcolor: '#b3d9fb', boxShadow: 'none' },
+            '&.Mui-disabled': { bgcolor: 'rgba(144, 202, 249, 0.25)', color: 'rgba(12, 12, 12, 0.6)' },
+          }}
+        >
+          {busy ? 'Transitioning...' : 'Transition'}
+        </Button>
+      </Box>
+    </Box>
+  )
+}
+
 export default function App() {
   // The desktop app opens straight into sign-in / the studio; the marketing
   // landing page is only for the web version.
@@ -8142,6 +8512,38 @@ function BroadcastApp({ session, onSignOut }) {
   const nextSceneId = useRef(initialWorkspace?.nextSceneId || 3)
   const nextSourceId = useRef(initialWorkspace?.nextSourceId || 1)
   const [selectedSceneId, setSelectedSceneId] = useState(() => initialWorkspace?.selectedSceneId ?? 1)
+  const [studioMode, setStudioMode] = useState(() => {
+    try {
+      return localStorage.getItem('broadcast.studioMode') === '1'
+    } catch (e) {
+      return false
+    }
+  })
+  const [programSceneId, setProgramSceneId] = useState(() => initialWorkspace?.selectedSceneId ?? 1)
+  const programSceneIdRef = useRef(programSceneId)
+  programSceneIdRef.current = programSceneId
+  const [panelsHidden, setPanelsHidden] = useState(false)
+  const [streaming, setStreaming] = useState(false)
+  const pendingChatTourRef = useRef(false)
+  const [transitionType, setTransitionType] = useState(() => {
+    try {
+      const value = localStorage.getItem('broadcast.transitionType')
+      return TRANSITION_TYPES.includes(value) ? value : 'fade'
+    } catch (e) {
+      return 'fade'
+    }
+  })
+  const [transitionDuration, setTransitionDuration] = useState(() => {
+    try {
+      const value = Number(localStorage.getItem('broadcast.transitionDuration'))
+      return TRANSITION_DURATIONS.includes(value) ? value : 300
+    } catch (e) {
+      return 300
+    }
+  })
+  const [transition, setTransition] = useState(null)
+  const transitionRef = useRef(null)
+  const transitionTimerRef = useRef(null)
   const [canvas, setCanvas] = useState(() => initialWorkspace?.canvas || DEFAULT_CANVAS)
   const [restoreItems, setRestoreItems] = useState(() => collectRestoreItems(initialWorkspace?.scenes))
   const [restoreDismissed, setRestoreDismissed] = useState(false)
@@ -8166,6 +8568,107 @@ function BroadcastApp({ session, onSignOut }) {
   const selectedSceneIdRef = useRef(selectedSceneId)
   selectedSceneIdRef.current = selectedSceneId
   const canvasRef = useRef(canvas)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('broadcast.studioMode', studioMode ? '1' : '0')
+    } catch (e) {}
+  }, [studioMode])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('broadcast.transitionType', transitionType)
+    } catch (e) {}
+  }, [transitionType])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('broadcast.transitionDuration', String(transitionDuration))
+    } catch (e) {}
+  }, [transitionDuration])
+
+  const clearTransition = () => {
+    if (transitionTimerRef.current) {
+      clearTimeout(transitionTimerRef.current)
+      transitionTimerRef.current = null
+    }
+    transitionRef.current = null
+    setTransition(null)
+  }
+
+  useEffect(
+    () => () => {
+      if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!studioMode) {
+      programSceneIdRef.current = selectedSceneId
+      setProgramSceneId(selectedSceneId)
+      clearTransition()
+    }
+  }, [studioMode, selectedSceneId])
+
+  const toggleStudioMode = () => {
+    const next = !studioMode
+    if (next) {
+      programSceneIdRef.current = selectedSceneIdRef.current
+      setProgramSceneId(selectedSceneIdRef.current)
+    } else {
+      const liveId = programSceneIdRef.current
+      if (liveId != null) {
+        selectedSceneIdRef.current = liveId
+        setSelectedSceneId(liveId)
+      }
+    }
+    clearTransition()
+    setStudioMode(next)
+  }
+
+  const startTransition = () => {
+    if (!studioMode) return
+    const toId = selectedSceneIdRef.current
+    const fromId = programSceneIdRef.current
+    if (toId == null || fromId == null || toId === fromId) return
+    if (transitionRef.current) return
+    const type = transitionType
+    const duration = type === 'cut' ? 0 : Math.max(0, Number(transitionDuration) || 0)
+    if (type === 'cut' || duration <= 0) {
+      programSceneIdRef.current = toId
+      setProgramSceneId(toId)
+      return
+    }
+    const next = {
+      fromSceneId: fromId,
+      toSceneId: toId,
+      type,
+      duration,
+      startedAt: performance.now(),
+    }
+    transitionRef.current = next
+    setTransition(next)
+    programSceneIdRef.current = toId
+    setProgramSceneId(toId)
+    if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current)
+    transitionTimerRef.current = setTimeout(() => {
+      transitionTimerRef.current = null
+      transitionRef.current = null
+      setTransition(null)
+    }, duration + 80)
+  }
+
+  const getTransition = () => {
+    const t = transitionRef.current
+    if (!t) return null
+    const progress = Math.min(1, Math.max(0, (performance.now() - t.startedAt) / t.duration))
+    if (progress >= 1) return null
+    const fromScene = scenesRef.current.find((s) => s.id === t.fromSceneId)
+    const toScene = scenesRef.current.find((s) => s.id === t.toSceneId)
+    if (!fromScene || !toScene) return null
+    return { fromScene, toScene, type: t.type, progress }
+  }
 
   const snapshot = () => ({
     scenes: scenesRef.current,
@@ -8299,6 +8802,13 @@ function BroadcastApp({ session, onSignOut }) {
   }
 
   useEffect(() => {
+    if (!streaming || panelsHidden || !pendingChatTourRef.current) return undefined
+    pendingChatTourRef.current = false
+    const timer = setTimeout(() => openChatTour(), 200)
+    return () => clearTimeout(timer)
+  }, [streaming, panelsHidden])
+
+  useEffect(() => {
     setSelectedSourceId(null)
   }, [selectedSceneId])
 
@@ -8319,11 +8829,19 @@ function BroadcastApp({ session, onSignOut }) {
   const deleteScene = (id) => {
     const target = scenesRef.current.find((scene) => scene.id === id)
     if (!target) return
-    commitScenes(scenesRef.current.filter((scene) => scene.id !== id))
+    const remaining = scenesRef.current.filter((scene) => scene.id !== id)
+    commitScenes(remaining)
     target.sources.forEach(releaseSource)
     if (selectedSceneIdRef.current === id) {
       selectedSceneIdRef.current = null
       setSelectedSceneId(null)
+    }
+    if (programSceneIdRef.current === id) {
+      const fallback =
+        remaining.find((scene) => scene.id === selectedSceneIdRef.current) || remaining[0] || null
+      programSceneIdRef.current = fallback?.id ?? null
+      setProgramSceneId(fallback?.id ?? null)
+      clearTransition()
     }
   }
 
@@ -9374,6 +9892,31 @@ function BroadcastApp({ session, onSignOut }) {
   }
 
   const selectedScene = scenes.find((s) => s.id === selectedSceneId) || null
+  const programScene = studioMode
+    ? scenes.find((s) => s.id === programSceneId) || selectedScene || scenes[0] || null
+    : selectedScene
+  const transitionFromScene = transition
+    ? scenes.find((s) => s.id === transition.fromSceneId) || null
+    : null
+  const programRunCaptions = !studioMode || selectedSceneId !== programScene?.id
+  const canTake =
+    studioMode &&
+    selectedSceneId != null &&
+    programSceneId != null &&
+    selectedSceneId !== programSceneId &&
+    !transition
+  const topWeights = [
+    panelsHidden ? 0 : 1,
+    studioMode ? 1 : 1.4,
+    studioMode ? 1 : panelsHidden || !streaming ? 0 : 1,
+    studioMode && !panelsHidden && streaming ? 1 : 0,
+  ]
+  const topHidden = [
+    panelsHidden,
+    false,
+    studioMode ? false : panelsHidden || !streaming,
+    !studioMode || panelsHidden || !streaming,
+  ]
 
   const handlePointerDown = (e) => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -9412,6 +9955,10 @@ function BroadcastApp({ session, onSignOut }) {
         }}
         session={session}
         onSignOut={onSignOut}
+        studioMode={studioMode}
+        onToggleStudioMode={toggleStudioMode}
+        panelsHidden={panelsHidden}
+        onTogglePanels={() => setPanelsHidden((value) => !value)}
       />
       <Snackbar
         open={Boolean(historyNotice)}
@@ -9440,8 +9987,9 @@ function BroadcastApp({ session, onSignOut }) {
         <Parts
           count={TOP_PANEL_COUNT}
           label="Top part"
-          names={['Studio', 'Preview', 'Live chat']}
-          weights={TOP_PANEL_WEIGHTS}
+          names={['Studio', 'Preview', 'Program', 'Live chat']}
+          weights={topWeights}
+          hidden={topHidden}
           panelBg="#141414"
           firstPanel={
             <PresetsPanel
@@ -9469,21 +10017,78 @@ function BroadcastApp({ session, onSignOut }) {
             />
           }
           secondPanel={
-            <Preview
-              scene={selectedScene}
-              canvas={canvas}
-              selectedId={selectedSourceId}
-              onSelect={(id) => {
-                setSelectedSourceId(id)
-                if (id != null) setActivePanel('sources')
-              }}
-              onAddSource={addSource}
-              onUpdateSource={updateSource}
-              onMoveSource={moveSource}
-              onRemoveSource={removeSource}
-            />
+            <Box sx={{ position: 'relative', width: '100%', height: '100%', minHeight: 0 }}>
+              {studioMode && (
+                <Box
+                  sx={{
+                    position: 'absolute',
+                    top: 8,
+                    left: 8,
+                    zIndex: 6,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.75,
+                    px: 1,
+                    py: 0.4,
+                    borderRadius: 1,
+                    bgcolor: 'rgba(12, 12, 12, 0.8)',
+                    border: '1px solid rgba(255, 255, 255, 0.12)',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <Typography
+                    component="span"
+                    sx={{
+                      fontSize: 10,
+                      fontWeight: 700,
+                      letterSpacing: 0.8,
+                      color: '#e0e0e0',
+                      lineHeight: 1,
+                    }}
+                  >
+                    PREVIEW
+                  </Typography>
+                </Box>
+              )}
+              <Preview
+                scene={selectedScene}
+                canvas={canvas}
+                selectedId={selectedSourceId}
+                onSelect={(id) => {
+                  setSelectedSourceId(id)
+                  if (id != null) setActivePanel('sources')
+                }}
+                onAddSource={addSource}
+                onUpdateSource={updateSource}
+                onMoveSource={moveSource}
+                onRemoveSource={removeSource}
+                role={studioMode ? 'preview' : 'program'}
+                silent={studioMode}
+                runCaptions
+              />
+            </Box>
           }
-          thirdPanel={<LiveChatPanel />}
+          thirdPanel={
+            studioMode ? (
+              <ProgramPanel
+                scene={programScene}
+                fromScene={transitionFromScene}
+                transition={transition}
+                canvas={canvas}
+                onUpdateSource={updateSource}
+                runCaptions={programRunCaptions}
+                transitionType={transitionType}
+                transitionDuration={transitionDuration}
+                onTransitionTypeChange={setTransitionType}
+                onTransitionDurationChange={setTransitionDuration}
+                onTake={startTransition}
+                canTake={canTake}
+              />
+            ) : streaming && !panelsHidden ? (
+              <LiveChatPanel />
+            ) : null
+          }
+          fourthPanel={studioMode && streaming && !panelsHidden ? <LiveChatPanel /> : null}
         />
       </Box>
       <Hint title="Drag to resize top and bottom sections">
@@ -9501,7 +10106,7 @@ function BroadcastApp({ session, onSignOut }) {
           flexShrink: 0,
           cursor: 'ns-resize',
           touchAction: 'none',
-          display: { xs: 'none', md: 'flex' },
+          display: panelsHidden ? 'none' : { xs: 'none', md: 'flex' },
           alignItems: 'center',
           justifyContent: 'center',
           '&::before': {
@@ -9521,6 +10126,7 @@ function BroadcastApp({ session, onSignOut }) {
         component="section"
         aria-label="Bottom section"
         sx={{
+          display: panelsHidden ? 'none' : 'block',
           mx: { xs: 1, md: 2 },
           mb: { xs: 1, md: 2 },
           mt: 0,
@@ -9558,18 +10164,30 @@ function BroadcastApp({ session, onSignOut }) {
               onDelete={deleteScene}
               active={activePanel === 'scenes'}
               onActivate={() => setActivePanel('scenes')}
+              studioMode={studioMode}
+              programId={programSceneId}
             />
           }
           thirdPanel={
             <AudioMixer
-              sources={selectedScene?.sources || []}
-              sceneId={selectedSceneId}
+              sources={programScene?.sources || []}
+              sceneId={programScene?.id ?? null}
               onUpdateSource={updateSource}
               onAudioStream={setAudioStream}
             />
           }
           fourthPanel={
-            <ControlsPanel scene={selectedScene} canvas={canvas} audioStream={audioStream} onStreamStarted={openChatTour} />
+            <ControlsPanel
+              scene={programScene}
+              canvas={canvas}
+              audioStream={audioStream}
+              getTransition={getTransition}
+              onStreamingChange={setStreaming}
+              onStreamStarted={() => {
+                pendingChatTourRef.current = true
+                if (panelsHidden) setPanelsHidden(false)
+              }}
+            />
           }
           secondPanel={
             <SuperChatReader>

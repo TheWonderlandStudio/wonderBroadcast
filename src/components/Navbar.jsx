@@ -6,6 +6,9 @@ import Divider from '@mui/material/Divider'
 import IconButton from '@mui/material/IconButton'
 import UndoIcon from '@mui/icons-material/Undo'
 import RedoIcon from '@mui/icons-material/Redo'
+import SwitchVideoIcon from '@mui/icons-material/SwitchVideo'
+import VisibilityIcon from '@mui/icons-material/Visibility'
+import VisibilityOffIcon from '@mui/icons-material/VisibilityOff'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Stack from '@mui/material/Stack'
@@ -16,7 +19,20 @@ const OPTIONS = [
   { label: 'Settings', title: 'Open app settings' },
 ]
 
-export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut, canUndo, canRedo, onUndo, onRedo }) {
+export default function Navbar({
+  onOpenSettings,
+  onOpenTour,
+  session,
+  onSignOut,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  studioMode = false,
+  onToggleStudioMode,
+  panelsHidden = false,
+  onTogglePanels,
+}) {
   const [profileAnchor, setProfileAnchor] = useState(null)
 
   return (
@@ -128,6 +144,66 @@ export default function Navbar({ onOpenSettings, onOpenTour, session, onSignOut,
           Tour
         </Button>
       </Hint>
+
+      {onToggleStudioMode && (
+        <Hint title={studioMode ? 'Turn off Studio Mode' : 'Studio Mode: preview scenes before going live'}>
+          <Button
+            color="inherit"
+            size="small"
+            aria-pressed={studioMode}
+            onClick={onToggleStudioMode}
+            startIcon={<SwitchVideoIcon sx={{ fontSize: { xs: 18, md: 20 } }} />}
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              fontSize: { xs: 12, md: 14 },
+              px: { xs: 0.75, md: 1.25 },
+              py: { xs: 0.5, md: 0.75 },
+              borderRadius: 3,
+              color: studioMode ? '#90caf9' : 'rgba(255, 255, 255, 0.85)',
+              bgcolor: studioMode ? 'rgba(144, 202, 249, 0.14)' : 'transparent',
+              '&:hover': { bgcolor: studioMode ? 'rgba(144, 202, 249, 0.22)' : 'rgba(255, 255, 255, 0.1)' },
+            }}
+          >
+            <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
+              Studio Mode
+            </Box>
+          </Button>
+        </Hint>
+      )}
+
+      {onTogglePanels && (
+        <Hint title={panelsHidden ? 'Show panels' : 'Hide panels'}>
+          <Button
+            color="inherit"
+            size="small"
+            aria-pressed={panelsHidden}
+            onClick={onTogglePanels}
+            startIcon={
+              panelsHidden ? (
+                <VisibilityOffIcon sx={{ fontSize: { xs: 18, md: 20 } }} />
+              ) : (
+                <VisibilityIcon sx={{ fontSize: { xs: 18, md: 20 } }} />
+              )
+            }
+            sx={{
+              textTransform: 'none',
+              fontWeight: 600,
+              fontSize: { xs: 12, md: 14 },
+              px: { xs: 0.75, md: 1.25 },
+              py: { xs: 0.5, md: 0.75 },
+              borderRadius: 3,
+              color: panelsHidden ? '#90caf9' : 'rgba(255, 255, 255, 0.85)',
+              bgcolor: panelsHidden ? 'rgba(144, 202, 249, 0.14)' : 'transparent',
+              '&:hover': { bgcolor: panelsHidden ? 'rgba(144, 202, 249, 0.22)' : 'rgba(255, 255, 255, 0.1)' },
+            }}
+          >
+            <Box component="span" sx={{ display: { xs: 'none', md: 'inline' } }}>
+              Panels
+            </Box>
+          </Button>
+        </Hint>
+      )}
 
       <Stack direction="row" role="group" aria-label="Workspace edit history" sx={{ ml: { xs: 0, md: 0.75 } }}>
         <Hint title="Undo (Ctrl/⌘+Z)">

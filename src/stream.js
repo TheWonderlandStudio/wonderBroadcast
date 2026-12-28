@@ -158,7 +158,7 @@ function layoutSourceText(ctx, source, contentW, contentH, caches) {
   return layout
 }
 
-function drawSource(ctx, source, previewEl, caches) {
+function drawSource(ctx, source, previewEl, caches, alpha = 1) {
   const t = {
     x: 0,
     y: 0,
@@ -174,7 +174,7 @@ function drawSource(ctx, source, previewEl, caches) {
   if (contentW <= 0 || contentH <= 0 || t.width <= 0 || t.height <= 0) return
 
   ctx.save()
-  ctx.globalAlpha = Math.min(1, Math.max(0, t.opacity / 100))
+  ctx.globalAlpha = Math.min(1, Math.max(0, alpha * (t.opacity / 100)))
   ctx.translate(t.x + t.width / 2, t.y + t.height / 2)
   ctx.rotate((t.rotation * Math.PI) / 180)
   ctx.scale(t.flipH ? -1 : 1, t.flipV ? -1 : 1)
@@ -232,7 +232,7 @@ function drawContained(ctx, el, srcW, srcH, boxW, boxH) {
   ctx.drawImage(el, (boxW - width) / 2, (boxH - height) / 2, width, height)
 }
 
-export function createPreviewStream({ canvas, getScene, getAudioStream }) {
+export function createPreviewStream({ canvas, getScene, getAudioStream, getTransition }) {
   const out = document.createElement('canvas')
   const srcW = Math.max(2, Math.round(canvas?.width || 1280))
   const srcH = Math.max(2, Math.round(canvas?.height || 720))
@@ -244,6 +244,54 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   const ctx = out.getContext('2d', { alpha: false })
   const caches = { text: new Map(), elements: new Map() }
   let previewEl = null
+
+  const drawScene = (scene, alpha = 1, offsetX = 0, fillBackground = true) => {
+    if (!scene) return
+    ctx.save()
+    if (offsetX) ctx.translate(offsetX, 0)
+    if (fillBackground) {
+      ctx.globalAlpha = Math.min(1, Math.max(0, alpha))
+      ctx.fillStyle = canvas?.bg || '#000000'
+      ctx.fillRect(0, 0, srcW, srcH)
+    }
+    const list = scene.sources || []
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const s = list[i]
+      if (s.visible === false) continue
+      drawSource(ctx, s, previewEl, caches, alpha)
+    }
+    ctx.restore()
+  }
+
+  const drawTransition = ({ fromScene, toScene, type, progress }) => {
+    const p = Math.min(1, Math.max(0, Number(progress) || 0))
+    if (type === 'slide') {
+      drawScene(fromScene, 1)
+      drawScene(toScene, 1, (1 - p) * srcW)
+    } else if (type === 'wipe') {
+      drawScene(fromScene, 1)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, 0, p * srcW, srcH)
+      ctx.clip()
+      drawScene(toScene, 1)
+      ctx.restore()
+    } else if (type === 'dip') {
+      ctx.save()
+      ctx.globalAlpha = 1
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, 0, srcW, srcH)
+      ctx.restore()
+      drawScene(fromScene, Math.max(0, 1 - p * 2), 0, false)
+      drawScene(toScene, Math.max(0, p * 2 - 1), 0, false)
+    } else if (type === 'cut') {
+      drawScene(toScene, 1)
+    } else {
+      // fade (default): new scene fades in over the outgoing scene
+      drawScene(fromScene, 1)
+      drawScene(toScene, p, 0, false)
+    }
+  }
 
   // Manual frame capture keeps frames flowing while the tab/window is hidden.
   // Automatic captureStream(30) can stall when the compositor pauses, while
@@ -258,20 +306,23 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
 
   const draw = () => {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalAlpha = 1
     ctx.fillStyle = canvas?.bg || '#000000'
     ctx.fillRect(0, 0, out.width, out.height)
     if (scale !== 1) ctx.setTransform(scale, 0, 0, scale, 0, 0)
     const scene = getScene && getScene()
+    let transition = null
+    try {
+      transition = getTransition && getTransition()
+    } catch (e) {}
     if (!previewEl || !previewEl.isConnected) {
-      previewEl = document.querySelector('[data-preview]')
+      previewEl =
+        document.querySelector('[data-preview="program"]') || document.querySelector('[data-preview]')
     }
-    if (scene) {
-      const list = scene.sources || []
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const s = list[i]
-        if (s.visible === false) continue
-        drawSource(ctx, s, previewEl, caches)
-      }
+    if (transition && transition.fromScene && transition.toScene) {
+      drawTransition(transition)
+    } else if (scene) {
+      drawScene(scene, 1)
     }
     if (manualFrames) {
       try {

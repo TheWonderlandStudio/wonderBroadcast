@@ -5116,6 +5116,7 @@ function Preview({
   const [draftTransform, setDraftTransform] = useState(null)
   const [fileDropActive, setFileDropActive] = useState(false)
   const [fileDropError, setFileDropError] = useState('')
+  const [snapGuides, setSnapGuides] = useState({ x: null, y: null })
 
   useEffect(() => {
     const el = ref.current
@@ -5239,6 +5240,40 @@ function Preview({
           const dy = ny - d.start.y
           if (Math.abs(dx) >= Math.abs(dy)) ny = d.start.y
           else nx = d.start.x
+          // Magnet snap: canvas edges/center and other sources' edges/centers.
+          const threshold = 8 / (d.scale || 1)
+          const targetsX = [0, canvas.width / 2, canvas.width]
+          const targetsY = [0, canvas.height / 2, canvas.height]
+          for (const other of scene.sources || []) {
+            if (!other || other.id === d.id || other.visible === false) continue
+            const ot = { ...DEFAULT_TRANSFORM, ...(other.transform || {}) }
+            targetsX.push(ot.x, ot.x + ot.width / 2, ot.x + ot.width)
+            targetsY.push(ot.y, ot.y + ot.height / 2, ot.y + ot.height)
+          }
+          const snapAxis = (pos, size, targets) => {
+            const edges = [pos, pos + size / 2, pos + size]
+            let best = null
+            for (const edge of edges) {
+              for (const target of targets) {
+                const delta = target - edge
+                if (Math.abs(delta) <= threshold && (!best || Math.abs(delta) < Math.abs(best.delta))) {
+                  best = { delta, target }
+                }
+              }
+            }
+            return best ? { pos: pos + best.delta, guide: best.target } : { pos, guide: null }
+          }
+          const snappedX = snapAxis(nx, d.start.width, targetsX)
+          const snappedY = snapAxis(ny, d.start.height, targetsY)
+          nx = snappedX.pos
+          ny = snappedY.pos
+          setSnapGuides((prev) =>
+            prev.x === snappedX.guide && prev.y === snappedY.guide
+              ? prev
+              : { x: snappedX.guide, y: snappedY.guide },
+          )
+        } else {
+          setSnapGuides((prev) => (prev.x === null && prev.y === null ? prev : { x: null, y: null }))
         }
         d.curX = nx
         d.curY = ny
@@ -5365,6 +5400,7 @@ function Preview({
     const onUp = () => {
       dragRef.current = null
       stopDragRef.current = null
+      setSnapGuides({ x: null, y: null })
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
@@ -5787,6 +5823,36 @@ function Preview({
                 interactive: !readOnly,
               })}
             </Box>
+            {snapGuides.x != null && (
+              <Box
+                data-snap-guide="x"
+                sx={{
+                  position: 'absolute',
+                  top: 0,
+                  bottom: 0,
+                  left: snapGuides.x,
+                  width: 1 / scale,
+                  bgcolor: '#90caf9',
+                  pointerEvents: 'none',
+                  zIndex: 40,
+                }}
+              />
+            )}
+            {snapGuides.y != null && (
+              <Box
+                data-snap-guide="y"
+                sx={{
+                  position: 'absolute',
+                  left: 0,
+                  right: 0,
+                  top: snapGuides.y,
+                  height: 1 / scale,
+                  bgcolor: '#90caf9',
+                  pointerEvents: 'none',
+                  zIndex: 40,
+                }}
+              />
+            )}
           </Box>
           {!transitionFromScene && sources.length === 0 && (
             <Box
@@ -6084,6 +6150,7 @@ function Parts({
   onMobilePanelChange,
   hidden = [],
   legends = [],
+  legendActions = {},
   separatorContent = {},
 }) {
   const panelName = (i) => names?.[i] || `${label} ${i + 1}`
@@ -6264,13 +6331,17 @@ function Parts({
             >
               {legends[i] && (
                 <Box
-                  component="span"
+                  component={legendActions[i] ? 'button' : 'span'}
+                  type={legendActions[i] ? 'button' : undefined}
+                  onClick={legendActions[i] || undefined}
+                  aria-label={legendActions[i] ? `Collapse ${panelName(i)} panel` : undefined}
                   sx={{
                     position: 'absolute',
                     top: -8,
                     left: 12,
                     zIndex: 3,
                     px: 0.75,
+                    py: 0,
                     bgcolor: panelBg,
                     color: '#e0e0e0',
                     fontSize: 10,
@@ -6278,7 +6349,11 @@ function Parts({
                     letterSpacing: 0.8,
                     lineHeight: 1,
                     display: { xs: 'none', md: 'block' },
-                    pointerEvents: 'none',
+                    pointerEvents: legendActions[i] ? 'auto' : 'none',
+                    border: 0,
+                    fontFamily: 'inherit',
+                    cursor: legendActions[i] ? 'pointer' : 'default',
+                    ...(legendActions[i] ? { '&:hover': { color: '#ffffff' } } : {}),
                   }}
                 >
                   {legends[i]}
@@ -7539,8 +7614,6 @@ function ControlsPanel({
   onStreamingChange = null,
   studioMode = false,
   onToggleStudioMode = null,
-  studioPanelOpen = false,
-  onToggleStudioPanel = null,
 }) {
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
@@ -7932,24 +8005,6 @@ function ControlsPanel({
           }}
         >
           {studioMode ? 'Exit Studio Mode' : 'Studio Mode'}
-        </Button>
-      )}
-      {studioMode && onToggleStudioPanel && (
-        <Button
-          variant="contained"
-          color="inherit"
-          aria-pressed={studioPanelOpen}
-          onClick={onToggleStudioPanel}
-          sx={{
-            textTransform: 'none',
-            border: 'none',
-            boxShadow: 'none',
-            color: 'rgba(255, 255, 255, 0.85)',
-            bgcolor: 'rgba(255, 255, 255, 0.08)',
-            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.14)', boxShadow: 'none' },
-          }}
-        >
-          {studioPanelOpen ? 'Hide Studio Panel' : 'Show Studio Panel'}
         </Button>
       )}
       <Button
@@ -10119,14 +10174,89 @@ function BroadcastApp({ session, onSignOut }) {
           overflow: 'hidden',
         }}
       >
-        <Parts
-          count={TOP_PANEL_COUNT}
-          label="Top part"
-          names={['Studio', 'Preview', 'Program', 'Live chat']}
-          weights={topWeights}
-          hidden={topHidden}
-          legends={topLegends}
-          separatorContent={
+        {studioMode && !panelsHidden && !studioPanelOpen && (
+          <Box
+            component="button"
+            type="button"
+            onClick={() => setStudioPanelOpen(true)}
+            aria-label="Open Studio panel"
+            sx={{
+              display: { xs: 'flex', md: 'none' },
+              alignItems: 'center',
+              justifyContent: 'center',
+              height: 32,
+              flexShrink: 0,
+              bgcolor: '#141414',
+              color: '#e0e0e0',
+              border: 0,
+              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: 1,
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+            }}
+          >
+            STUDIO
+          </Box>
+        )}
+        <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', alignItems: 'stretch' }}>
+          {studioMode && !panelsHidden && !studioPanelOpen && (
+            <Box
+              component="button"
+              type="button"
+              onClick={() => setStudioPanelOpen(true)}
+              aria-label="Open Studio panel"
+              title="Open Studio panel"
+              sx={{
+                width: 30,
+                flexShrink: 0,
+                my: { xs: 0, md: 1 },
+                ml: { xs: 0, md: 1 },
+                mr: 0.25,
+                display: { xs: 'none', md: 'flex' },
+                alignItems: 'center',
+                justifyContent: 'center',
+                bgcolor: '#141414',
+                border: 1,
+                borderColor: 'rgba(255, 255, 255, 0.08)',
+                borderRadius: 4,
+                color: '#e0e0e0',
+                cursor: 'pointer',
+                font: 'inherit',
+                p: 0,
+                '&:hover': {
+                  borderColor: 'rgba(255, 255, 255, 0.25)',
+                  bgcolor: '#1a1a1a',
+                  color: '#ffffff',
+                },
+              }}
+            >
+              <Box
+                component="span"
+                sx={{
+                  writingMode: 'vertical-rl',
+                  transform: 'rotate(180deg)',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: 1.2,
+                  lineHeight: 1,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                STUDIO
+              </Box>
+            </Box>
+          )}
+          <Parts
+            count={TOP_PANEL_COUNT}
+            label="Top part"
+            names={['Studio', 'Preview', 'Program', 'Live chat']}
+            weights={topWeights}
+            hidden={topHidden}
+            legends={topLegends}
+            legendActions={studioMode && studioPanelOpen ? { 0: () => setStudioPanelOpen(false) } : {}}
+            separatorContent={
             studioMode
               ? {
                   1: (
@@ -10209,7 +10339,8 @@ function BroadcastApp({ session, onSignOut }) {
             ) : null
           }
           fourthPanel={studioMode && streaming && !panelsHidden ? <LiveChatPanel /> : null}
-        />
+          />
+        </Box>
       </Box>
       <Hint title="Drag to resize top and bottom sections">
       <Box
@@ -10306,8 +10437,6 @@ function BroadcastApp({ session, onSignOut }) {
               onStreamingChange={setStreaming}
               studioMode={studioMode}
               onToggleStudioMode={toggleStudioMode}
-              studioPanelOpen={studioPanelOpen}
-              onToggleStudioPanel={() => setStudioPanelOpen((value) => !value)}
               onStreamStarted={() => {
                 pendingChatTourRef.current = true
                 if (panelsHidden) setPanelsHidden(false)

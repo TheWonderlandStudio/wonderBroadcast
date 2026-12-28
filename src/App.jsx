@@ -109,6 +109,23 @@ const BOTTOM_PANEL_COUNT = 4
 const MIN_PANEL_WIDTH = 48
 const TRANSITION_TYPES = ['cut', 'fade', 'slide', 'dip', 'wipe']
 const TRANSITION_DURATIONS = [150, 300, 500, 1000, 2000]
+
+const clonePlain = (value) => {
+  if (Array.isArray(value)) return value.map(clonePlain)
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const out = {}
+    for (const [key, item] of Object.entries(value)) out[key] = clonePlain(item)
+    return out
+  }
+  return value
+}
+
+// Studio Mode keeps a snapshot of the Program scene so edits made in Preview
+// only go live after the Transition button is pressed.
+const cloneSceneForProgram = (scene) =>
+  scene
+    ? { ...scene, sources: (scene.sources || []).map((source) => clonePlain(source)) }
+    : null
 const SELECTED_BG = '#3b5875'
 
 const tileSx = {
@@ -6151,7 +6168,7 @@ function Parts({
   hidden = [],
   legends = [],
   legendActions = {},
-  separatorContent = {},
+  betweenPanels = {},
 }) {
   const panelName = (i) => names?.[i] || `${label} ${i + 1}`
   const panels = [firstPanel, secondPanel, thirdPanel, fourthPanel].slice(0, count)
@@ -6384,7 +6401,6 @@ function Parts({
                   onPointerUp={handlePointerUp}
                   onPointerCancel={handlePointerUp}
                   sx={{
-                    position: 'relative',
                     width: 6,
                     flexShrink: 0,
                     display: { xs: 'none', md: 'flex' },
@@ -6403,24 +6419,22 @@ function Parts({
                       bgcolor: 'rgba(255, 255, 255, 0.45)',
                     },
                   }}
-                >
-                  {separatorContent[i] && (
-                    <Box
-                      onPointerDown={(e) => e.stopPropagation()}
-                      sx={{
-                        position: 'absolute',
-                        bottom: 10,
-                        left: '50%',
-                        transform: 'translateX(-50%)',
-                        zIndex: 20,
-                        display: { xs: 'none', md: 'block' },
-                      }}
-                    >
-                      {separatorContent[i]}
-                    </Box>
-                  )}
-                </Box>
+                />
               </Hint>
+            )}
+            {i < count - 1 && !hidden[i + 1] && betweenPanels[i] && (
+              <Box
+                sx={{
+                  width: betweenPanels[i].width || 150,
+                  flexShrink: 0,
+                  display: { xs: 'none', md: 'flex' },
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  my: { md: 1 },
+                }}
+              >
+                {betweenPanels[i].node}
+              </Box>
             )}
           </Fragment>
           )
@@ -8699,6 +8713,16 @@ function BroadcastApp({ session, onSignOut }) {
   const [programSceneId, setProgramSceneId] = useState(() => initialWorkspace?.selectedSceneId ?? 1)
   const programSceneIdRef = useRef(programSceneId)
   programSceneIdRef.current = programSceneId
+  const [programSnapshot, setProgramSnapshot] = useState(() => {
+    if (!studioMode) return null
+    const initialScenes = initialWorkspace?.scenes || []
+    const initialId = initialWorkspace?.selectedSceneId ?? 1
+    return cloneSceneForProgram(
+      initialScenes.find((scene) => scene.id === initialId) || initialScenes[0] || null,
+    )
+  })
+  const programSnapshotRef = useRef(programSnapshot)
+  programSnapshotRef.current = programSnapshot
   const [studioPanelOpen, setStudioPanelOpen] = useState(false)
   const [panelsHidden, setPanelsHidden] = useState(false)
   const [streaming, setStreaming] = useState(false)
@@ -8792,14 +8816,21 @@ function BroadcastApp({ session, onSignOut }) {
   const toggleStudioMode = () => {
     const next = !studioMode
     if (next) {
-      programSceneIdRef.current = selectedSceneIdRef.current
-      setProgramSceneId(selectedSceneIdRef.current)
+      const liveId = selectedSceneIdRef.current
+      programSceneIdRef.current = liveId
+      setProgramSceneId(liveId)
+      const liveScene = scenesRef.current.find((scene) => scene.id === liveId) || null
+      const snap = cloneSceneForProgram(liveScene)
+      programSnapshotRef.current = snap
+      setProgramSnapshot(snap)
     } else {
       const liveId = programSceneIdRef.current
       if (liveId != null) {
         selectedSceneIdRef.current = liveId
         setSelectedSceneId(liveId)
       }
+      programSnapshotRef.current = null
+      setProgramSnapshot(null)
     }
     setStudioPanelOpen(false)
     clearTransition()
@@ -8810,18 +8841,26 @@ function BroadcastApp({ session, onSignOut }) {
     if (!studioMode) return
     const toId = selectedSceneIdRef.current
     const fromId = programSceneIdRef.current
-    if (toId == null || fromId == null || toId === fromId) return
+    if (toId == null || fromId == null) return
     if (transitionRef.current) return
+    const previewScene = scenesRef.current.find((scene) => scene.id === toId)
+    if (!previewScene) return
+    const nextSnapshot = cloneSceneForProgram(previewScene)
+    const previousSnapshot =
+      programSnapshotRef.current ||
+      cloneSceneForProgram(scenesRef.current.find((scene) => scene.id === fromId))
     const type = transitionType
     const duration = type === 'cut' ? 0 : Math.max(0, Number(transitionDuration) || 0)
     if (type === 'cut' || duration <= 0) {
       programSceneIdRef.current = toId
       setProgramSceneId(toId)
+      programSnapshotRef.current = nextSnapshot
+      setProgramSnapshot(nextSnapshot)
       return
     }
     const next = {
-      fromSceneId: fromId,
-      toSceneId: toId,
+      fromScene: previousSnapshot,
+      toScene: nextSnapshot,
       type,
       duration,
       startedAt: performance.now(),
@@ -8830,6 +8869,8 @@ function BroadcastApp({ session, onSignOut }) {
     setTransition(next)
     programSceneIdRef.current = toId
     setProgramSceneId(toId)
+    programSnapshotRef.current = nextSnapshot
+    setProgramSnapshot(nextSnapshot)
     if (transitionTimerRef.current) clearTimeout(transitionTimerRef.current)
     transitionTimerRef.current = setTimeout(() => {
       transitionTimerRef.current = null
@@ -8843,10 +8884,8 @@ function BroadcastApp({ session, onSignOut }) {
     if (!t) return null
     const progress = Math.min(1, Math.max(0, (performance.now() - t.startedAt) / t.duration))
     if (progress >= 1) return null
-    const fromScene = scenesRef.current.find((s) => s.id === t.fromSceneId)
-    const toScene = scenesRef.current.find((s) => s.id === t.toSceneId)
-    if (!fromScene || !toScene) return null
-    return { fromScene, toScene, type: t.type, progress }
+    if (!t.fromScene || !t.toScene) return null
+    return { fromScene: t.fromScene, toScene: t.toScene, type: t.type, progress }
   }
 
   const snapshot = () => ({
@@ -9020,6 +9059,9 @@ function BroadcastApp({ session, onSignOut }) {
         remaining.find((scene) => scene.id === selectedSceneIdRef.current) || remaining[0] || null
       programSceneIdRef.current = fallback?.id ?? null
       setProgramSceneId(fallback?.id ?? null)
+      const snap = cloneSceneForProgram(fallback)
+      programSnapshotRef.current = snap
+      setProgramSnapshot(snap)
       clearTransition()
     }
   }
@@ -9181,6 +9223,26 @@ function BroadcastApp({ session, onSignOut }) {
       })
       return changed ? next : source
     }), options)
+  }
+
+  const updateProgramSource = (sceneId, sourceId, patch) => {
+    setProgramSnapshot((prev) => {
+      if (!prev || prev.id !== sceneId) return prev
+      return {
+        ...prev,
+        sources: prev.sources.map((source) => {
+          if (source.id !== sourceId) return source
+          const next = { ...source, ...patch }
+          if (patch.transform) next.transform = { ...source.transform, ...patch.transform }
+          return next
+        }),
+      }
+    })
+    // Keep the editable scene in sync for live captions when Preview and
+    // Program show the same scene.
+    if (selectedSceneIdRef.current === sceneId) {
+      updateSource(sceneId, sourceId, patch, { record: false })
+    }
   }
 
   const removeSource = (sceneId, sourceId) => {
@@ -10072,18 +10134,19 @@ function BroadcastApp({ session, onSignOut }) {
 
   const selectedScene = scenes.find((s) => s.id === selectedSceneId) || null
   const programScene = studioMode
-    ? scenes.find((s) => s.id === programSceneId) || selectedScene || scenes[0] || null
+    ? programSnapshot || selectedScene || scenes[0] || null
     : selectedScene
-  const transitionFromScene = transition
-    ? scenes.find((s) => s.id === transition.fromSceneId) || null
-    : null
-  const programRunCaptions = !studioMode || selectedSceneId !== programScene?.id
+  const transitionFromScene = transition?.fromScene || null
+  const programRunCaptions = true
+  const previewRunCaptions = studioMode ? selectedSceneId !== programSceneId : true
   const canTake =
-    studioMode &&
-    selectedSceneId != null &&
-    programSceneId != null &&
-    selectedSceneId !== programSceneId &&
-    !transition
+    studioMode && selectedSceneId != null && programSceneId != null && !transition
+
+  useEffect(() => {
+    if (!studioMode || programSnapshot) return
+    const scene = scenes.find((s) => s.id === programSceneId) || scenes[0] || null
+    if (scene) setProgramSnapshot(cloneSceneForProgram(scene))
+  }, [studioMode, programSnapshot, programSceneId, scenes])
   const showStudioPanel = !panelsHidden && (!studioMode || studioPanelOpen)
   const topWeights = studioMode
     ? streaming && !panelsHidden
@@ -10209,27 +10272,22 @@ function BroadcastApp({ session, onSignOut }) {
               aria-label="Open Studio panel"
               title="Open Studio panel"
               sx={{
-                width: 30,
+                width: 26,
                 flexShrink: 0,
                 my: { xs: 0, md: 1 },
-                ml: { xs: 0, md: 1 },
+                ml: { xs: 0, md: 0.5 },
                 mr: 0.25,
                 display: { xs: 'none', md: 'flex' },
                 alignItems: 'center',
                 justifyContent: 'center',
-                bgcolor: '#141414',
-                border: 1,
-                borderColor: 'rgba(255, 255, 255, 0.08)',
-                borderRadius: 4,
-                color: '#e0e0e0',
+                bgcolor: 'transparent',
+                border: 0,
+                borderRadius: 0,
+                color: '#bdbdbd',
                 cursor: 'pointer',
                 font: 'inherit',
                 p: 0,
-                '&:hover': {
-                  borderColor: 'rgba(255, 255, 255, 0.25)',
-                  bgcolor: '#1a1a1a',
-                  color: '#ffffff',
-                },
+                '&:hover': { color: '#ffffff' },
               }}
             >
               <Box
@@ -10256,24 +10314,27 @@ function BroadcastApp({ session, onSignOut }) {
             hidden={topHidden}
             legends={topLegends}
             legendActions={studioMode && studioPanelOpen ? { 0: () => setStudioPanelOpen(false) } : {}}
-            separatorContent={
-            studioMode
-              ? {
-                  1: (
-                    <TransitionControls
-                      vertical
-                      transitionType={transitionType}
-                      transitionDuration={transitionDuration}
-                      onTransitionTypeChange={setTransitionType}
-                      onTransitionDurationChange={setTransitionDuration}
-                      onTake={startTransition}
-                      canTake={canTake}
-                      busy={Boolean(transition)}
-                    />
-                  ),
-                }
-              : {}
-          }
+            betweenPanels={
+              studioMode
+                ? {
+                    1: {
+                      width: 150,
+                      node: (
+                        <TransitionControls
+                          vertical
+                          transitionType={transitionType}
+                          transitionDuration={transitionDuration}
+                          onTransitionTypeChange={setTransitionType}
+                          onTransitionDurationChange={setTransitionDuration}
+                          onTake={startTransition}
+                          canTake={canTake}
+                          busy={Boolean(transition)}
+                        />
+                      ),
+                    },
+                  }
+                : {}
+            }
           panelBg="#141414"
           firstPanel={
             <PresetsPanel
@@ -10315,7 +10376,7 @@ function BroadcastApp({ session, onSignOut }) {
               onRemoveSource={removeSource}
               role={studioMode ? 'preview' : 'program'}
               silent={studioMode}
-              runCaptions
+              runCaptions={previewRunCaptions}
             />
           }
           thirdPanel={
@@ -10325,7 +10386,7 @@ function BroadcastApp({ session, onSignOut }) {
                 fromScene={transitionFromScene}
                 transition={transition}
                 canvas={canvas}
-                onUpdateSource={updateSource}
+                onUpdateSource={updateProgramSource}
                 runCaptions={programRunCaptions}
                 transitionType={transitionType}
                 transitionDuration={transitionDuration}

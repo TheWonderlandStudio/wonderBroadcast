@@ -5784,10 +5784,13 @@ function Preview({
           {transitionFromScene && transition && (
             <style>{`
               @keyframes wbFadeIn { from { opacity: 0 } to { opacity: 1 } }
+              @keyframes wbFadeOut { from { opacity: 1 } to { opacity: 0 } }
               @keyframes wbSlideIn { from { transform: translateX(100%) } to { transform: translateX(0) } }
+              @keyframes wbSlideOut { from { transform: translateX(0) } to { transform: translateX(-100%) } }
               @keyframes wbDipOut { 0% { opacity: 1 } 50% { opacity: 0 } 100% { opacity: 0 } }
               @keyframes wbDipIn { 0% { opacity: 0 } 50% { opacity: 0 } 100% { opacity: 1 } }
               @keyframes wbWipeIn { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) } }
+              @keyframes wbWipeOut { from { clip-path: inset(0 0 0 0) } to { clip-path: inset(0 0 0 100%) } }
             `}</style>
           )}
           <Box
@@ -5807,9 +5810,15 @@ function Preview({
                 sx={{
                   position: 'absolute',
                   inset: 0,
-                  ...(transition.type === 'dip'
-                    ? { animation: `wbDipOut ${transition.duration}ms linear forwards` }
-                    : {}),
+                  ...(transition.type === 'fade'
+                    ? { animation: `wbFadeOut ${transition.duration}ms linear forwards` }
+                    : transition.type === 'slide'
+                      ? { animation: `wbSlideOut ${transition.duration}ms ease-out forwards` }
+                      : transition.type === 'wipe'
+                        ? { animation: `wbWipeOut ${transition.duration}ms linear forwards` }
+                        : transition.type === 'dip'
+                          ? { animation: `wbDipOut ${transition.duration}ms linear forwards` }
+                          : {}),
                 }}
               >
                 {renderSourceList(transitionFromScene.sources, {

@@ -242,6 +242,14 @@ export function createPreviewStream({ canvas, getScene, getAudioStream, getTrans
   out.width = Math.max(2, Math.round(srcW * scale))
   out.height = Math.max(2, Math.round(srcH * scale))
   const ctx = out.getContext('2d', { alpha: false })
+  const layerA = document.createElement('canvas')
+  layerA.width = out.width
+  layerA.height = out.height
+  const layerActx = layerA.getContext('2d', { alpha: false })
+  const layerB = document.createElement('canvas')
+  layerB.width = out.width
+  layerB.height = out.height
+  const layerBctx = layerB.getContext('2d', { alpha: false })
   const caches = { text: new Map(), elements: new Map() }
   let previewEl = null
 
@@ -266,10 +274,17 @@ export function createPreviewStream({ canvas, getScene, getAudioStream, getTrans
   const drawTransition = ({ fromScene, toScene, type, progress }) => {
     const p = Math.min(1, Math.max(0, Number(progress) || 0))
     if (type === 'slide') {
-      drawScene(fromScene, 1)
+      // Old scene slides out to the left while the new scene slides in from the right.
+      drawScene(fromScene, 1, -p * srcW)
       drawScene(toScene, 1, (1 - p) * srcW)
     } else if (type === 'wipe') {
+      // Old scene wipes out to the right while the new scene wipes in from the left.
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(p * srcW, 0, (1 - p) * srcW, srcH)
+      ctx.clip()
       drawScene(fromScene, 1)
+      ctx.restore()
       ctx.save()
       ctx.beginPath()
       ctx.rect(0, 0, p * srcW, srcH)
@@ -287,9 +302,23 @@ export function createPreviewStream({ canvas, getScene, getAudioStream, getTrans
     } else if (type === 'cut') {
       drawScene(toScene, 1)
     } else {
-      // fade (default): new scene fades in over the outgoing scene
+      // fade (default): true crossfade - old fades out while new fades in
       drawScene(fromScene, 1)
-      drawScene(toScene, p, 0, false)
+      layerActx.drawImage(out, 0, 0)
+      drawScene(toScene, 1)
+      layerBctx.drawImage(out, 0, 0)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.globalAlpha = 1
+      ctx.globalCompositeOperation = 'source-over'
+      ctx.fillStyle = '#000000'
+      ctx.fillRect(0, 0, out.width, out.height)
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.globalAlpha = 1 - p
+      ctx.drawImage(layerA, 0, 0)
+      ctx.globalAlpha = p
+      ctx.drawImage(layerB, 0, 0)
+      ctx.restore()
     }
   }
 

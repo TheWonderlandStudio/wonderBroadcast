@@ -393,6 +393,8 @@ export default function AssetEditorDialog({ asset, canvas, notice, onClose, onAd
         url,
         name: name.trim() || asset.name || 'Asset',
         transform,
+        naturalWidth: asset.width,
+        naturalHeight: asset.height,
       })
       if (result && result.ok === false) {
         throw new Error(result.error || 'Could not add the customized asset to the scene.')

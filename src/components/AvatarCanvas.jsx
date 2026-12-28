@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
 import { mountVrmAvatar, normalizeAvatarView } from '../vrmAvatar'
-import { avatarMotionStatusLabel, normalizeAvatarMotion } from '../avatarMotion'
+import { normalizeAvatarMotion } from '../avatarMotion'
 
 function friendlyError(err) {
   const msg = String(err?.message || err || '')
@@ -42,7 +42,6 @@ export default function AvatarCanvas({
   latestVoiceLevelRef.current = getVoiceLevel
   const [status, setStatus] = useState('loading')
   const [error, setError] = useState('')
-  const [motionStatus, setMotionStatus] = useState({ status: 'off', error: '' })
   const viewKey = JSON.stringify(normalizeAvatarView(view))
   const motionConfig = normalizeAvatarMotion(motion)
   const motionKey = `${motionConfig.enabled ? 1 : 0}:${motionConfig.deviceId}`
@@ -70,7 +69,6 @@ export default function AvatarCanvas({
             : Number.NaN,
         onMotionStatus: (next) => {
           if (!active) return
-          setMotionStatus(next)
           onMotionStatusRef.current?.(next)
         },
       })
@@ -113,9 +111,6 @@ export default function AvatarCanvas({
   useEffect(() => {
     instanceRef.current?.setSpeaking?.(latestSpeakingRef.current)
   }, [speaking])
-  const motionLabel = motionConfig.enabled ? avatarMotionStatusLabel(motionStatus) : ''
-  const motionHasError = motionStatus.status === 'error' || Boolean(motionStatus.error)
-
   return (
     <Box
       ref={boxRef}
@@ -181,40 +176,6 @@ export default function AvatarCanvas({
           }}
         >
           {error}
-        </Box>
-      )}
-      {motionLabel && (
-        <Box
-          data-avatar-motion-badge=""
-          data-avatar-motion-status={motionStatus.status}
-          title={motionStatus.error || motionLabel}
-          sx={{
-            position: 'absolute',
-            left: 6,
-            bottom: 6,
-            maxWidth: 'calc(100% - 12px)',
-            px: 0.75,
-            py: 0.35,
-            borderRadius: 99,
-            bgcolor:
-              motionHasError
-                ? 'rgba(120, 24, 24, 0.85)'
-                : 'rgba(18, 20, 26, 0.82)',
-            color: motionHasError ? '#ffcdd2' : 'rgba(255,255,255,0.82)',
-            border: '1px solid',
-            borderColor:
-              motionHasError
-                ? 'rgba(244, 67, 54, 0.45)'
-                : 'rgba(255,255,255,0.16)',
-            fontSize: compact ? 8.5 : 9.5,
-            lineHeight: 1.25,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            pointerEvents: 'none',
-          }}
-        >
-          {motionLabel}
         </Box>
       )}
     </Box>

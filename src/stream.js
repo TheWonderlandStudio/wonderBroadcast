@@ -92,7 +92,73 @@ function drawBrowserPlaceholder(ctx, source, w, h) {
   ctx.fillText(String(source.name || 'Browser'), w / 2, h / 2)
 }
 
-function drawSource(ctx, source, previewEl) {
+function getSourceMediaEl(previewEl, sourceId, caches) {
+  const cached = caches?.elements?.get(sourceId)
+  if (cached && cached.isConnected) return cached
+  const el = previewEl?.querySelector(
+    `[data-preview-source="${sourceId}"] video, [data-preview-source="${sourceId}"] img, [data-preview-source="${sourceId}"] canvas`,
+  )
+  if (el) caches?.elements?.set(sourceId, el)
+  else caches?.elements?.delete(sourceId)
+  return el || null
+}
+
+function layoutSourceText(ctx, source, contentW, contentH, caches) {
+  const isCaption = source.type === 'captions'
+  const baseStyle = {
+    ...DEFAULT_TEXT,
+    ...(isCaption ? { fontSize: 32, fontWeight: 700, textAlign: 'center' } : {}),
+    ...(source.style || {}),
+  }
+  const weight = baseStyle.fontWeight >= 600 ? 700 : 400
+  const key = [
+    isCaption ? 1 : 0,
+    baseStyle.fontStyle,
+    weight,
+    baseStyle.fontSize,
+    baseStyle.fontFamily,
+    baseStyle.color,
+    baseStyle.textAlign,
+    contentW,
+    contentH,
+    source.text || '',
+  ].join('\u0001')
+  const cached = caches?.text?.get(source.id)
+  if (cached && cached.key === key) return cached
+  const setFont = (size) => {
+    ctx.font = `${baseStyle.fontStyle} ${weight} ${size}px ${baseStyle.fontFamily}`
+  }
+  let fontSize = Math.max(8, Number(baseStyle.fontSize) || 24)
+  setFont(fontSize)
+  let lines = wrapText(ctx, source.text, Math.max(1, contentW))
+  if (isCaption && String(source.text || '').trim()) {
+    let guard = 0
+    while (guard < 24 && fontSize > 8 && lines.length * fontSize * 1.25 > contentH) {
+      fontSize = Math.max(8, Math.floor(fontSize * 0.92))
+      setFont(fontSize)
+      lines = wrapText(ctx, source.text, Math.max(1, contentW))
+      guard += 1
+    }
+  }
+  const lineHeight = fontSize * 1.25
+  const totalH = lines.length * lineHeight
+  const layout = {
+    key,
+    lines,
+    fontSize,
+    lineHeight,
+    startY: isCaption ? Math.max(0, (contentH - totalH) / 2) : 0,
+    align: baseStyle.textAlign || 'left',
+    color: baseStyle.color,
+    fontStyle: baseStyle.fontStyle,
+    fontFamily: baseStyle.fontFamily,
+    weight,
+  }
+  caches?.text?.set(source.id, layout)
+  return layout
+}
+
+function drawSource(ctx, source, previewEl, caches) {
   const t = {
     x: 0,
     y: 0,
@@ -119,45 +185,16 @@ function drawSource(ctx, source, previewEl) {
   ctx.translate(-crop.left, -crop.top)
 
   if (source.type === 'text' || source.type === 'captions') {
-    const isCaption = source.type === 'captions'
-    const baseStyle = {
-      ...DEFAULT_TEXT,
-      ...(isCaption ? { fontSize: 32, fontWeight: 700, textAlign: 'center' } : {}),
-      ...(source.style || {}),
-    }
-    const weight = baseStyle.fontWeight >= 600 ? 700 : 400
-    const maxW = Math.max(1, contentW)
-    const setFont = (size) => {
-      ctx.font = `${baseStyle.fontStyle} ${weight} ${size}px ${baseStyle.fontFamily}`
-    }
-    let fontSize = Math.max(8, Number(baseStyle.fontSize) || 24)
-    setFont(fontSize)
-    let lines = wrapText(ctx, source.text, maxW)
-    if (isCaption && String(source.text || '').trim()) {
-      let guard = 0
-      while (
-        guard < 24 &&
-        fontSize > 8 &&
-        lines.length * fontSize * 1.25 > contentH
-      ) {
-        fontSize = Math.max(8, Math.floor(fontSize * 0.92))
-        setFont(fontSize)
-        lines = wrapText(ctx, source.text, maxW)
-        guard += 1
-      }
-    }
+    const layout = layoutSourceText(ctx, source, contentW, contentH, caches)
     ctx.save()
-    ctx.fillStyle = baseStyle.color
+    ctx.font = `${layout.fontStyle} ${layout.weight} ${layout.fontSize}px ${layout.fontFamily}`
+    ctx.fillStyle = layout.color
     ctx.textBaseline = 'top'
-    const align = baseStyle.textAlign || 'left'
-    ctx.textAlign = align
-    const lineHeight = fontSize * 1.25
+    ctx.textAlign = layout.align
     const ax =
-      align === 'center' ? contentW / 2 : align === 'right' ? contentW : 0
-    const totalH = lines.length * lineHeight
-    const startY = isCaption ? Math.max(0, (contentH - totalH) / 2) : 0
-    lines.forEach((line, i) => {
-      const y = startY + i * lineHeight
+      layout.align === 'center' ? contentW / 2 : layout.align === 'right' ? contentW : 0
+    layout.lines.forEach((line, i) => {
+      const y = layout.startY + i * layout.lineHeight
       if (y >= contentH) return
       ctx.fillText(line, ax, y)
     })
@@ -167,14 +204,16 @@ function drawSource(ctx, source, previewEl) {
   } else if (source.type === 'browser' || source.type === 'chat') {
     drawBrowserPlaceholder(ctx, source, contentW, contentH)
   } else {
-    const el = previewEl?.querySelector(
-      `[data-preview-source="${source.id}"] video, [data-preview-source="${source.id}"] img, [data-preview-source="${source.id}"] canvas`,
-    )
+    const el = getSourceMediaEl(previewEl, source.id, caches)
     if (el) {
       const tag = el.tagName ? el.tagName.toLowerCase() : ''
       if (tag === 'video') {
         if (el.readyState >= 2 && el.videoWidth > 0 && el.videoHeight > 0) {
-          ctx.drawImage(el, 0, 0, contentW, contentH)
+          drawContained(ctx, el, el.videoWidth, el.videoHeight, contentW, contentH)
+        }
+      } else if (tag === 'img') {
+        if (el.naturalWidth > 0 && el.naturalHeight > 0) {
+          drawContained(ctx, el, el.naturalWidth, el.naturalHeight, contentW, contentH)
         }
       } else {
         ctx.drawImage(el, 0, 0, contentW, contentH)
@@ -182,6 +221,15 @@ function drawSource(ctx, source, previewEl) {
     }
   }
   ctx.restore()
+}
+
+// Draw media inside its box without stretching it: same as CSS object-fit: contain.
+function drawContained(ctx, el, srcW, srcH, boxW, boxH) {
+  if (!(srcW > 0 && srcH > 0 && boxW > 0 && boxH > 0)) return
+  const scale = Math.min(boxW / srcW, boxH / srcH)
+  const width = srcW * scale
+  const height = srcH * scale
+  ctx.drawImage(el, (boxW - width) / 2, (boxH - height) / 2, width, height)
 }
 
 export function createPreviewStream({ canvas, getScene, getAudioStream }) {
@@ -194,6 +242,19 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   out.width = Math.max(2, Math.round(srcW * scale))
   out.height = Math.max(2, Math.round(srcH * scale))
   const ctx = out.getContext('2d', { alpha: false })
+  const caches = { text: new Map(), elements: new Map() }
+  let previewEl = null
+
+  // Manual frame capture keeps frames flowing while the tab/window is hidden.
+  // Automatic captureStream(30) can stall when the compositor pauses, while
+  // requestFrame() pushes every drawn frame into the track explicitly.
+  let stream = out.captureStream(0)
+  let videoTrack = stream.getVideoTracks()[0]
+  const manualFrames = Boolean(videoTrack && typeof videoTrack.requestFrame === 'function')
+  if (!manualFrames) {
+    stream = out.captureStream(30)
+    videoTrack = stream.getVideoTracks()[0]
+  }
 
   const draw = () => {
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -201,14 +262,21 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
     ctx.fillRect(0, 0, out.width, out.height)
     if (scale !== 1) ctx.setTransform(scale, 0, 0, scale, 0, 0)
     const scene = getScene && getScene()
-    const previewEl = document.querySelector('[data-preview]')
+    if (!previewEl || !previewEl.isConnected) {
+      previewEl = document.querySelector('[data-preview]')
+    }
     if (scene) {
       const list = scene.sources || []
       for (let i = list.length - 1; i >= 0; i -= 1) {
         const s = list[i]
         if (s.visible === false) continue
-        drawSource(ctx, s, previewEl)
+        drawSource(ctx, s, previewEl, caches)
       }
+    }
+    if (manualFrames) {
+      try {
+        videoTrack.requestFrame()
+      } catch (e) {}
     }
   }
   draw()
@@ -216,20 +284,52 @@ export function createPreviewStream({ canvas, getScene, getAudioStream }) {
   // feeding live streams and MediaRecorder instead of freezing.
   const loop = startFrameLoop(draw, { fps: 30 })
 
-  const stream = out.captureStream(30)
-  const audio = getAudioStream && getAudioStream()
-  if (audio && typeof audio.getAudioTracks === 'function') {
-    audio.getAudioTracks().forEach((track) => {
+  // Keep the audio track in sync with the mixer. The mixer stream can be
+  // replaced or get its tracks later (mic permission, reload, remount), and
+  // the output stream must always carry live audio tracks.
+  const audioClones = []
+  let audioKey = null
+  const syncAudio = () => {
+    let audio = null
+    try {
+      audio = getAudioStream && getAudioStream()
+    } catch (e) {}
+    const tracks =
+      audio && typeof audio.getAudioTracks === 'function'
+        ? audio.getAudioTracks().filter((t) => t && t.readyState !== 'ended')
+        : []
+    const key = tracks.map((t) => t.id).join('|')
+    if (key === audioKey) return
+    audioKey = key
+    for (const clone of audioClones.splice(0)) {
       try {
-        stream.addTrack(track.clone())
+        stream.removeTrack(clone)
       } catch (e) {}
-    })
+      try {
+        clone.stop()
+      } catch (e) {}
+    }
+    for (const track of tracks) {
+      try {
+        const clone = track.clone()
+        stream.addTrack(clone)
+        audioClones.push(clone)
+      } catch (e) {}
+    }
   }
+  syncAudio()
+  const audioSyncTimer = setInterval(syncAudio, 500)
 
   return {
     stream,
     stop: () => {
+      clearInterval(audioSyncTimer)
       loop.stop()
+      for (const clone of audioClones.splice(0)) {
+        try {
+          clone.stop()
+        } catch (e) {}
+      }
       stream.getTracks().forEach((t) => t.stop())
     },
   }
@@ -366,8 +466,15 @@ export function startWhipStream({ endpoint, key, stream, onEvent }) {
   let pc = null
   let resourceUrl = null
   let stopped = false
+  let audioSender = null
+  let audioTrackId = ''
+  let audioWatch = 0
 
   const cleanup = () => {
+    if (audioWatch) {
+      clearInterval(audioWatch)
+      audioWatch = 0
+    }
     if (pc) {
       try {
         pc.close()
@@ -406,8 +513,19 @@ export function startWhipStream({ endpoint, key, stream, onEvent }) {
           direction: 'sendonly',
           streams: [stream],
         })
+        audioSender = transceivers.audio.sender
+        audioTrackId = audioTrack.id
       }
       preferCodecs(transceivers)
+      // If the mixer replaces its audio track (for example after a remount),
+      // keep sending the new track instead of the ended one.
+      audioWatch = setInterval(() => {
+        if (stopped || !pc || !audioSender) return
+        const next = stream.getAudioTracks().find((t) => t.readyState === 'live')
+        if (!next || next.id === audioTrackId) return
+        audioTrackId = next.id
+        audioSender.replaceTrack(next).catch(() => {})
+      }, 500)
 
       pc.onconnectionstatechange = () => {
         if (stopped || !pc) return
@@ -472,49 +590,127 @@ export function startWhipStream({ endpoint, key, stream, onEvent }) {
   }
 }
 
+// Picks the lightest encoder the browser can record. H.264 lets the small
+// relay server copy video packets straight into RTMP instead of re-encoding,
+// and browsers with hardware H.264 encode it very cheaply. VP8 is the fallback
+// for browsers without H.264 recording support (the relay then transcodes).
+export function pickRelayFormat() {
+  if (typeof MediaRecorder === 'undefined') return { mime: '', codec: 'vp8' }
+  const candidates = [
+    { mime: 'video/webm;codecs=h264,opus', codec: 'h264' },
+    { mime: 'video/webm;codecs=vp8,opus', codec: 'vp8' },
+    { mime: 'video/webm;codecs=vp9,opus', codec: 'vp9' },
+  ]
+  for (const candidate of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(candidate.mime)) return candidate
+    } catch (e) {}
+  }
+  return { mime: '', codec: 'vp8' }
+}
+
+const RELAY_SEND_BUFFER_LIMIT = 512 * 1024
+const RELAY_MAX_QUEUE_BYTES = 2 * 1024 * 1024
+
 export function startRelayStream({ server, key, stream, onEvent }) {
   const ws = new WebSocket(relayUrl())
   ws.binaryType = 'arraybuffer'
+  const format = pickRelayFormat()
   let recorder = null
   let closed = false
+  let ended = false
+  let queue = []
+  let queuedBytes = 0
+  let pumpTimer = 0
 
-  const cleanup = () => {
+  const cleanupRecorder = () => {
     if (recorder && recorder.state !== 'inactive') {
       try {
         recorder.stop()
       } catch (e) {}
     }
     recorder = null
+    if (pumpTimer) {
+      clearTimeout(pumpTimer)
+      pumpTimer = 0
+    }
+    queue = []
+    queuedBytes = 0
   }
 
-  ws.onopen = () => {
-    ws.send(JSON.stringify({ type: 'start', server, key }))
-    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-      ? 'video/webm;codecs=vp8,opus'
-      : MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-        ? 'video/webm;codecs=vp9,opus'
-        : 'video/webm'
+  const finish = (code, message) => {
+    if (ended) return
+    ended = true
+    cleanupRecorder()
     try {
-      recorder = new MediaRecorder(stream, {
-        mimeType: mime,
-        videoBitsPerSecond: 2500000,
-        audioBitsPerSecond: 128000,
-      })
-    } catch (e) {
-      onEvent && onEvent({ type: 'ended', code: 1, message: `Recorder failed: ${e.message}` })
-      return
-    }
-    recorder.ondataavailable = (e) => {
-      if (e.data && e.data.size > 0 && ws.readyState === WebSocket.OPEN) {
-        ws.send(e.data)
+      ws.close()
+    } catch (e) {}
+    if (onEvent) onEvent({ type: 'ended', code, message })
+  }
+
+  // Bounded send queue: never let an upload stall build up seconds of video
+  // in memory. If the connection falls behind, old slices are dropped so the
+  // relay keeps receiving the newest frames with low delay.
+  const pump = () => {
+    pumpTimer = 0
+    if (closed || ended || ws.readyState !== WebSocket.OPEN) return
+    while (queue.length && ws.bufferedAmount < RELAY_SEND_BUFFER_LIMIT) {
+      const item = queue.shift()
+      queuedBytes -= item.size
+      try {
+        ws.send(item.data)
+      } catch (e) {
+        finish(1, 'Relay connection failed while sending video.')
+        return
       }
     }
-    recorder.onerror = () => {
-      onEvent && onEvent({ type: 'ended', code: 1, message: 'Media recorder error.' })
+    if (queue.length) pumpTimer = setTimeout(pump, 25)
+  }
+
+  const enqueue = (data) => {
+    if (closed || ended) return
+    const size = data.size || 0
+    while (queue.length && queuedBytes + size > RELAY_MAX_QUEUE_BYTES) {
+      // Never drop the first slice: it carries the WebM header ffmpeg needs.
+      if (queue.length === 1) return
+      const dropped = queue.splice(1, 1)[0]
+      queuedBytes -= dropped.size
     }
+    queue.push({ data, size })
+    queuedBytes += size
+    pump()
+  }
+
+  const startRecorder = () => {
+    if (recorder || closed || ended) return
+    const options = {
+      videoBitsPerSecond: 3000000,
+      audioBitsPerSecond: 128000,
+    }
+    try {
+      recorder = new MediaRecorder(stream, {
+        ...options,
+        ...(format.mime ? { mimeType: format.mime } : {}),
+      })
+    } catch (e) {
+      try {
+        recorder = new MediaRecorder(stream, options)
+      } catch (err) {
+        finish(1, `Recorder failed: ${err.message || e.message}`)
+        return
+      }
+    }
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) enqueue(e.data)
+    }
+    recorder.onerror = () => finish(1, 'Media recorder error.')
     // Short slices keep the video flowing to the relay with less delay.
     recorder.start(250)
     onEvent && onEvent({ type: 'recording' })
+  }
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'start', server, key, videoCodec: format.codec }))
   }
 
   ws.onmessage = (e) => {
@@ -524,37 +720,38 @@ export function startRelayStream({ server, key, stream, onEvent }) {
     } catch (err) {
       return
     }
-    if (msg.type === 'started' && onEvent) onEvent({ type: 'started' })
+    if (msg.type === 'started') {
+      // Start encoding only once the relay's ffmpeg process is ready, so no
+      // opening slices are lost.
+      startRecorder()
+      onEvent && onEvent({ type: 'started' })
+    }
     if (msg.type === 'ended') {
-      // Stop sending video once the relay has ended the stream.
-      cleanup()
-      try {
-        ws.close()
-      } catch (err) {}
-      if (onEvent) onEvent({ type: 'ended', code: msg.code, message: msg.message })
+      finish(msg.code ?? 1, msg.message)
     }
   }
 
   ws.onerror = () => {
-    if (closed) return
-    onEvent &&
-      onEvent({
-        type: 'ended',
-        code: 1,
-        message:
-          'RTMP relay is not running. Use Twitch or a WHIP endpoint for direct streaming, or start the app with npm run dev.',
-      })
+    if (closed || ended) return
+    finish(
+      1,
+      'RTMP relay is not running. Use Twitch or a WHIP endpoint for direct streaming, or start the app with npm run dev.',
+    )
   }
 
   ws.onclose = () => {
-    cleanup()
+    if (closed || ended) {
+      cleanupRecorder()
+      return
+    }
+    finish(1, 'Relay connection closed. Start the stream again.')
   }
 
   return {
     stop: () => {
       if (closed) return
       closed = true
-      cleanup()
+      cleanupRecorder()
       try {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'stop' }))

@@ -35,6 +35,7 @@ const loadConfig = () => {
     return {
       apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
       persona: typeof saved.persona === 'string' ? saved.persona : '',
+      systemPrompt: typeof saved.systemPrompt === 'string' ? saved.systemPrompt : '',
       avatarId: AVATAR_PRESETS.some((p) => p.id === saved.avatarId)
         ? saved.avatarId
         : AVATAR_PRESETS[0]?.id || '',
@@ -45,6 +46,7 @@ const loadConfig = () => {
     return {
       apiKey: '',
       persona: '',
+      systemPrompt: '',
       avatarId: AVATAR_PRESETS[0]?.id || '',
       voiceId: VOICES[0].id,
       mode: 'selected',
@@ -96,6 +98,7 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
         mode: config.mode,
         voice: selectedVoice,
         persona: config.persona,
+        systemPrompt: config.systemPrompt,
         onMessages: setMessages,
         onStatus: setStatus,
         onStopped: () => {
@@ -267,6 +270,20 @@ export default function AiVtuberPresetDialog({ open, onClose, onStart, onStop })
           onChange={(e) => updateConfig({ persona: e.target.value })}
           inputProps={{ maxLength: 600 }}
           helperText="Set the host name, personality, and rules. The AI uses these in every reply. Saved only in this browser."
+        />
+
+        <TextField
+          fullWidth
+          multiline
+          minRows={3}
+          maxRows={7}
+          size="small"
+          label="System prompt (optional)"
+          placeholder="You are Riya, a friendly gaming VTuber. Always reply in Hinglish. Keep answers short and mention previous chat when relevant. Never discuss politics."
+          value={config.systemPrompt}
+          onChange={(e) => updateConfig({ systemPrompt: e.target.value })}
+          inputProps={{ maxLength: 4000 }}
+          helperText="Extra instructions sent as the AI's system prompt. The reader remembers the recent conversation and keeps context between replies. Restart the reader to apply changes to a running session."
         />
 
         <Box>

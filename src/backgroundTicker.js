@@ -77,12 +77,14 @@ export function startFrameLoop(callback, { fps = 30 } = {}) {
   const minInterval = 1000 / safeFps
   // Allow slightly early worker ticks so a 16ms worker cadence can hit 30fps.
   const tolerance = Math.min(8, minInterval * 0.25)
+  const threshold = minInterval - tolerance
 
   let stopped = false
   let rafId = 0
   let timerId = 0
   let unsubscribeWorker = null
   let lastRun = 0
+  let lastRaf = 0
   let hiddenMode = false
 
   const tick = (now) => {
@@ -95,22 +97,25 @@ export function startFrameLoop(callback, { fps = 30 } = {}) {
 
   const visibleTick = (now) => {
     if (stopped) return
-    if (document.hidden) {
-      enterHidden()
-      return
-    }
+    const t = typeof now === 'number' ? now : performance.now()
+    lastRaf = t
+    // rAF can fire at 60/120Hz; only render at the requested frame rate.
+    if (t - lastRun >= threshold) tick(t)
     rafId = requestAnimationFrame(visibleTick)
-    tick(typeof now === 'number' ? now : performance.now())
   }
 
-  const hiddenTick = (now = performance.now()) => {
+  // Called by the worker timer while the tab is hidden, or as a watchdog when
+  // rAF stalls without a visibilitychange event (occluded/minimized windows).
+  const backgroundTick = (now = performance.now()) => {
     if (stopped) return
-    if (!document.hidden) {
-      enterVisible()
-      return
-    }
-    if (now - lastRun < minInterval - tolerance) return
+    if (!document.hidden && now - lastRaf < 200) return
+    if (now - lastRun < threshold) return
     tick(now)
+  }
+
+  const startFallbackTimer = () => {
+    if (timerId) return
+    timerId = setInterval(() => backgroundTick(performance.now()), Math.max(16, Math.round(minInterval)))
   }
 
   function enterHidden() {
@@ -119,28 +124,21 @@ export function startFrameLoop(callback, { fps = 30 } = {}) {
       cancelAnimationFrame(rafId)
       rafId = 0
     }
-    if (unsubscribeWorker || timerId) return
-    const listener = () => hiddenTick(performance.now())
-    unsubscribeWorker = subscribeWorker(listener)
     if (!unsubscribeWorker) {
-      timerId = setInterval(listener, Math.max(16, Math.round(minInterval)))
+      const listener = () => backgroundTick(performance.now())
+      unsubscribeWorker = subscribeWorker(listener)
+      if (!unsubscribeWorker) startFallbackTimer()
     }
     // Render one frame immediately so hiding the tab never leaves a stale frame.
     lastRun = 0
-    hiddenTick(performance.now())
+    tick(performance.now())
   }
 
   function enterVisible() {
     hiddenMode = false
-    if (unsubscribeWorker) {
-      unsubscribeWorker()
-      unsubscribeWorker = null
-    }
-    if (timerId) {
-      clearInterval(timerId)
-      timerId = 0
-    }
+    // Keep the worker subscribed: it doubles as a watchdog for stalled rAF.
     if (rafId) cancelAnimationFrame(rafId)
+    lastRaf = performance.now()
     rafId = requestAnimationFrame(visibleTick)
   }
 
@@ -150,9 +148,18 @@ export function startFrameLoop(callback, { fps = 30 } = {}) {
     else enterVisible()
   }
 
+  // Worker timer runs for the lifetime of the loop so a stalled rAF is always
+  // detected, even on browsers that do not fire visibilitychange on minimize.
+  const workerListener = () => backgroundTick(performance.now())
+  unsubscribeWorker = subscribeWorker(workerListener)
+  if (!unsubscribeWorker) startFallbackTimer()
+
   document.addEventListener('visibilitychange', onVisibility)
   if (document.hidden) enterHidden()
-  else rafId = requestAnimationFrame(visibleTick)
+  else {
+    lastRaf = performance.now()
+    rafId = requestAnimationFrame(visibleTick)
+  }
 
   return {
     stop() {

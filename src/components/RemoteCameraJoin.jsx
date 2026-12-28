@@ -496,52 +496,6 @@ export default function RemoteCameraJoin({ peerId, mode = 'camera' }) {
               </Typography>
             </Box>
           )}
-          {isLive && (
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 12,
-                left: 12,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.75,
-                px: 1.1,
-                py: 0.45,
-                borderRadius: 5,
-                fontSize: 11,
-                fontWeight: 700,
-                bgcolor: 'rgba(12,24,16,0.82)',
-                color: '#81c784',
-                border: '1px solid rgba(129,199,132,0.4)',
-              }}
-            >
-              <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#4caf50' }} />
-              Live to host
-            </Box>
-          )}
-          {isConnecting && (
-            <Box
-              sx={{
-                position: 'absolute',
-                top: 12,
-                left: 12,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.75,
-                px: 1.1,
-                py: 0.45,
-                borderRadius: 5,
-                fontSize: 11,
-                fontWeight: 600,
-                bgcolor: 'rgba(20,24,34,0.82)',
-                color: '#90caf9',
-                border: '1px solid rgba(144,202,249,0.35)',
-              }}
-            >
-              <CircularProgress size={10} color="inherit" />
-              Connecting…
-            </Box>
-          )}
         </Box>
 
         <Box sx={{ p: { xs: 1.75, sm: 2.25 }, display: 'flex', flexDirection: 'column', gap: 1.4, minWidth: 0 }}>

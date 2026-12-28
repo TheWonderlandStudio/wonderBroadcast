@@ -63,7 +63,8 @@ import Switch from '@mui/material/Switch'
 import Frame from './components/Frame.jsx'
 import LiveChatPanel from './components/LiveChatPanel.jsx'
 import SuperChatReader from './components/SuperChatReader.jsx'
-import GuestVtuberDialog, { GuestVoiceFields, useGuestVoice } from './components/GuestVtuberDialog.jsx'
+import GuestVtuberDialog, { GuestVoiceFields, GuestVoicePicker, useGuestVoice } from './components/GuestVtuberDialog.jsx'
+import { normalizeGuestVoice } from './guestVoice.js'
 import { createStudioHistory, restoreSceneLayout, studioHistoryShortcut } from './studioHistory.js'
 import PresetsPanel from './components/PresetsPanel.jsx'
 import Hint from './components/Hint.jsx'
@@ -422,6 +423,62 @@ const SOURCE_OPTIONS = [
   { type: 'text', label: 'Text' },
   { type: 'browser', label: 'Browser' },
   { type: 'chat', label: 'Chat' },
+]
+
+// Extra VTuber sources live in the VTuber submenu, but the AI source form can
+// request them too.
+const SOURCE_PICKER_OPTIONS = [
+  ...SOURCE_OPTIONS,
+  { type: 'guest-vtuber', label: 'AI Guest VTuber' },
+  { type: 'remote-vtuber', label: 'Guest VTuber (P2P)' },
+]
+
+const STUDIO_TOUR_STEPS = [
+  {
+    target: '[data-tour="add-source"]',
+    title: 'Add a source',
+    text: 'Click + to add a Camera, Screen, Image or Video, Text, Captions, VTuber or AI Guest VTuber. The + menu is open now.',
+    placement: 'right',
+    gap: 204,
+  },
+  {
+    target: '[data-tour="preview"]',
+    title: 'Arrange it in the preview',
+    text: 'Click a source to select it. Drag to move, drag a corner to resize, and use the round handle to rotate. You can also drop images or videos straight here.',
+    placement: 'bottom',
+  },
+  {
+    target: '[data-tour="presets"]',
+    title: 'Presets, assets & AI',
+    text: 'Presets gives quick layouts, Assets has alert and panel overlays, AI VTuber replies to live chat, and AI Setup Chat builds your scene from a prompt.',
+    placement: 'right',
+  },
+  {
+    target: '[data-tour="scenes"]',
+    title: 'Use scenes for layouts',
+    text: 'Add scenes with +, click to switch, and right-click a scene to rename or delete it. Use separate scenes for Starting Soon, Live and Ending.',
+    placement: 'top',
+  },
+  {
+    target: '[data-tour="audio"]',
+    title: 'Balance the audio',
+    text: 'Set volume and mute Master Audio, any source, or Mic/Aux. Right-click a media row for playback options.',
+    placement: 'top',
+  },
+  {
+    target: '[data-tour="controls"]',
+    title: 'Go live or record',
+    text: 'Open Setup Broadcast to connect a platform, then use Start Streaming or Start Recording. Recording saves locally and keeps running in the background.',
+    placement: 'top',
+  },
+]
+
+const CHAT_TOUR_STEPS = [
+  {
+    target: '[data-tour="livechat"]',
+    title: 'Show live chat',
+    text: 'Paste your stream, channel or chat URL here and click Load to display live chat in your stream.',
+  },
 ]
 
 const sourceRowSx = {
@@ -992,7 +1049,7 @@ function SourcePickerDialog({ initialTypes = [], onCancel, onConfirm }) {
             gap: 1,
           }}
         >
-          {SOURCE_OPTIONS.map((opt) => {
+          {SOURCE_PICKER_OPTIONS.map((opt) => {
             const on = picked.has(opt.type)
             return (
               <Box
@@ -1585,7 +1642,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
   const [mediaControls, setMediaControls] = useState(false)
   const [mediaAutoplay, setMediaAutoplay] = useState(true)
   const [mediaVolume, setMediaVolume] = useState(1)
-  const [captureAudio, setCaptureAudio] = useState(false)
+  // Ask for system/tab audio by default so screen and window captures reach
+  // viewers. The browser picker still lets the user opt out per capture.
+  const [captureAudio, setCaptureAudio] = useState(true)
   const [videoDevices, setVideoDevices] = useState([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
   const [remoteSession, setRemoteSession] = useState(null)
@@ -1599,6 +1658,7 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
   const streamRef = useRef(null)
   const urlRef = useRef('')
   const committed = useRef(false)
+  const addedRef = useRef(false)
 
   useEffect(() => {
     if (sizeTouched) return
@@ -1765,14 +1825,12 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
     setFile(f)
     setUrl(u)
     setNaturalSize(null)
-    if (type === 'image') {
-      const img = new Image()
-      img.onload = () => {
-        if (urlRef.current === u) {
-          setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight })
+    if (type === 'image' || type === 'video') {
+      readDroppedMediaSize(type, u).then((size) => {
+        if (urlRef.current === u && size?.width > 0 && size?.height > 0) {
+          setNaturalSize(size)
         }
-      }
-      img.src = u
+      })
     }
   }
 
@@ -1900,7 +1958,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
         avatarUrl: avatar.url,
         ...(avatar.fallbackUrl ? { avatarFallbackUrl: avatar.fallbackUrl } : {}),
         avatarView: normalizeAvatarView(avatarView),
-        avatarMotion: normalizeAvatarMotion(avatarMotion),
+        avatarMotion: isGuestVoice
+          ? { ...DEFAULT_AVATAR_MOTION, enabled: false, deviceId: '' }
+          : normalizeAvatarMotion(avatarMotion),
         transform: {
           width: Number(width) || 480,
           height: Number(height) || 640,
@@ -1908,12 +1968,20 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
       }
       if (isGuestVoice) {
         voice.start({
-          onAttach: (controller) => onAdd({
-            ...source,
-            guestVoice: true,
-          }, controller),
+          onAttach: (controller) => {
+            const id = onAdd({
+              ...source,
+              guestVoice: true,
+              aiVtuber: true,
+              guestVoiceConfig: voice.voiceConfig,
+            }, controller)
+            if (id != null) addedRef.current = true
+            return id
+          },
           onEnd: onGuestVoiceEnd,
-          onReady: onClose,
+          onReady: () => {
+            if (!addedRef.current) onClose?.()
+          },
         })
       } else {
         committed.current = true
@@ -1978,6 +2046,9 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
           width: Number(width) || size.width || 640,
           height: Number(height) || size.height || 360,
         },
+        ...(size.width > 0 && size.height > 0 && (type === 'image' || type === 'video')
+          ? { naturalWidth: size.width, naturalHeight: size.height }
+          : {}),
         ...(type === 'video' || type === 'audio'
           ? {
               loop: mediaLoop,
@@ -2462,8 +2533,12 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
             )}
             <Box sx={sectionLabelSx}>Framing &amp; position</Box>
             <AvatarViewControls value={avatarView} onChange={setAvatarView} />
-            <Box sx={sectionLabelSx}>Body tracking</Box>
-            <AvatarMotionControls value={avatarMotion} onChange={setAvatarMotion} />
+            {!isGuestVoice && (
+              <>
+                <Box sx={sectionLabelSx}>Body tracking</Box>
+                <AvatarMotionControls value={avatarMotion} onChange={setAvatarMotion} />
+              </>
+            )}
             <Box
               sx={{
                 fontSize: 10.5,
@@ -2475,8 +2550,10 @@ function SourceSetupDialog({ type, defaultTextName, onClose, onAdd, onGuestVoice
               VRoidPreset A–C are the sample models pixiv publishes as downloadable VRM
               files. The avatar renders live in 3D with a transparent background, idle
               motion, blinking, and cursor look-at. Pick full body, upper body, bust, or
-              head framing and fine-tune position, zoom, and turn. Turn on body tracking to
-              make the avatar follow your head, arms, and body through a separate webcam.
+              head framing and fine-tune position, zoom, and turn.
+              {isGuestVoice
+                ? ' This AI VTuber answers chat and talks with the selected Sarvam voice.'
+                : ' Turn on body tracking to make the avatar follow your head, arms, and body through a separate webcam.'}{' '}
               You can also load any custom VRM URL.
             </Box>
           </>
@@ -2563,6 +2640,7 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [newStream, setNewStream] = useState(null)
   const [streamType, setStreamType] = useState(source.type)
   const [newUrl, setNewUrl] = useState('')
+  const [naturalSize, setNaturalSize] = useState(() => sourceNaturalSize(source))
   const [browserUrl, setBrowserUrl] = useState(source.url || '')
   const [chatTheme, setChatTheme] = useState(source.theme || 'dark')
   const [error, setError] = useState('')
@@ -2605,6 +2683,9 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
   const [avatarMotion, setAvatarMotion] = useState(() =>
     normalizeAvatarMotion(source.avatarMotion),
   )
+  const [guestVoiceConfig, setGuestVoiceConfig] = useState(() =>
+    normalizeGuestVoice(source.guestVoiceConfig),
+  )
   const newStreamRef = useRef(null)
   const newUrlRef = useRef('')
   const savedRef = useRef(false)
@@ -2617,6 +2698,13 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     source.type === 'image' || source.type === 'video' || source.type === 'audio'
   const isCaption = source.type === 'captions'
   const isAvatar = source.type === 'avatar'
+  const isAiVtuber = Boolean(
+    source.aiVtuber ||
+      source.aiVtuberController ||
+      source.guestVoice ||
+      source.guestVoiceController ||
+      /^AI VTuber\b/i.test(String(source.name || '')),
+  )
   const isText = source.type === 'text' || isCaption
   const activeStream = newStream || source.stream || null
   const activeHasVideo = Boolean(
@@ -2722,18 +2810,17 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     newUrlRef.current = u
     setNewUrl(u)
     setName((n) => (n === source.name ? f.name : n))
-    if (source.type === 'image') {
-      const img = new Image()
-      img.onload = () => {
-        if (newUrlRef.current === u && img.naturalWidth && img.naturalHeight) {
-          setValues((v) => ({
-            ...v,
-            width: String(img.naturalWidth),
-            height: String(img.naturalHeight),
-          }))
-        }
-      }
-      img.src = u
+    if (source.type === 'image' || source.type === 'video') {
+      setNaturalSize(null)
+      readDroppedMediaSize(source.type, u).then((size) => {
+        if (newUrlRef.current !== u || !(size?.width > 0 && size?.height > 0)) return
+        setNaturalSize({ width: Math.round(size.width), height: Math.round(size.height) })
+        setValues((v) => ({
+          ...v,
+          width: String(Math.round(size.width)),
+          height: String(Math.round(size.height)),
+        }))
+      })
     }
   }
 
@@ -2768,7 +2855,12 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
       patch.avatarUrl = avatar.url
       patch.avatarFallbackUrl = avatar.fallbackUrl || ''
       patch.avatarView = normalizeAvatarView(avatarView)
-      patch.avatarMotion = normalizeAvatarMotion(avatarMotion)
+      patch.avatarMotion = isAiVtuber
+        ? { ...normalizeAvatarMotion(avatarMotion), enabled: false, deviceId: '' }
+        : normalizeAvatarMotion(avatarMotion)
+    }
+    if (source.guestVoice) {
+      patch.guestVoiceConfig = normalizeGuestVoice(guestVoiceConfig)
     }
     if (source.type === 'video' || source.type === 'audio') {
       patch.loop = mediaLoop
@@ -2809,6 +2901,10 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
     if (newUrl) {
       patch.url = newUrl
       newUrlRef.current = ''
+    }
+    if (naturalSize && (source.type === 'image' || source.type === 'video')) {
+      patch.naturalWidth = naturalSize.width
+      patch.naturalHeight = naturalSize.height
     }
     if (source.type === 'browser' || source.type === 'chat') {
       const base =
@@ -3059,12 +3155,15 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
                     controls
                     onLoadedMetadata={(e) => {
                       const v = e.currentTarget
-                      if (newUrlRef.current && v.videoWidth && v.videoHeight) {
-                        setValues((val) => ({
-                          ...val,
-                          width: String(v.videoWidth),
-                          height: String(v.videoHeight),
-                        }))
+                      if (v.videoWidth && v.videoHeight) {
+                        setNaturalSize({ width: v.videoWidth, height: v.videoHeight })
+                        if (newUrlRef.current) {
+                          setValues((val) => ({
+                            ...val,
+                            width: String(v.videoWidth),
+                            height: String(v.videoHeight),
+                          }))
+                        }
                       }
                     }}
                     sx={{ maxWidth: '100%', maxHeight: '100%', display: 'block' }}
@@ -3235,12 +3334,26 @@ function SourceSettingsDialog({ source, onClose, onSave }) {
             <AvatarPicker value={avatar} onChange={setAvatar} compact />
             <Box sx={sectionLabelSx}>Framing &amp; position</Box>
             <AvatarViewControls value={avatarView} onChange={setAvatarView} compact />
-            <Box sx={sectionLabelSx}>Body tracking</Box>
-            <AvatarMotionControls
-              value={avatarMotion}
-              onChange={setAvatarMotion}
-              compact
-            />
+            {!isAiVtuber && (
+              <>
+                <Box sx={sectionLabelSx}>Body tracking</Box>
+                <AvatarMotionControls
+                  value={avatarMotion}
+                  onChange={setAvatarMotion}
+                  compact
+                />
+              </>
+            )}
+            {source.guestVoice && (
+              <>
+                <Box sx={sectionLabelSx}>Sarvam voice</Box>
+                <GuestVoicePicker
+                  value={guestVoiceConfig}
+                  onChange={setGuestVoiceConfig}
+                  compact
+                />
+              </>
+            )}
           </>
         )}
         <Box sx={sectionLabelSx}>Position</Box>
@@ -3896,6 +4009,9 @@ function PanelToolbar({
             return id
           }}
           onEnd={(id, controller, message) => onEndGuestVoice(sceneId, id, controller, message)}
+          onVoiceChange={(config) =>
+            onUpdateSource(sceneId, guestVoiceDialog, { guestVoiceConfig: config }, { record: false })
+          }
         />
       )}
       {dialogType && (
@@ -3907,7 +4023,10 @@ function PanelToolbar({
           onAdd={(source, controller) => {
             if (controller) {
               const id = onAttachGuestVoice(sceneId, null, controller, source)
-              if (id != null) onSelect(id)
+              if (id != null) {
+                onSelect(id)
+                setDialogType(null)
+              }
               return id
             }
             addSource(source)
@@ -4626,7 +4745,7 @@ function PreviewSource({
         sx={{
           width: '100%',
           height: '100%',
-          objectFit: 'fill',
+          objectFit: 'contain',
           display: 'block',
           bgcolor: '#000000',
         }}
@@ -4652,7 +4771,7 @@ function PreviewSource({
         component="img"
         src={source.url}
         alt=""
-        sx={{ width: '100%', height: '100%', objectFit: 'fill', display: 'block' }}
+        sx={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
       />
     )
   } else if (source.url && source.type === 'video') {
@@ -4669,7 +4788,7 @@ function PreviewSource({
         sx={{
           width: '100%',
           height: '100%',
-          objectFit: 'fill',
+          objectFit: 'contain',
           display: 'block',
           bgcolor: '#000000',
         }}
@@ -4882,6 +5001,22 @@ function droppedMediaType(file) {
     return 'audio'
   }
   return ''
+}
+
+// Fit media inside a box without stretching it (same as CSS object-fit: contain).
+function containMediaSize(naturalWidth, naturalHeight, boxWidth, boxHeight) {
+  if (!(naturalWidth > 0 && naturalHeight > 0 && boxWidth > 0 && boxHeight > 0)) return null
+  const fit = Math.min(boxWidth / naturalWidth, boxHeight / naturalHeight)
+  return {
+    width: Math.max(10, Math.round(naturalWidth * fit)),
+    height: Math.max(10, Math.round(naturalHeight * fit)),
+  }
+}
+
+function sourceNaturalSize(source) {
+  const width = Number(source?.naturalWidth) || 0
+  const height = Number(source?.naturalHeight) || 0
+  return width > 0 && height > 0 ? { width, height } : null
 }
 
 function readDroppedMediaSize(type, url) {
@@ -5345,6 +5480,9 @@ function Preview({
           type,
           name: file.name || (type === 'image' ? 'Dropped image' : type === 'video' ? 'Dropped video' : 'Dropped audio'),
           url,
+          ...(natural?.width > 0 && natural?.height > 0
+            ? { naturalWidth: Math.round(natural.width), naturalHeight: Math.round(natural.height) }
+            : {}),
           transform: {
             x: Math.round(Math.max(0, Math.min(canvas.width - width, centerX - width / 2))),
             y: Math.round(Math.max(0, Math.min(canvas.height - height, centerY - height / 2))),
@@ -6032,8 +6170,13 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   const [levels, setLevels] = useState({ main: 0, mic: 0, bySource: {} })
   const [monitor, setMonitor] = useState(false)
   useEffect(() => {
+    // Guest voice has its own AudioContext. Its monitor is only used when the
+    // main monitor is off (otherwise it is already heard through mainGain).
     for (const source of sources) {
-      source.guestVoiceController?.setMonitor(!monitor && !source.muted, source.volume)
+      source.guestVoiceController?.setMonitor(
+        !monitor && !source.muted,
+        typeof source.volume === 'number' ? source.volume : 1,
+      )
     }
     return () => {
       for (const source of sources) source.guestVoiceController?.setMonitor(false)
@@ -6053,8 +6196,10 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   const rafRef = useRef(null)
   const streamsRef = useRef([])
   const connectedMediaRef = useRef(new Set())
-  const connectedStreamsRef = useRef(new Set())
+  const streamNodesRef = useRef(new Map())
   const sourceNodesRef = useRef(new Map())
+  const levelBuffersRef = useRef(new WeakMap())
+  const lastLevelsRef = useRef({ main: -1, mic: -1, bySource: {} })
   const sourcesRef = useRef(sources)
   useEffect(() => { sourcesRef.current = sources }, [sources])
   useEffect(() => {
@@ -6063,11 +6208,17 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   useEffect(() => {
     const mainTrack = tracks.find((t) => t.id === 'main')
     const micTrack = tracks.find((t) => t.id === 'mic')
+    const mainMul = mainTrack?.muted ? 0 : (mainTrack?.volume ?? 80) / 100
     if (mainGainRef.current) {
-      mainGainRef.current.gain.value = mainTrack?.muted ? 0 : (mainTrack?.volume ?? 80) / 100
+      mainGainRef.current.gain.value = mainMul
     }
     if (micGainRef.current) {
-      micGainRef.current.gain.value = micTrack?.muted ? 0 : (micTrack?.volume ?? 60) / 100
+      const hasMicSource = (sourcesRef.current || []).some(
+        (s) => s?.type === 'mic' && s.stream && s.stream.getAudioTracks?.().length > 0,
+      )
+      micGainRef.current.gain.value = hasMicSource
+        ? 0
+        : (micTrack?.muted ? 0 : (micTrack?.volume ?? 60) / 100) * mainMul
     }
   }, [tracks])
   useEffect(() => {
@@ -6091,15 +6242,29 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
       micStreamRef.current.getTracks().forEach((t) => t.stop())
       micStreamRef.current = null
     }
+    if (!navigator.mediaDevices?.getUserMedia) return
     navigator.mediaDevices
       .getUserMedia({ audio: { deviceId: { exact: selectedMic } } })
       .then((stream) => {
+        if (audioContextRef.current !== ctx) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
+        const prevGain = micGainRef.current
+        if (prevGain) {
+          try {
+            prevGain.disconnect()
+          } catch (e) {}
+        }
         micStreamRef.current = stream
         streamsRef.current.push(stream)
         const src = ctx.createMediaStreamSource(stream)
         const gain = ctx.createGain()
         const mt = tracksRef.current.find((t) => t.id === 'mic')
-        gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 60) / 100
+        const mMain = tracksRef.current.find((t) => t.id === 'main')
+        gain.gain.value =
+          (mt?.muted ? 0 : (mt?.volume ?? 60) / 100) *
+          (mMain?.muted ? 0 : (mMain?.volume ?? 80) / 100)
         micGainRef.current = gain
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 256
@@ -6113,8 +6278,13 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
       .catch(() => {})
   }, [selectedMic])
   const computeLevel = (analyser) => {
-    if (!analyser) return 0
-    const data = new Uint8Array(analyser.frequencyBinCount)
+    if (!analyser || typeof analyser.getByteFrequencyData !== 'function') return 0
+    if (!(analyser.frequencyBinCount > 0)) return 0
+    let data = levelBuffersRef.current.get(analyser)
+    if (!data || data.length !== analyser.frequencyBinCount) {
+      data = new Uint8Array(analyser.frequencyBinCount)
+      levelBuffersRef.current.set(analyser, data)
+    }
     analyser.getByteFrequencyData(data)
     let sum = 0
     for (let i = 0; i < data.length; i += 1) sum += data[i] * data[i]
@@ -6124,12 +6294,22 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   const ensureSourceChain = (ctx, id, mainGain, kind) => {
     const existing = sourceNodesRef.current.get(id)
     if (existing && existing.kind === kind) return existing
+    if (existing) {
+      try {
+        existing.gain.disconnect()
+      } catch (e) {}
+      try {
+        existing.analyser.disconnect()
+      } catch (e) {}
+    }
     const gain = ctx.createGain()
     const analyser = ctx.createAnalyser()
     analyser.fftSize = 256
     gain.connect(analyser)
     if (mainGain) {
-      try { gain.connect(mainGain) } catch (e) {}
+      try {
+        gain.connect(mainGain)
+      } catch (e) {}
     }
     const chain = { gain, analyser, kind }
     sourceNodesRef.current.set(id, chain)
@@ -6137,34 +6317,18 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
   }
   const connectMediaElements = () => {
     const ctx = audioContextRef.current
-    if (!ctx) return
-    if (!mainAnalyserRef.current) {
-      const gain = ctx.createGain()
-      const mt = tracksRef.current.find((t) => t.id === 'main')
-      gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 80) / 100
-      mainGainRef.current = gain
-      if (streamDestRef.current) {
-        try { gain.connect(streamDestRef.current) } catch (e) {}
-      }
-      const analyser = ctx.createAnalyser()
-      analyser.fftSize = 256
-      gain.connect(analyser)
-      mainAnalyserRef.current = analyser
-      if (monitorRef.current) {
-        try { gain.connect(ctx.destination) } catch (e) {}
-      }
-    }
-    const analyser = mainAnalyserRef.current
-    const mainGain = mainGainRef.current || analyser
-    const sourceEls = Array.from(document.querySelectorAll('[data-preview-source]'))
+    const mainGain = mainGainRef.current
+    if (!ctx || !mainGain) return
+    // Media elements (video/audio files) are routed through Web Audio so
+    // their sound goes to the stream/recording bus. The element itself keeps
+    // applying its volume/mute state.
+    const sourceEls = Array.from(document.querySelectorAll('[data-preview] [data-preview-source]'))
     sourceEls.forEach((sourceEl) => {
       const sourceId = Number(sourceEl.getAttribute('data-preview-source'))
       const el = sourceEl.querySelector('video, audio')
       if (!el || el.srcObject || connectedMediaRef.current.has(el)) return
       try {
         const node = ctx.createMediaElementSource(el)
-        // Media source elements apply source.volume/muted directly on the
-        // element, so keep this chain gain at 1.
         const chain = ensureSourceChain(ctx, sourceId, mainGain, 'media')
         node.connect(chain.gain)
         connectedMediaRef.current.add(el)
@@ -6172,27 +6336,83 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
         // Element already connected or blocked by CORS; leave it as-is.
       }
     })
-    // Capture audio from live media streams (screen/window/camera/mic capture)
-    // directly from their MediaStream, independent of element mute state.
+    // Capture audio from live MediaStream sources (screen/window/camera/mic
+    // capture, guest voice, AI VTuber). Track changes are tracked by key so a
+    // stream that gains an audio track later is connected as well.
     const currentSources = sourcesRef.current || []
+    const activeIds = new Set()
     currentSources.forEach((s) => {
-      const stream = s?.stream
-      if (!stream || connectedStreamsRef.current.has(stream)) return
-      const audioTracks = typeof stream.getAudioTracks === 'function' ? stream.getAudioTracks() : []
-      if (!audioTracks || audioTracks.length === 0) {
-        connectedStreamsRef.current.add(stream)
+      if (!s) return
+      activeIds.add(s.id)
+      const stream = s.stream
+      let existing = streamNodesRef.current.get(s.id)
+      if (existing && existing.stream !== stream) {
+        try {
+          existing.node.disconnect()
+        } catch (e) {}
+        streamNodesRef.current.delete(s.id)
+        existing = null
+      }
+      if (!stream) return
+      const audioTracks =
+        typeof stream.getAudioTracks === 'function'
+          ? stream.getAudioTracks().filter((t) => t && t.readyState === 'live')
+          : []
+      const key = audioTracks.map((t) => t.id).join(',')
+      if (!key) {
+        if (existing) {
+          try {
+            existing.node.disconnect()
+          } catch (e) {}
+          streamNodesRef.current.delete(s.id)
+        }
         return
+      }
+      if (existing && existing.key === key) {
+        if (existing.chain?.kind === 'stream') {
+          existing.chain.gain.gain.value = s.muted
+            ? 0
+            : typeof s.volume === 'number'
+              ? s.volume
+              : 1
+        }
+        return
+      }
+      if (existing) {
+        try {
+          existing.node.disconnect()
+        } catch (e) {}
+        streamNodesRef.current.delete(s.id)
       }
       try {
         const src = ctx.createMediaStreamSource(stream)
         const chain = ensureSourceChain(ctx, s.id, mainGain, 'stream')
-        chain.gain.gain.value = s.muted ? 0 : (typeof s.volume === 'number' ? s.volume : 1)
+        chain.gain.gain.value = s.muted
+          ? 0
+          : typeof s.volume === 'number'
+            ? s.volume
+            : 1
         src.connect(chain.gain)
-        connectedStreamsRef.current.add(stream)
-      } catch (e) {
-        connectedStreamsRef.current.add(stream)
-      }
+        streamNodesRef.current.set(s.id, { stream, node: src, key, chain })
+      } catch (e) {}
     })
+    for (const [id, entry] of streamNodesRef.current) {
+      if (activeIds.has(id)) continue
+      try {
+        entry.node.disconnect()
+      } catch (e) {}
+      streamNodesRef.current.delete(id)
+    }
+    for (const [id, chain] of sourceNodesRef.current) {
+      if (activeIds.has(id)) continue
+      try {
+        chain.gain.disconnect()
+      } catch (e) {}
+      try {
+        chain.analyser.disconnect()
+      } catch (e) {}
+      sourceNodesRef.current.delete(id)
+    }
   }
   useEffect(() => {
     let cancelled = false
@@ -6200,84 +6420,153 @@ function AudioMixer({ sources = [], sceneId = null, onUpdateSource = () => {}, o
     audioContextRef.current = ctx
     const streamDest = ctx.createMediaStreamDestination()
     streamDestRef.current = streamDest
+    // Master bus: every source (media files, capture streams, guest/AI
+    // voices) feeds mainGain, which always goes to the stream/recording
+    // destination. It only goes to the speakers when monitoring is enabled.
+    const mainGain = ctx.createGain()
+    const mainTrack = tracksRef.current.find((t) => t.id === 'main')
+    mainGain.gain.value = mainTrack?.muted ? 0 : (mainTrack?.volume ?? 80) / 100
+    mainGain.connect(streamDest)
+    const mainAnalyser = ctx.createAnalyser()
+    mainAnalyser.fftSize = 256
+    mainGain.connect(mainAnalyser)
+    mainGainRef.current = mainGain
+    mainAnalyserRef.current = mainAnalyser
+    if (monitorRef.current) {
+      try {
+        mainGain.connect(ctx.destination)
+      } catch (e) {}
+    }
     onAudioStreamRef.current?.(streamDest.stream)
-    const resume = () => { if (ctx.state === 'suspended') ctx.resume().catch(() => {}) }
+    const resume = () => {
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    }
     resume()
-    window.addEventListener('pointerdown', resume)
-    window.addEventListener('keydown', resume)
-    // Mic input (default device).
-    navigator.mediaDevices
-      .getUserMedia({ audio: true })
-      .then((stream) => {
-        if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop())
-          return
-        }
-        streamsRef.current.push(stream)
-        micStreamRef.current = stream
-        const src = ctx.createMediaStreamSource(stream)
-        const gain = ctx.createGain()
-        const mt = tracksRef.current.find((t) => t.id === 'mic')
-        gain.gain.value = mt?.muted ? 0 : (mt?.volume ?? 60) / 100
-        micGainRef.current = gain
-        const analyser = ctx.createAnalyser()
-        analyser.fftSize = 256
-        src.connect(gain)
-        gain.connect(analyser)
-        if (streamDestRef.current) {
-          try { gain.connect(streamDestRef.current) } catch (e) {}
-        }
-        micAnalyserRef.current = analyser
-        navigator.mediaDevices.enumerateDevices().then((devices) => {
-          const inputs = devices.filter((d) => d.kind === 'audioinput')
-          setMicDevices(inputs)
-          const track = stream.getAudioTracks()[0]
-          const settings = track ? track.getSettings() : {}
-          if (settings.deviceId) setSelectedMic(settings.deviceId)
-        }).catch(() => {})
-      })
-      .catch(() => {
-        // Mic permission denied; leave mic meter at zero.
-      })
-    const connectInterval = setInterval(connectMediaElements, 100)
+    window.addEventListener('pointerdown', resume, true)
+    window.addEventListener('keydown', resume, true)
+    window.addEventListener('touchstart', resume, true)
+    // Mic input (default device). It goes straight to the stream destination
+    // (not the monitor) so monitoring never causes speaker feedback.
+    if (navigator.mediaDevices?.getUserMedia) {
+      navigator.mediaDevices
+        .getUserMedia({ audio: true })
+        .then((stream) => {
+          if (cancelled || audioContextRef.current !== ctx) {
+            stream.getTracks().forEach((t) => t.stop())
+            return
+          }
+          streamsRef.current.push(stream)
+          micStreamRef.current = stream
+          const src = ctx.createMediaStreamSource(stream)
+          const gain = ctx.createGain()
+          const mt = tracksRef.current.find((t) => t.id === 'mic')
+          const mMain = tracksRef.current.find((t) => t.id === 'main')
+          gain.gain.value =
+            (mt?.muted ? 0 : (mt?.volume ?? 60) / 100) *
+            (mMain?.muted ? 0 : (mMain?.volume ?? 80) / 100)
+          micGainRef.current = gain
+          const analyser = ctx.createAnalyser()
+          analyser.fftSize = 256
+          src.connect(gain)
+          gain.connect(analyser)
+          try {
+            gain.connect(streamDest)
+          } catch (e) {}
+          micAnalyserRef.current = analyser
+          navigator.mediaDevices
+            .enumerateDevices()
+            .then((devices) => {
+              if (cancelled) return
+              const inputs = devices.filter((d) => d.kind === 'audioinput')
+              setMicDevices(inputs)
+              const track = stream.getAudioTracks()[0]
+              const settings = track ? track.getSettings() : {}
+              if (settings.deviceId) setSelectedMic(settings.deviceId)
+            })
+            .catch(() => {})
+        })
+        .catch(() => {
+          // Mic permission denied; leave mic meter at zero.
+        })
+    }
+    const connectInterval = setInterval(connectMediaElements, 150)
     connectMediaElements()
     const mutationObserver = new MutationObserver(() => connectMediaElements())
-    mutationObserver.observe(document, { childList: true, subtree: true })
+    mutationObserver.observe(document.body || document.documentElement, {
+      childList: true,
+      subtree: true,
+    })
     const levelInterval = setInterval(() => {
       const current = tracksRef.current
       if (!current) return
+      const mainTrack = current.find((t) => t.id === 'main')
+      const micTrack = current.find((t) => t.id === 'mic')
+      const currentSources = sourcesRef.current || []
+      const hasMicSource = currentSources.some(
+        (s) => s?.type === 'mic' && s.stream && typeof s.stream.getAudioTracks === 'function' && s.stream.getAudioTracks().length > 0,
+      )
+      if (micGainRef.current) {
+        const mainMul = mainTrack?.muted ? 0 : (mainTrack?.volume ?? 80) / 100
+        micGainRef.current.gain.value = hasMicSource
+          ? 0
+          : (micTrack?.muted ? 0 : (micTrack?.volume ?? 60) / 100) * mainMul
+      }
       const bySource = {}
-      ;(sourcesRef.current || []).forEach((s) => {
+      currentSources.forEach((s) => {
         const chain = sourceNodesRef.current.get(s.id)
         if (!chain) {
           bySource[s.id] = 0
           return
         }
         if (chain.kind === 'stream') {
-          chain.gain.gain.value = s.muted ? 0 : (typeof s.volume === 'number' ? s.volume : 1)
+          chain.gain.gain.value = s.muted
+            ? 0
+            : typeof s.volume === 'number'
+              ? s.volume
+              : 1
         } else {
           chain.gain.gain.value = 1
         }
-        bySource[s.id] = s.muted ? 0 : computeLevel(chain.analyser)
+        bySource[s.id] = s.muted ? 0 : Math.round(computeLevel(chain.analyser))
       })
-      setLevels({
-        mic: current.find((t) => t.id === 'mic')?.muted ? 0 : computeLevel(micAnalyserRef.current),
-        main: current.find((t) => t.id === 'main')?.muted ? 0 : computeLevel(mainAnalyserRef.current),
+      const nextLevels = {
+        mic: micTrack?.muted || hasMicSource ? 0 : Math.round(computeLevel(micAnalyserRef.current)),
+        main: mainTrack?.muted ? 0 : Math.round(computeLevel(mainAnalyserRef.current)),
         bySource,
-      })
-    }, 50)
+      }
+      const prev = lastLevelsRef.current
+      const prevKeys = Object.keys(prev.bySource || {})
+      const nextKeys = Object.keys(bySource)
+      const same =
+        prev.mic === nextLevels.mic &&
+        prev.main === nextLevels.main &&
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every((key) => prev.bySource[key] === bySource[key])
+      if (same) return
+      lastLevelsRef.current = nextLevels
+      setLevels(nextLevels)
+    }, 100)
     rafRef.current = levelInterval
     return () => {
       cancelled = true
       clearInterval(connectInterval)
-      try { mutationObserver.disconnect() } catch (e) {}
-      window.removeEventListener('pointerdown', resume)
-      window.removeEventListener('keydown', resume)
+      try {
+        mutationObserver.disconnect()
+      } catch (e) {}
+      window.removeEventListener('pointerdown', resume, true)
+      window.removeEventListener('keydown', resume, true)
+      window.removeEventListener('touchstart', resume, true)
       if (rafRef.current) clearInterval(rafRef.current)
       rafRef.current = null
       streamsRef.current.forEach((s) => s.getTracks().forEach((t) => t.stop()))
       streamsRef.current = []
       connectedMediaRef.current.clear()
+      for (const entry of streamNodesRef.current.values()) {
+        try {
+          entry.node.disconnect()
+        } catch (e) {}
+      }
+      streamNodesRef.current.clear()
       sourceNodesRef.current.clear()
       if (audioContextRef.current) {
         audioContextRef.current.close()
@@ -6632,6 +6921,11 @@ const WORKSPACE_SOURCE_KEYS = [
   'avatarView',
   'avatarMotion',
   'guestVoice',
+  'guestVoiceConfig',
+  'aiVtuber',
+  'assetGroup',
+  'naturalWidth',
+  'naturalHeight',
   'removeBg',
   'captureAudio',
   'deviceId',
@@ -6990,8 +7284,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
   const [streaming, setStreaming] = useState(false)
   const [recording, setRecording] = useState(false)
   const recordingRef = useRef(null)
-  const recordingChunksRef = useRef([])
-  const recordingOwnPreviewRef = useRef(null)
+  const startingStreamRef = useRef(false)
   const sceneRef = useRef(scene)
   useEffect(() => {
     sceneRef.current = scene
@@ -7000,7 +7293,12 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
   useEffect(() => {
     audioStreamRef.current = audioStream
   }, [audioStream])
+  // One shared compositor/encoder source for streaming and recording. Each
+  // consumer holds a reference; the preview stops only when the last one
+  // releases it, so stopping a stream never interrupts a recording.
   const previewStreamRef = useRef(null)
+  const streamPreviewRef = useRef(null)
+  const recordingPreviewRef = useRef(null)
   const relayRef = useRef(null)
   const [streamStatus, setStreamStatus] = useState('')
   const [streamError, setStreamError] = useState('')
@@ -7105,20 +7403,37 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
     setSetupOpen(false)
   }
 
+  const acquirePreview = () => {
+    if (!previewStreamRef.current) {
+      const preview = createPreviewStream({
+        canvas: canvas || { width: 1280, height: 720, bg: '#000000' },
+        getScene: () => sceneRef.current,
+        getAudioStream: () => audioStreamRef.current,
+      })
+      preview.users = 0
+      previewStreamRef.current = preview
+    }
+    previewStreamRef.current.users += 1
+    return previewStreamRef.current
+  }
+
+  const releasePreview = (preview) => {
+    if (!preview) return
+    preview.users = Math.max(0, (preview.users || 1) - 1)
+    if (preview.users > 0) return
+    if (previewStreamRef.current === preview) previewStreamRef.current = null
+    preview.stop()
+  }
+
   const teardownStream = () => {
     if (relayRef.current) {
       relayRef.current.stop()
       relayRef.current = null
     }
-    if (previewStreamRef.current) {
-      // If a recording is using the shared preview stream, hand ownership to
-      // the recording so it keeps going after streaming stops.
-      if (recordingRef.current && !recordingOwnPreviewRef.current) {
-        recordingOwnPreviewRef.current = previewStreamRef.current
-      } else {
-        previewStreamRef.current.stop()
-      }
-      previewStreamRef.current = null
+    if (streamPreviewRef.current) {
+      const preview = streamPreviewRef.current
+      streamPreviewRef.current = null
+      releasePreview(preview)
     }
   }
 
@@ -7128,7 +7443,17 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
     setStreamStatus('')
   }
 
-  const startStreaming = () => {
+  // The audio mixer publishes its stream from an effect. Wait a moment if the
+  // user hits Start before that first render finished, so the captured video
+  // always starts with a live audio track attached.
+  const ensureAudioStream = async (timeoutMs = 1000) => {
+    const startedAt = Date.now()
+    while (!audioStreamRef.current && Date.now() - startedAt < timeoutMs) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+  }
+
+  const startStreaming = async () => {
     const conn = selectedConnection
     if (!conn) {
       setStreamError('Connect a streaming platform first.')
@@ -7138,14 +7463,14 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
       setStreamError('Server or stream key is missing. Run Setup Broadcast again.')
       return
     }
+    if (startingStreamRef.current || relayRef.current || previewStreamRef.current) return
+    startingStreamRef.current = true
     setStreamError('')
+    await ensureAudioStream()
+    startingStreamRef.current = false
     try {
-      const preview = createPreviewStream({
-        canvas: canvas || { width: 1280, height: 720, bg: '#000000' },
-        getScene: () => sceneRef.current,
-        getAudioStream: () => audioStreamRef.current,
-      })
-      previewStreamRef.current = preview
+      const preview = acquirePreview()
+      streamPreviewRef.current = preview
       setStreamStatus('Starting...')
       setStreaming(true)
       const handleStreamEvent = (ev) => {
@@ -7185,50 +7510,68 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
     }
   }
 
-  const startRecording = () => {
-    if (recordingRef.current) return
+  const startRecording = async () => {
+    if (recordingRef.current && recordingRef.current.state !== 'inactive') return
+    setStreamError('')
+    await ensureAudioStream()
+    let preview = null
     try {
-      let stream = previewStreamRef.current?.stream
-      let ownPreview = null
-      if (!stream) {
-        ownPreview = createPreviewStream({
-          canvas: canvas || { width: 1280, height: 720, bg: '#000000' },
-          getScene: () => sceneRef.current,
-          getAudioStream: () => audioStreamRef.current,
-        })
-        recordingOwnPreviewRef.current = ownPreview
-        stream = ownPreview.stream
-      }
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-        ? 'video/webm;codecs=vp9,opus'
-        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
-          ? 'video/webm;codecs=vp8,opus'
-          : 'video/webm'
-      recordingChunksRef.current = []
-      const recorder = new MediaRecorder(stream, { mimeType: mime })
+      preview = acquirePreview()
+      recordingPreviewRef.current = preview
+      const stream = preview.stream
+      // Prefer H.264 when the browser can record it: hardware accelerated, low
+      // CPU, and plays in Chrome, Edge, VLC and most editors.
+      const mime = ['video/webm;codecs=h264,opus', 'video/webm;codecs=vp8,opus', 'video/webm;codecs=vp9,opus'].find(
+        (candidate) => {
+          try {
+            return MediaRecorder.isTypeSupported(candidate)
+          } catch (e) {
+            return false
+          }
+        },
+      ) || 'video/webm'
+      const chunks = []
+      const recorder = new MediaRecorder(stream, {
+        mimeType: mime,
+        videoBitsPerSecond: 3000000,
+        audioBitsPerSecond: 128000,
+      })
       recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) recordingChunksRef.current.push(e.data)
+        if (e.data && e.data.size > 0) chunks.push(e.data)
+      }
+      recorder.onerror = () => {
+        if (recordingRef.current === recorder) {
+          recordingRef.current = null
+          setRecording(false)
+        }
+        setStreamError('Recording stopped because the browser recorder failed.')
       }
       recorder.onstop = () => {
-        const blob = new Blob(recordingChunksRef.current, { type: mime })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `recording-${Date.now()}.webm`
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        URL.revokeObjectURL(url)
-        if (recordingOwnPreviewRef.current) {
-          recordingOwnPreviewRef.current.stop()
-          recordingOwnPreviewRef.current = null
+        if (chunks.length) {
+          const blob = new Blob(chunks, { type: mime })
+          const url = URL.createObjectURL(blob)
+          const a = document.createElement('a')
+          a.href = url
+          a.download = `recording-${Date.now()}.webm`
+          document.body.appendChild(a)
+          a.click()
+          document.body.removeChild(a)
+          setTimeout(() => URL.revokeObjectURL(url), 4000)
         }
-        recordingRef.current = null
+        if (recordingPreviewRef.current === preview) {
+          recordingPreviewRef.current = null
+          releasePreview(preview)
+        }
+        if (recordingRef.current === recorder) recordingRef.current = null
       }
       recorder.start(250)
       recordingRef.current = recorder
       setRecording(true)
     } catch (e) {
+      if (preview && recordingPreviewRef.current === preview) {
+        recordingPreviewRef.current = null
+        releasePreview(preview)
+      }
       setStreamError(e?.message || 'Could not start recording.')
     }
   }
@@ -7245,14 +7588,22 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
 
   useEffect(
     () => () => {
-      if (relayRef.current) relayRef.current.stop()
-      if (previewStreamRef.current) previewStreamRef.current.stop()
+      if (relayRef.current) {
+        relayRef.current.stop()
+        relayRef.current = null
+      }
       if (recordingRef.current && recordingRef.current.state !== 'inactive') {
         try {
           recordingRef.current.stop()
         } catch (e) {}
       }
-      if (recordingOwnPreviewRef.current) recordingOwnPreviewRef.current.stop()
+      recordingRef.current = null
+      streamPreviewRef.current = null
+      recordingPreviewRef.current = null
+      if (previewStreamRef.current) {
+        previewStreamRef.current.stop()
+        previewStreamRef.current = null
+      }
     },
     [],
   )
@@ -8034,6 +8385,7 @@ function BroadcastApp({ session, onSignOut }) {
       avatarView: { ...DEFAULT_AVATAR_VIEW },
       avatarMotion: { ...DEFAULT_AVATAR_MOTION, enabled: false },
       stream: controller.stream,
+      aiVtuber: true,
       aiVtuberController: controller,
       speaking: false,
       muted: false,
@@ -8051,16 +8403,19 @@ function BroadcastApp({ session, onSignOut }) {
     const scene = scenesRef.current.find((candidate) => candidate.id === sceneId)
     if (!scene || selectedSceneIdRef.current !== sceneId) return null
     if (scene.sources.some((source) => source.guestVoiceController)) return null
+    const controllerVoice = controller.getVoice?.()
     let id = sourceId
     if (sourceId == null) {
       id = addSource(sceneId, {
         ...sourceSettings,
+        ...(controllerVoice ? { guestVoiceConfig: controllerVoice } : {}),
         stream: controller.stream,
         guestVoiceController: controller,
       })
     } else {
       if (!scene.sources.some((source) => source.id === id && source.guestVoice)) return null
       updateSource(sceneId, id, {
+        ...(controllerVoice ? { guestVoiceConfig: controllerVoice } : {}),
         stream: controller.stream,
         guestVoiceController: controller,
         guestVoiceError: '',
@@ -8089,6 +8444,12 @@ function BroadcastApp({ session, onSignOut }) {
   }
 
   const updateSource = (sceneId, sourceId, patch, options) => {
+    if (patch?.guestVoiceConfig) {
+      const target = scenesRef.current
+        ?.find((scene) => scene.id === sceneId)
+        ?.sources.find((source) => source.id === sourceId)
+      target?.guestVoiceController?.setVoice?.(patch.guestVoiceConfig)
+    }
     updateSources(sceneId, (list) => list.map((source) => {
       if (source.id !== sourceId) return source
       const next = { ...source, ...patch }
@@ -8102,7 +8463,7 @@ function BroadcastApp({ session, onSignOut }) {
       const changed = Object.keys(next).some((key) => {
         const value = next[key]
         if (value === source[key]) return false
-        if (['transform', 'style', 'avatarView', 'avatarMotion'].includes(key)) {
+        if (['transform', 'style', 'avatarView', 'avatarMotion', 'guestVoiceConfig'].includes(key)) {
           return JSON.stringify(value) !== JSON.stringify(source[key])
         }
         return true
@@ -8126,10 +8487,30 @@ function BroadcastApp({ session, onSignOut }) {
     const c = canvasRef.current || DEFAULT_CANVAS
     const cw = c.width || 1920
     const ch = c.height || 1080
-    let transform = asset.transform
+    const natural =
+      Number(asset.naturalWidth) > 0 && Number(asset.naturalHeight) > 0
+        ? { width: Number(asset.naturalWidth), height: Number(asset.naturalHeight) }
+        : null
+    let transform = asset.transform ? { ...asset.transform } : null
+    if (transform && natural) {
+      const boxW = Math.max(10, Number(transform.width) || natural.width)
+      const boxH = Math.max(10, Number(transform.height) || natural.height)
+      const fitted = containMediaSize(natural.width, natural.height, boxW, boxH)
+      if (fitted) {
+        const x = Number(transform.x) || 0
+        const y = Number(transform.y) || 0
+        transform = {
+          ...transform,
+          x: Math.round(x + (boxW - fitted.width) / 2),
+          y: Math.round(y + (boxH - fitted.height) / 2),
+          width: fitted.width,
+          height: fitted.height,
+        }
+      }
+    }
     if (!transform) {
-      const iw = asset.naturalWidth || cw
-      const ih = asset.naturalHeight || ch
+      const iw = natural?.width || cw
+      const ih = natural?.height || ch
       const scale = Math.min(1, cw / iw, ch / ih)
       const width = Math.round(iw * scale)
       const height = Math.round(ih * scale)
@@ -8144,6 +8525,8 @@ function BroadcastApp({ session, onSignOut }) {
       type: 'image',
       name: asset.name || 'Asset',
       url: asset.url,
+      ...(natural ? { naturalWidth: natural.width, naturalHeight: natural.height } : {}),
+      ...(asset.group ? { assetGroup: asset.group } : {}),
       transform,
     })
     if (id != null) {
@@ -8153,7 +8536,12 @@ function BroadcastApp({ session, onSignOut }) {
     return {
       ok: true,
       id,
-      message: `Added image "${asset.name || 'Asset'}" (id ${id}) to the selected scene.`,
+      ...(natural ? { naturalWidth: natural.width, naturalHeight: natural.height } : {}),
+      x: transform.x,
+      y: transform.y,
+      width: transform.width,
+      height: transform.height,
+      message: `Added image "${asset.name || 'Asset'}" (id ${id}) to the selected scene at x=${transform.x}, y=${transform.y}, ${transform.width}x${transform.height}.`,
     }
   }
 
@@ -8164,12 +8552,18 @@ function BroadcastApp({ session, onSignOut }) {
     q?.resolve?.(added)
   }
 
-  const advanceSetupQueue = (source) => {
+  const advanceSetupQueue = (source, controller) => {
     const q = setupQueueRef.current
-    if (!q) return
+    if (!q) return null
     let added = q.added
+    let addedId = null
     if (source) {
-      const id = addSource(q.sceneId, source)
+      const id =
+        source.guestVoice && controller
+          ? attachGuestVoice(q.sceneId, null, controller, source)
+          : addSource(q.sceneId, source)
+      if (id == null) return null
+      addedId = id
       setSelectedSourceId(id)
       setActivePanel('sources')
       added = [...added, { id, type: source.type, name: source.name }]
@@ -8178,9 +8572,10 @@ function BroadcastApp({ session, onSignOut }) {
       const next = { ...q, types: q.types.slice(1), added }
       setupQueueRef.current = next
       setSetupQueue(next)
-      return
+      return addedId
     }
     finishSetupQueue(added)
+    return addedId
   }
 
   const confirmSourcePicker = (types) => {
@@ -8215,7 +8610,7 @@ function BroadcastApp({ session, onSignOut }) {
   const aiPickSources = (args = {}) => {
     const sceneId = selectedSceneIdRef.current
     if (sceneId == null) return Promise.resolve({ ok: false, error: 'No scene is selected.' })
-    const validTypes = new Set(SOURCE_OPTIONS.map((o) => o.type))
+    const validTypes = new Set(SOURCE_PICKER_OPTIONS.map((o) => o.type))
     const initial = Array.isArray(args?.types)
       ? [...new Set(args.types.map((t) => String(t || '').toLowerCase()).filter((t) => validTypes.has(t)))]
       : []
@@ -8233,6 +8628,7 @@ function BroadcastApp({ session, onSignOut }) {
     const scene = allScenes.find((s) => s.id === sceneId) || null
     const c = canvasRef.current || DEFAULT_CANVAS
     return {
+      ok: true,
       scene: scene ? { id: scene.id, name: scene.name } : null,
       scenes: allScenes.map((s) => ({
         id: s.id,
@@ -8244,12 +8640,24 @@ function BroadcastApp({ session, onSignOut }) {
       sources: scene
         ? scene.sources.map((s, index) => {
             const style = { ...DEFAULT_TEXT_STYLE, ...(s.style || {}) }
+            const natural = sourceNaturalSize(s)
             return {
               id: s.id,
               layer: index + 1,
               layerCount: scene.sources.length,
               type: s.type,
               name: s.name,
+              ...(natural
+                ? {
+                    naturalWidth: natural.width,
+                    naturalHeight: natural.height,
+                    aspect: Number((natural.width / natural.height).toFixed(3)),
+                  }
+                : {}),
+              ...(s.assetGroup ? { assetGroup: s.assetGroup } : {}),
+              ...(s.url && !String(s.url).startsWith('data:')
+                ? { url: String(s.url).slice(0, 500) }
+                : {}),
               ...(s.type === 'text' || s.type === 'captions'
                 ? {
                     text: s.text || '',
@@ -8268,6 +8676,9 @@ function BroadcastApp({ session, onSignOut }) {
                 ? {
                     avatarView: normalizeAvatarView(s.avatarView),
                     bodyTracking: normalizeAvatarMotion(s.avatarMotion).enabled,
+                    ...(s.guestVoice
+                      ? { guestVoice: true, guestVoiceConfig: normalizeGuestVoice(s.guestVoiceConfig) }
+                      : {}),
                   }
                 : {}),
               x: Math.round(s.transform?.x ?? 0),
@@ -8431,7 +8842,7 @@ function BroadcastApp({ session, onSignOut }) {
     }
   }
 
-  const aiAddSource = (args = {}) => {
+  const aiAddSource = async (args = {}) => {
     const sceneId = selectedSceneIdRef.current
     const scene = scenesRef.current.find((s) => s.id === sceneId)
     if (!scene) return { ok: false, error: 'No scene is selected.' }
@@ -8505,8 +8916,19 @@ function BroadcastApp({ session, onSignOut }) {
       source.autoplay = true
       source.volume = 1
     }
-    let width = numOr(args.width, 0)
-    let height = numOr(args.height, 0)
+    let natural = null
+    if (type === 'image' || type === 'video') {
+      const probed = await readDroppedMediaSize(type, source.url)
+      if (probed?.width > 0 && probed?.height > 0) {
+        natural = { width: Math.round(probed.width), height: Math.round(probed.height) }
+        source.naturalWidth = natural.width
+        source.naturalHeight = natural.height
+      }
+    }
+    const boxWidth = numOr(args.width, 0)
+    const boxHeight = numOr(args.height, 0)
+    let width = boxWidth
+    let height = boxHeight
     if (type === 'text') {
       const size = measureTextSize(source.text, source.style)
       if (!width) width = size.width
@@ -8520,14 +8942,38 @@ function BroadcastApp({ session, onSignOut }) {
       } else if (!height) {
         height = Math.round((width * 4) / 3)
       }
+    } else if (natural) {
+      if (width && height) {
+        // Both given: treat them as a box and fit inside without stretching.
+        const fitted = containMediaSize(natural.width, natural.height, width, height)
+        if (fitted) {
+          width = fitted.width
+          height = fitted.height
+        }
+      } else if (width) {
+        height = Math.max(10, Math.round((width * natural.height) / natural.width))
+      } else if (height) {
+        width = Math.max(10, Math.round((height * natural.width) / natural.height))
+      } else {
+        const maxW = cw * 0.4
+        const maxH = ch * 0.6
+        const fit = Math.min(1, maxW / natural.width, maxH / natural.height)
+        width = Math.max(10, Math.round(natural.width * fit))
+        height = Math.max(10, Math.round(natural.height * fit))
+      }
     } else {
       if (!width) width = Math.round(cw * 0.4)
       if (!height) height = Math.round((width * 9) / 16)
     }
     width = Math.max(10, Math.round(width))
     height = Math.max(10, Math.round(height))
-    const x = Math.round(numOr(args.x, (cw - width) / 2))
-    const y = Math.round(numOr(args.y, (ch - height) / 2))
+    const boxW = boxWidth || width
+    const boxH = boxHeight || height
+    const boxX = numOr(args.x, (cw - boxW) / 2)
+    const boxY = numOr(args.y, (ch - boxH) / 2)
+    const centeredInBox = Boolean(boxWidth && boxHeight)
+    const x = Math.round(boxX + (centeredInBox ? (boxWidth - width) / 2 : 0))
+    const y = Math.round(boxY + (centeredInBox ? (boxHeight - height) / 2 : 0))
     const transform = {
       x,
       y,
@@ -8542,7 +8988,14 @@ function BroadcastApp({ session, onSignOut }) {
     return {
       ok: true,
       id,
-      message: `Added ${type} source "${source.name}" (id ${id}) at x=${x}, y=${y}, ${width}x${height} in scene "${scene.name}".`,
+      ...(natural ? { naturalWidth: natural.width, naturalHeight: natural.height } : {}),
+      x,
+      y,
+      width,
+      height,
+      message: `Added ${type} source "${source.name}" (id ${id}) at x=${x}, y=${y}, ${width}x${height}${
+        natural ? ` (natural ${natural.width}x${natural.height}, aspect preserved)` : ''
+      } in scene "${scene.name}".`,
     }
   }
 
@@ -8558,11 +9011,44 @@ function BroadcastApp({ session, onSignOut }) {
       }
     }
     const cur = { ...DEFAULT_TRANSFORM, ...(target.transform || {}) }
+    const numGiven = (v) => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))
+    const hasW = numGiven(args.width)
+    const hasH = numGiven(args.height)
+    // Images, videos and assets keep their natural aspect ratio. If only one
+    // dimension is given, derive the other; if both are given, contain-fit in
+    // that box and center, so the artwork is never squashed or stretched.
+    const isMedia = target.type === 'image' || target.type === 'video'
+    const natural =
+      (isMedia && sourceNaturalSize(target)) ||
+      (isMedia && cur.width > 0 && cur.height > 0
+        ? { width: cur.width, height: cur.height }
+        : null)
+    let tWidth = Math.max(10, Math.round(numOr(args.width, cur.width)))
+    let tHeight = Math.max(10, Math.round(numOr(args.height, cur.height)))
+    let offsetX = 0
+    let offsetY = 0
+    if (natural && hasW && hasH) {
+      const reqW = Math.max(10, Number(args.width))
+      const reqH = Math.max(10, Number(args.height))
+      const fitted = containMediaSize(natural.width, natural.height, reqW, reqH)
+      if (fitted) {
+        tWidth = fitted.width
+        tHeight = fitted.height
+        offsetX = (reqW - tWidth) / 2
+        offsetY = (reqH - tHeight) / 2
+      }
+    } else if (natural && hasW) {
+      tWidth = Math.max(10, Math.round(Number(args.width)))
+      tHeight = Math.max(10, Math.round((tWidth * natural.height) / natural.width))
+    } else if (natural && hasH) {
+      tHeight = Math.max(10, Math.round(Number(args.height)))
+      tWidth = Math.max(10, Math.round((tHeight * natural.width) / natural.height))
+    }
     const t = {
-      x: Math.round(numOr(args.x, cur.x)),
-      y: Math.round(numOr(args.y, cur.y)),
-      width: Math.max(10, Math.round(numOr(args.width, cur.width))),
-      height: Math.max(10, Math.round(numOr(args.height, cur.height))),
+      x: Math.round(numOr(args.x, cur.x) + offsetX),
+      y: Math.round(numOr(args.y, cur.y) + offsetY),
+      width: tWidth,
+      height: tHeight,
       rotation: numOr(args.rotation, cur.rotation),
       opacity: Math.min(100, Math.max(0, numOr(args.opacity, cur.opacity))),
       flipH: args.flipH !== undefined ? Boolean(args.flipH) : Boolean(cur.flipH),
@@ -8639,9 +9125,15 @@ function BroadcastApp({ session, onSignOut }) {
     setActivePanel('sources')
     return {
       ok: true,
+      id,
+      x: t.x,
+      y: t.y,
+      width: t.width,
+      height: t.height,
+      ...(natural ? { naturalWidth: natural.width, naturalHeight: natural.height } : {}),
       message: `Updated source "${patch.name || target.name}" (id ${id}): x=${t.x}, y=${t.y}, ${t.width}x${t.height}${
-        styleChanged ? `, style updated` : ''
-      }.`,
+        natural && (hasW || hasH) ? ' (aspect preserved)' : ''
+      }${styleChanged ? `, style updated` : ''}.`,
     }
   }
 
@@ -8889,21 +9381,7 @@ function BroadcastApp({ session, onSignOut }) {
     drag.current = null
   }
 
-  const tourSteps = [
-    { target: '[data-tour="navbar"]', title: 'Top menu', text: 'Profile and Settings menus. Open Settings for canvas and stream options. Use Tour to replay this guide.' },
-    { target: '[data-tour="presets"]', title: 'Presets', text: 'Quick layouts. Apply a preset to add sources to a scene.' },
-    { target: '[data-tour="preview"]', title: 'Preview', text: 'See your scene here. Click a source to select it. Drag to move or resize.' },
-    { target: '[data-tour="livechat"]', title: 'Live chat', text: 'Add your stream, channel, or chat URL here to load chat from your platform.' },
-    { target: '[data-tour="scenes"]', title: 'Scenes', text: 'Create and switch scenes. Right-click a scene to rename or delete.' },
-    { target: '[data-tour="sources"]', title: 'Sources', text: 'Add and manage sources for the selected scene. Use the + button to add.' },
-    { target: '[data-tour="audio"]', title: 'Audio mixer', text: 'Control volume and mute for each source.' },
-    { target: '[data-tour="controls"]', title: 'Controls', text: 'Start or stop streaming, record, and manage stream connections.' },
-    { target: '[data-tour="add-source"]', title: 'Add source', text: 'Use the + button to add a source. Choose Camera, Screen capture, Text, Captions (Sarvam), and more. The + menu is open now.' },
-  ]
-  const chatTourSteps = [
-    { target: '[data-tour="livechat"]', title: 'Add your chat URL', text: 'Your stream is starting. Paste your stream, channel, or chat URL in the chat box and click Load. Your live chat will show here.' },
-  ]
-  const activeTourSteps = tourMode === 'chat' ? chatTourSteps : tourSteps
+  const activeTourSteps = tourMode === 'chat' ? CHAT_TOUR_STEPS : STUDIO_TOUR_STEPS
 
   return (
     <Frame>
@@ -9232,10 +9710,11 @@ function BroadcastApp({ session, onSignOut }) {
         open={tourOpen}
         steps={activeTourSteps}
         onStepChange={(index) => {
-          if (tourMode === 'full') setTourAddMenuOpen(index === tourSteps.length - 1)
+          if (tourMode === 'full') setTourAddMenuOpen(index === 0)
         }}
         onClose={() => {
           setTourOpen(false)
+          setTourAddMenuOpen(false)
           if (session && !session.guest) {
             const email = session.email || 'user'
             try {

@@ -74,7 +74,7 @@ export default function RemoteCameraView({ stream, label = 'Guest camera', compa
         sx={{
           width: '100%',
           height: '100%',
-          objectFit: 'fill',
+          objectFit: 'contain',
           display: 'block',
           bgcolor: '#080a10',
         }}

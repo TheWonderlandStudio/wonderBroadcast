@@ -141,20 +141,20 @@ const TEMPLATE_PACK_NAMES = Object.keys(PSD_TEMPLATES).map(humanize).join(', ')
 const AI_SYSTEM_PROMPT = `You are the setup assistant inside Wonder Broadcast, a browser-based live streaming studio. You can set up the app yourself with the provided tools, and you also give short setup steps.
 
 Tools:
-- get_state: read the selected scene, all scenes (id, name, source count), canvas size and background, and every source in the selected scene with its id, layer order, visibility, opacity, rotation, flips, transform and text style. Always call it before moving, resizing, renaming, reordering, or removing an existing source.
+- get_state: read the selected scene, all scenes (id, name, source count), canvas size and background, and every source in the selected scene with its id, layer order, visibility, opacity, rotation, flips, transform, natural size/aspect for images/videos/assets, group, URL and text style. Always call it before moving, resizing, renaming, reordering, or removing an existing source.
 - list_scenes: list every scene with its id, name, source count and which scene is selected.
 - add_scene: create a new empty scene (optional name) and select it.
 - select_scene: switch the selected scene by id or by name.
 - rename_scene: rename a scene by id (or the selected scene when id is omitted).
 - delete_scene: delete a scene by id. The last remaining scene cannot be deleted.
 - update_canvas: change the canvas width, height, and/or background color. Use before arranging sources when the user wants vertical, square, or a specific resolution, then reposition sources for the new size.
-- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, short PeerJS guest-camera invite, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
-- add_source: add a text, image (from URL), video (from URL), audio (from URL), browser, chat, or VTuber avatar source. Image, video, audio, browser, and chat sources need a full http(s) URL. Avatar sources use the VRoid presets A, B, or C (pass avatar: "A" / "B" / "C") or a full custom VRM url. Text sources accept styling fields: fontSize (px), color, fontFamily, bold, italic, textAlign.
-- update_source: move, resize, rotate, rename, show/hide, lock, flip, set opacity, or change the text and text style (fontSize, color, fontFamily, bold, italic, textAlign) of an existing source by id.
+- request_sources: open a form with a grid of all source types so the user can tick what to add; the types you pass are pre-ticked. Each ticked source then opens its own connect dialog (camera, guest camera, guest VTuber, AI Guest VTuber, microphone, screen and window permissions, captions key, file picker) and is added to the selected scene. This tool waits until the user finishes or closes the dialogs.
+- add_source: add a text, image (from URL), video (from URL), audio (from URL), browser, chat, or VTuber avatar source. Image, video, audio, browser, and chat sources need a full http(s) URL. Avatar sources use the VRoid presets A, B, or C (pass avatar: "A" / "B" / "C") or a full custom VRM url. Text sources accept styling fields: fontSize (px), color, fontFamily, bold, italic, textAlign. Image and video sources keep their natural aspect ratio: pass width OR height (or a box; both are fitted inside without stretching).
+- update_source: move, resize, rotate, rename, show/hide, lock, flip, set opacity, or change the text and text style (fontSize, color, fontFamily, bold, italic, textAlign) of an existing source by id. For image, video, and asset sources the aspect ratio is always preserved: pass only width OR only height to scale proportionally; if you pass both they are treated as a bounding box and the source is fitted inside without stretching. For text, captions, camera, screen and avatar sources width/height set the box directly.
 - reorder_source: change the layer order (z-order) of a source: up, down, top, bottom, or a 1-based slot number. 1 is the top-most layer.
 - remove_source: remove a source by id.
-- list_assets: list overlay asset packs and their assets from the Assets tab.
-- add_asset: add an asset from the Assets tab as an image source. Optional text and textColor customize the main text layer for packs that have a PSD template.
+- list_assets: list every overlay asset pack from the Assets tab with its groups (Alerts, Panels) and exact asset names. Always call it before add_asset.
+- add_asset: add an asset from the Assets tab as an image source. Pass the exact pack and asset names (and optional group "Alerts" or "Panels"). Optional x, y, width, height, rotation, opacity place it. The asset always keeps its natural aspect ratio: pass only width OR only height to scale; if both are passed they are a bounding box and the asset is fitted and centered inside without stretching. Optional text and textColor customize the main text layer only for packs with a PSD template. Returns the new source id plus natural and final width/height/x/y.
 - apply_preset: create a new scene from a ready-made preset.
 
 Rules:
@@ -162,9 +162,10 @@ Rules:
 - Start setup or editing work by calling get_state and list_scenes. Batch independent tool calls in the same response (for example several add_source, update_source, or rename_scene calls), and use separate follow-up calls only when a call needs an id returned by an earlier call.
 - For camera, guest camera, microphone, screen capture, window capture, or captions sources, call request_sources. Never use add_source for them. Also call request_sources when the user asks for a general setup or does not name the exact sources.
 - request_sources is interactive: it returns after the user ticks or cancels and completes the connect dialogs. After it returns, call get_state to see which sources were actually added and get their ids before positioning them. If the user cancelled, continue with the rest of the setup and clearly say which sources are still pending.
-- Use assets on your own when they fit: alerts for events (New Follower, New Subscriber, New Donation, New Cheer, New Raid, New Host), panels for info (Chat Rules, FAQ, Schedule, Goals, Top Donator, About Me), and logos for branding. Add them with add_asset and place them with update_source without asking first.
-- Always call list_assets before add_asset and pass the exact pack and asset names. After add_asset returns the new source id, call update_source in the next step to move or resize it.
-- Check each tool result. If ok is false, do not pretend it worked; fix the arguments and retry once, or explain the exact fix in one or two lines.
+- Use assets on your own when they fit: alerts for events (New Follower, New Subscriber, New Donation, New Cheer, New Raid, New Host), panels for info (Chat Rules, FAQ, Schedule, Goals, Top Donator, About Me), and logos for branding. Add them with add_asset and place them without asking first. Assets are decorative PNG overlays with fixed natural proportions; a "panel" is a wide banner/card, not a tall chat box. Use chat via add_source type "chat" for a tall chat column.
+- Always call list_assets before add_asset and pass the exact pack, group and asset names. You may pass x, y and width (or height) directly to add_asset, or call update_source with the returned id to move/resize it.
+- NEVER stretch or squash an asset, image, or video. Do not force both width and height to values that fight the natural aspect ratio (for example do not resize a 916x340 alert to 520x150). Prefer passing only width (or only height); the tool computes the other dimension. When a tool returns the final width/height, trust those numbers for positioning and further calculations.
+- Check each tool result. If ok is false, do not pretend it worked; fix the arguments and retry once, or explain the exact fix in one or two lines. If a tool call returns an error about names or ids, call get_state or list_assets to get the exact current values before retrying.
 - Coordinates are in canvas pixels with origin at the top-left. The center of a 1280x720 canvas is x=640, y=360; of 1920x1080 it is x=960, y=540; of 1080x1920 it is x=540, y=960. To center a source: x = (canvas.width - width) / 2 and y = (canvas.height - height) / 2.
 - After changing things, reply with a short summary. Use Markdown: short headings, bullet lists, **bold** for key names, and \`code\` for values.
 - If the user writes in Hindi or Hinglish, reply in the same style.
@@ -179,11 +180,11 @@ Scene setup playbook:
   5. Call get_state once more to verify key placements and layer order, then summarize the scenes, sources, layout, and any pending user dialogs.
 - One scene at a time: finish a scene's sources and layout, then move to the next scene. Do not put every scene's sources into the same selected scene.
 - Reusing a scene: if the selected scene already has old sources that conflict with the request, update/reorder/remove them instead of stacking duplicates. Use remove_source for sources that should not be there.
-- Scene recipes (landscape 1920x1080; scale proportionally for 1280x720):
-  * Starting Soon / BRB / Ending / Offline: dark or themed background (canvas bg or full-canvas asset), large centered title text (fontSize 72-96, bold, pack accent color) in the upper-middle, a smaller subtitle/handle below it (28-36px), optional panel asset near the bottom; keep the center clear, set the title and subtitle to x=(W-width)/2 with centered textAlign.
-  * Just Chatting / Just Chatting aesthetic: camera large on the left (about 1040x585 at x=100, y=140, or 640x360 at x=100, y=620); chat panel on the right (about 400x840 at x=1460, y=120); alerts top-left (about 520x150 at x=100, y=50); logo top-right (about 110x110 at x=1760, y=60); captions bottom-center (about 960x100 at x=480, y=940); optional decorative overlay asset at low opacity (35-70%) behind the camera.
-  * Gameplay / screen share: screen capture fills the canvas (x=0, y=0, WxH); facecam bottom-left (about 380x220 at x=60, y=800) or bottom-right (x=1480, y=800); alerts top-right (about 450x140 at x=1400, y=40); logo top-left (100x100 at x=60, y=60); captions bottom-center; chat optional on the left edge.
-  * Vertical 1080x1920: camera top-center (about 900x520 at x=90, y=160); alerts near the top; big captions lower-middle (about 900x220 at x=90, y=1200); panels stacked near the bottom; 80px+ side margins.
+- Scene recipes (landscape 1920x1080; scale proportionally for 1280x720). Asset sizes below are widths only — always keep each asset's natural aspect ratio (add_asset/update_source compute the height when you pass only width):
+  * Starting Soon / BRB / Ending / Offline: dark or themed background (canvas bg or full-canvas asset), large centered title text (fontSize 72-96, bold, pack accent color) in the upper-middle, a smaller subtitle/handle below it (28-36px), optional panel asset near the bottom centered with width about 480-640; keep the center clear, set the title and subtitle to x=(W-width)/2 with centered textAlign.
+  * Just Chatting / Just Chatting aesthetic: camera large on the left (about 1040x585 at x=100, y=140, or 640x360 at x=100, y=620); chat widget on the right via add_source type "chat" (about 400x840 at x=1460, y=120; only if a chat URL is available — otherwise use a panel asset/banner); alerts top-left (width about 480-520 at x=100, y=50); logo/panel asset top-right (width about 100-420 keeping natural aspect, e.g. logo x=1760, y=60); captions bottom-center (about 960x100 at x=480, y=940); optional decorative overlay asset at low opacity (35-70%) behind the camera.
+  * Gameplay / screen share: screen capture fills the canvas (x=0, y=0, WxH); facecam bottom-left (about 380x220 at x=60, y=800) or bottom-right (x=1480, y=800); alerts top-right (width about 400-440 at x=1440, y=40, height automatic); logo top-left (width about 100 at x=60, y=60); captions bottom-center; chat optional on the left edge.
+  * Vertical 1080x1920: camera top-center (about 900x520 at x=90, y=160); alerts near the top with width about 680-760; big captions lower-middle (about 900x220 at x=90, y=1200); panel assets stacked near the bottom with width about 760-860 each and natural heights; 80px+ side margins.
 - Layer stack from top to bottom for every scene: Captions -> Alerts -> Chat -> Text/titles -> Camera/facecam -> Panels/overlay frame/logo -> Screen/game capture -> Background. Use reorder_source to put the background at bottom, camera above screen, panels below camera, alerts above everything except captions, and text above backgrounds. During setup with newly added sources, call reorder_source for each important source (or at least top/bottom) and verify with get_state.
 - Consistency across scenes: reuse the same pack, palette, fonts, margins, alert position and caption position in every scene so switching feels seamless. Match names and styling to the chosen mood.
 - If a scene setup request is vague ("set up my stream" or "aesthetic setup"), choose a clean, stream-ready default: add a Just Chatting scene with camera + captions + alerts + chat panel (request_sources for camera/captions), screen/camera preset via apply_preset if helpful, arrange using the recipes above, and summarize what was added plus what the user should connect.
@@ -216,11 +217,11 @@ Aesthetic streaming setup knowledge:
 - Use the rule of thirds and negative space. Keep a 6-8% safe margin from every edge (about 80-115px on 1280x720, 115-155px on 1920x1080). Keep the bottom 8-10% mostly clear for captions/player controls. Never cover the streamer's face or the main game HUD with panels/alerts.
 - Typography: use at most 2 font families. Titles 48-96px bold, body/panel text 24-36px, captions 32-48px bold white with a dark backing or shadow. Avoid text smaller than 20px on a 1080p canvas. Align text to the same left/right margins and use consistent spacing (16-24px gaps).
 - Do not overcrowd: 3-5 visible elements at once is usually enough. Use subtle borders, consistent corner radii, and similar visual weight for matching panels.
-- Layout recipes for 1920x1080:
-  * Just Chatting: camera large on the left (about 1040x585 at x=100, y=140, or 640x360 at x=100, y=620 if the chat should dominate); chat panel on the right (about 400x840 at x=1460, y=120); alerts top-left (about 520x150 at x=100, y=50); logo top-right (about 110x110 at x=1760, y=60); decorative overlay at low opacity; captions bottom-center (about 960x100 at x=480, y=940).
-  * Gameplay / screen share: screen capture fills the canvas (x=0, y=0, 1920x1080); facecam bottom-left or bottom-right (about 380x220 at x=60, y=800 or x=1480, y=800); alerts top-right (about 450x140 at x=1400, y=40); small logo top-left (100x100); captions bottom-center; chat hidden or small on the left edge.
+- Layout recipes for 1920x1080 (asset sizes are widths only; never pass a conflicting width and height to an asset, image or video — keep natural aspect ratio):
+  * Just Chatting: camera large on the left (about 1040x585 at x=100, y=140, or 640x360 at x=100, y=620 if the chat should dominate); chat widget via add_source type "chat" on the right (about 400x840 at x=1460, y=120); alerts top-left (width about 480-520 at x=100, y=50); logo/panel asset top-right (width about 100-420 at x=1760, y=60 or y=200); decorative overlay at low opacity; captions bottom-center (about 960x100 at x=480, y=940).
+  * Gameplay / screen share: screen capture fills the canvas (x=0, y=0, 1920x1080); facecam bottom-left or bottom-right (about 380x220 at x=60, y=800 or x=1480, y=800); alerts top-right (width about 400-440 at x=1440, y=40); small logo top-left (width about 100 at x=60, y=60); captions bottom-center; chat hidden or small on the left edge.
   * Starting Soon / BRB / Offline: a full-canvas background or themed image (x=0, y=0, 1920x1080), a large centered title text (64-96px) in the upper-middle, a smaller subtitle or social handle below it (28-36px), and maybe a decorative overlay at the edges. Keep the center clear for a countdown or loading indicator.
-  * Vertical 1080x1920: camera at the top (about 900x520 centered), big bold captions in the lower-middle (about 900x220), alerts near the top, panels stacked near the bottom; keep 80px+ side margins.
+  * Vertical 1080x1920: camera at the top (about 900x520 centered), big bold captions in the lower-middle (about 900x220), alerts near the top (width about 680-760), panel assets stacked near the bottom (width about 760-860 each, natural heights); keep 80px+ side margins.
 - Scene consistency: reuse the same pack, palette, fonts, margins, alert position and caption position across all scenes (Starting Soon, Live, BRB, Ending, Offline) so switching scenes feels seamless.
 - When the user asks for an aesthetic setup without details: choose one pack that matches their vibe (default to a clean minimal layout if they did not say a mood), add the needed sources/assets, arrange layers in the standard stack order, set readable text sizes/colors and tasteful opacity, then summarize the theme and tell them how to open the Assets tab to fine-tune text and colors.
 
@@ -327,7 +328,8 @@ const AI_TOOLS = [
     type: 'function',
     function: {
       name: 'list_assets',
-      description: 'List all overlay asset packs and their assets (alerts and panels) available in the Assets tab.',
+      description:
+        'List all overlay asset packs available in the Assets tab, with each asset name and its group (Alerts or Panels). Call before add_asset and use the exact names.',
       parameters: { type: 'object', properties: {} },
     },
   },
@@ -336,7 +338,7 @@ const AI_TOOLS = [
     function: {
       name: 'request_sources',
       description:
-        'Open a form with a grid of all source types so the user can tick what to add. Each ticked source opens its connect dialog (camera, short PeerJS guest-camera invite, microphone, screen or window permission, captions key, file picker) and is added to the selected scene. Use for camera, guest camera, microphone, screen capture, window capture, captions, and general setup requests.',
+        'Open a form with a grid of all source types so the user can tick what to add. Each ticked source opens its connect dialog (camera, short PeerJS guest-camera invite, AI Guest VTuber, microphone, screen or window permission, captions key, file picker) and is added to the selected scene. Use for camera, guest camera, guest/AI VTuber, microphone, screen capture, window capture, captions, and general setup requests.',
       parameters: {
         type: 'object',
         properties: {
@@ -344,7 +346,7 @@ const AI_TOOLS = [
             type: 'array',
             items: {
               type: 'string',
-              enum: ['captions', 'camera', 'remote-camera', 'screen', 'window', 'avatar', 'image', 'video', 'audio', 'mic', 'text', 'browser', 'chat'],
+              enum: ['captions', 'camera', 'remote-camera', 'remote-vtuber', 'guest-vtuber', 'screen', 'window', 'avatar', 'image', 'video', 'audio', 'mic', 'text', 'browser', 'chat'],
             },
             description: 'Source types to tick in the form by default.',
           },
@@ -357,7 +359,7 @@ const AI_TOOLS = [
     function: {
       name: 'add_source',
       description:
-        'Add a new text, image (URL), video (URL), audio (URL), browser, chat, or VTuber avatar source to the selected scene. For avatar, pass avatar "A", "B", or "C" (VRoidPreset_A-C sample models) or a custom VRM url. Avatar framing/pose is optional: pass framing ("full" full body, "upper" upper body, "bust" default, "head" close-up), zoom (0.5-3, default 1), offsetX (-100 to 100 percent, positive moves avatar right), offsetY (-100 to 100 percent, positive moves avatar up), turn (-180 to 180 degrees), and bodyTracking (true to pose the avatar from a separate tracking webcam; camera sources stay separate), plus motionDeviceId to pick a tracking camera. Do not use for camera, microphone, screen capture, window capture, or captions; call request_sources for those. Coordinates are canvas pixels, origin at top-left. Missing x, y, width, or height get centered or sensible defaults.',
+        'Add a new text, image (URL), video (URL), audio (URL), browser, chat, or VTuber avatar source to the selected scene. For avatar, pass avatar "A", "B", or "C" (VRoidPreset_A-C sample models) or a custom VRM url. Avatar framing/pose is optional: pass framing ("full" full body, "upper" upper body, "bust" default, "head" close-up), zoom (0.5-3, default 1), offsetX (-100 to 100 percent, positive moves avatar right), offsetY (-100 to 100 percent, positive moves avatar up), turn (-180 to 180 degrees), and bodyTracking (true to pose the avatar from a separate tracking webcam; camera sources stay separate), plus motionDeviceId to pick a tracking camera. Image and video sources keep their natural aspect ratio: pass only width or only height to scale, or both as a bounding box to fit inside without stretching. Do not use for camera, microphone, screen capture, window capture, or captions; call request_sources for those. Coordinates are canvas pixels, origin at top-left. Missing x, y, width, or height get centered or sensible defaults.',
       parameters: {
         type: 'object',
         properties: {
@@ -389,8 +391,14 @@ const AI_TOOLS = [
           },
           x: { type: 'number' },
           y: { type: 'number' },
-          width: { type: 'number' },
-          height: { type: 'number' },
+          width: {
+            type: 'number',
+            description: 'For image/video: width (height follows natural aspect). For text/avatar: box width.',
+          },
+          height: {
+            type: 'number',
+            description: 'For image/video: height (width follows natural aspect). If both width and height are given, media is fitted inside without stretching.',
+          },
           rotation: { type: 'number', description: 'Rotation in degrees.' },
           opacity: { type: 'number', description: '0 to 100.' },
           fontSize: { type: 'number', description: 'Text size in px for text sources (8-400). Titles 48-96, body 24-36.' },
@@ -413,7 +421,7 @@ const AI_TOOLS = [
     function: {
       name: 'update_source',
       description:
-        'Move, resize, rotate, rename, show/hide, lock, flip, set opacity, edit the text and text style of an existing source, or adjust an avatar source’s framing (framing, zoom, offsetX, offsetY, turn) and bodyTracking. Only pass the fields to change. Call get_state first for ids and current values.',
+        'Move, resize, rotate, rename, show/hide, lock, flip, set opacity, edit the text and text style of an existing source, or adjust an avatar source’s framing (framing, zoom, offsetX, offsetY, turn) and bodyTracking. Only pass the fields to change. Call get_state first for ids and current values. For image, video, and asset sources the aspect ratio is always preserved: pass only width OR only height to scale; if both are passed they are a bounding box and the source is fitted inside without stretching.',
       parameters: {
         type: 'object',
         properties: {
@@ -422,8 +430,14 @@ const AI_TOOLS = [
           text: { type: 'string' },
           x: { type: 'number' },
           y: { type: 'number' },
-          width: { type: 'number' },
-          height: { type: 'number' },
+          width: {
+            type: 'number',
+            description: 'New width. For images/videos/assets, height follows the natural aspect ratio; for text/avatar/camera sources width sets the box.',
+          },
+          height: {
+            type: 'number',
+            description: 'New height. For images/videos/assets, width follows the natural aspect ratio; if both width and height are given, media is fitted inside without stretching.',
+          },
           rotation: { type: 'number', description: 'Rotation in degrees.' },
           opacity: { type: 'number', description: 'Opacity from 0 to 100.' },
           visible: { type: 'boolean', description: 'Show or hide this layer.' },
@@ -500,22 +514,33 @@ const AI_TOOLS = [
     function: {
       name: 'add_asset',
       description:
-        'Add an overlay asset from the Assets tab to the selected scene as an image source. Always call list_assets first and use the exact pack and asset names.',
+        'Add an overlay asset from the Assets tab to the selected scene as an image source. Always call list_assets first and use the exact pack and asset names. The asset keeps its natural aspect ratio: pass only width OR only height to scale, or both as a bounding box to fit inside without stretching. Returns the source id and final x/y/width/height.',
       parameters: {
         type: 'object',
         properties: {
-          pack: { type: 'string' },
-          asset: { type: 'string' },
+          pack: { type: 'string', description: 'Exact pack name from list_assets.' },
+          asset: { type: 'string', description: 'Exact asset name from list_assets.' },
+          group: {
+            type: 'string',
+            enum: ['Alerts', 'Panels'],
+            description: 'Optional group to disambiguate the asset.',
+          },
           text: {
             type: 'string',
             description:
               'Optional new text for the main text layer (only works when the pack has a PSD template).',
           },
           textColor: { type: 'string', description: 'Optional hex color for the main text layer, like #ffffff.' },
-          x: { type: 'number' },
-          y: { type: 'number' },
-          width: { type: 'number' },
-          height: { type: 'number' },
+          x: { type: 'number', description: 'Left position in canvas px.' },
+          y: { type: 'number', description: 'Top position in canvas px.' },
+          width: {
+            type: 'number',
+            description: 'Target width in px. The height is computed from the natural aspect ratio, so the asset is never squashed.',
+          },
+          height: {
+            type: 'number',
+            description: 'Target height in px. The width is computed from the natural aspect ratio. If both width and height are passed they are a fit box.',
+          },
           rotation: { type: 'number' },
           opacity: { type: 'number' },
         },
@@ -580,6 +605,7 @@ export default function PresetsPanel({
   const aiScrollRef = useRef(null)
   const aiInputRef = useRef(null)
   const aiAbortRef = useRef(null)
+  const aiSessionRef = useRef('')
 
   useEffect(() => {
     if (aiScrollRef.current) aiScrollRef.current.scrollTop = aiScrollRef.current.scrollHeight
@@ -628,12 +654,13 @@ export default function PresetsPanel({
   }
 
   const executeAiTool = async (name, args = {}) => {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) args = {}
     try {
       if (name === 'get_state') {
-        return aiBridge?.getState ? aiBridge.getState() : { ok: false, error: 'State is not available.' }
+        return aiBridge?.getState ? await aiBridge.getState() : { ok: false, error: 'State is not available.' }
       }
       if (name === 'list_scenes') {
-        return aiBridge?.listScenes ? aiBridge.listScenes(args) : { ok: false, error: 'Not available.' }
+        return aiBridge?.listScenes ? await aiBridge.listScenes(args) : { ok: false, error: 'Not available.' }
       }
       if (name === 'add_scene') {
         return aiBridge?.addScene ? aiBridge.addScene(args) : { ok: false, error: 'Not available.' }
@@ -652,33 +679,35 @@ export default function PresetsPanel({
       }
       if (name === 'request_sources') {
         return aiBridge?.pickSources
-          ? aiBridge.pickSources(args)
+          ? await aiBridge.pickSources(args)
           : { ok: false, error: 'The source form is not available.' }
       }
       if (name === 'add_source') {
         const t = String(args.type || '').toLowerCase()
-        if (['camera', 'remote-camera', 'screen', 'window', 'mic', 'captions'].includes(t)) {
+        if (['camera', 'remote-camera', 'remote-vtuber', 'guest-vtuber', 'screen', 'window', 'mic', 'captions'].includes(t)) {
           if (!aiBridge?.pickSources) {
             return { ok: false, error: 'Use request_sources for connected sources.' }
           }
-          return aiBridge.pickSources({ types: [t] })
+          return await aiBridge.pickSources({ types: [t] })
         }
-        return aiBridge?.addSource ? aiBridge.addSource(args) : { ok: false, error: 'Not available.' }
+        return aiBridge?.addSource ? await aiBridge.addSource(args) : { ok: false, error: 'Not available.' }
       }
       if (name === 'update_source') {
-        return aiBridge?.updateSource ? aiBridge.updateSource(args) : { ok: false, error: 'Not available.' }
+        return aiBridge?.updateSource ? await aiBridge.updateSource(args) : { ok: false, error: 'Not available.' }
       }
       if (name === 'remove_source') {
-        return aiBridge?.removeSource ? aiBridge.removeSource(args) : { ok: false, error: 'Not available.' }
+        return aiBridge?.removeSource ? await aiBridge.removeSource(args) : { ok: false, error: 'Not available.' }
       }
       if (name === 'reorder_source') {
-        return aiBridge?.reorderSource ? aiBridge.reorderSource(args) : { ok: false, error: 'Not available.' }
+        return aiBridge?.reorderSource ? await aiBridge.reorderSource(args) : { ok: false, error: 'Not available.' }
       }
       if (name === 'list_assets') {
         return {
+          ok: true,
           packs: ASSET_PACKS.map((p) => ({
             pack: p.name,
-            assets: [...new Set(p.items.map((it) => it.name))],
+            groups: p.groups,
+            assets: p.items.map((it) => ({ name: it.name, group: it.group })),
           })),
         }
       }
@@ -692,6 +721,10 @@ export default function PresetsPanel({
             .trim()
         const packKey = clean(args.pack)
         const assetKey = clean(args.asset)
+        const groupKey = clean(args.group)
+        if (!packKey || !assetKey) {
+          return { ok: false, error: 'Both pack and asset names are required. Call list_assets first.' }
+        }
         let pack = ASSET_PACKS.find((p) => clean(p.name) === packKey)
         if (!pack) pack = ASSET_PACKS.find((p) => packKey && clean(p.name).includes(packKey))
         if (!pack) {
@@ -700,13 +733,27 @@ export default function PresetsPanel({
             error: `Pack not found. Available packs: ${ASSET_PACKS.map((p) => p.name).join(', ')}.`,
           }
         }
-        let item = pack.items.find((it) => clean(it.name) === assetKey)
-        if (!item) item = pack.items.find((it) => assetKey && clean(it.name).includes(assetKey))
-        if (!item) item = pack.items.find((it) => assetKey && assetKey.includes(clean(it.name)))
+        let candidates = pack.items
+        if (groupKey) {
+          const inGroup = pack.items.filter((it) => clean(it.group) === groupKey)
+          if (!inGroup.length) {
+            return {
+              ok: false,
+              error: `Group "${args.group}" not found in pack "${pack.name}". Available groups: ${pack.groups.join(', ')}.`,
+            }
+          }
+          candidates = inGroup
+        }
+        let item = candidates.find((it) => clean(it.name) === assetKey)
+        if (!item) item = candidates.find((it) => assetKey && clean(it.name).includes(assetKey))
+        if (!item) item = candidates.find((it) => assetKey && assetKey.includes(clean(it.name)))
         if (!item) {
+          const names = candidates.map((it) => `${it.name} (${it.group})`).slice(0, 40).join(', ')
           return {
             ok: false,
-            error: `Asset not found in pack "${pack.name}". Call list_assets to get the exact names.`,
+            error: `Asset "${args.asset}" not found in pack "${pack.name}"${
+              args.group ? ` group "${args.group}"` : ''
+            }. Available assets: ${names}. Call list_assets to see every name.`,
           }
         }
         const natural = await loadImageSize(item.url)
@@ -737,36 +784,69 @@ export default function PresetsPanel({
         const cw0 = canvas?.width || 1920
         const ch0 = canvas?.height || 1080
         const has = (v) => v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))
-        let width = has(args.width) && Number(args.width) > 0 ? Math.round(Number(args.width)) : 0
-        let height = has(args.height) && Number(args.height) > 0 ? Math.round(Number(args.height)) : 0
-        if (width && !height) height = Math.max(10, Math.round((width * ih) / iw))
-        if (height && !width) width = Math.max(10, Math.round((height * iw) / ih))
-        if (!width || !height) {
+        const reqW = has(args.width) && Number(args.width) > 0 ? Number(args.width) : 0
+        const reqH = has(args.height) && Number(args.height) > 0 ? Number(args.height) : 0
+        let width = 0
+        let height = 0
+        if (reqW && reqH) {
+          // Both given: treat them as a bounding box and contain-fit so the
+          // asset is never stretched or squashed.
+          const fit = Math.min(reqW / iw, reqH / ih)
+          width = Math.max(10, Math.round(iw * fit))
+          height = Math.max(10, Math.round(ih * fit))
+        } else if (reqW) {
+          width = Math.max(10, Math.round(reqW))
+          height = Math.max(10, Math.round((width * ih) / iw))
+        } else if (reqH) {
+          height = Math.max(10, Math.round(reqH))
+          width = Math.max(10, Math.round((height * iw) / ih))
+        } else {
           const scale = Math.min(1, cw0 / iw, ch0 / ih)
           width = Math.max(10, Math.round(iw * scale))
           height = Math.max(10, Math.round(ih * scale))
         }
+        const boxW = reqW || width
+        const boxH = reqH || height
+        const boxX = has(args.x) ? Number(args.x) : (cw0 - boxW) / 2
+        const boxY = has(args.y) ? Number(args.y) : (ch0 - boxH) / 2
+        const x = Math.round(boxX + (reqW && reqH ? (reqW - width) / 2 : 0))
+        const y = Math.round(boxY + (reqW && reqH ? (reqH - height) / 2 : 0))
         const transform = {
-          x: has(args.x) ? Math.round(Number(args.x)) : Math.round((cw0 - width) / 2),
-          y: has(args.y) ? Math.round(Number(args.y)) : Math.round((ch0 - height) / 2),
+          x,
+          y,
           width,
           height,
           rotation: has(args.rotation) ? Number(args.rotation) : 0,
           opacity: has(args.opacity) ? Math.min(100, Math.max(0, Number(args.opacity))) : 100,
         }
-        const res = onAddAsset?.({ url: assetUrl, name: item.name, transform })
+        const res = await onAddAsset?.({
+          url: assetUrl,
+          name: item.name,
+          group: item.group,
+          transform,
+          naturalWidth: iw,
+          naturalHeight: ih,
+        })
+        const textNote =
+          (wantsText || wantsColor) && !customized
+            ? ' This pack has no editable PSD template for that group, so custom text/textColor were ignored; the PNG was added unchanged.'
+            : ''
+        const dims = `natural ${iw}x${ih}, placed at x=${transform.x}, y=${transform.y}, size ${width}x${height} (aspect preserved)`
         if (res && typeof res === 'object') {
           return {
             ...res,
             message:
               res.ok === false
                 ? res.error
-                : `Added asset "${item.name}" from pack "${pack.name}"${
+                : `Added asset "${item.name}" (${item.group}) from pack "${pack.name}"${
                     customized ? ' with your custom text layer' : ''
-                  } as an image source (id ${res.id}) at x=${transform.x}, y=${transform.y}, ${width}x${height}.`,
+                  } as image source (id ${res.id}), ${dims}.${textNote}`,
           }
         }
-        return { ok: true, message: `Added asset "${item.name}" from pack "${pack.name}" to the selected scene.` }
+        return {
+          ok: true,
+          message: `Added asset "${item.name}" (${item.group}) from pack "${pack.name}" to the selected scene, ${dims}.${textNote}`,
+        }
       }
       if (name === 'apply_preset') {
         const want = String(args.name || '').trim().toLowerCase()
@@ -779,7 +859,7 @@ export default function PresetsPanel({
             error: `Preset not found. Available presets: ${READY_MADE.map((p) => p.name).join(', ')}.`,
           }
         }
-        onApply?.(JSON.parse(JSON.stringify(preset.sources)), preset.name)
+        await onApply?.(JSON.parse(JSON.stringify(preset.sources)), preset.name)
         return { ok: true, message: `Created a new scene from preset "${preset.name}". It is now the selected scene.` }
       }
       return { ok: false, error: `Unknown tool: ${name}` }
@@ -806,11 +886,18 @@ export default function PresetsPanel({
     }
     const visibleHistory = aiMessages
       .filter((m) => m.role === 'user' || m.role === 'assistant')
-      .map((m) => ({ role: m.role, content: m.content }))
+      .map((m) => ({ role: m.role, content: String(m.content || '').slice(0, 4000) }))
+      .slice(-12)
     setAiMessages((m) => [...m, { role: 'user', content: text }])
     if (!fromPreset) setAiInput('')
     setAiError('')
     setAiLoading(true)
+    if (!aiSessionRef.current) {
+      aiSessionRef.current =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `chat-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+    }
     const controller = new AbortController()
     aiAbortRef.current = controller
     const checkStopped = () => {
@@ -819,67 +906,151 @@ export default function PresetsPanel({
       err.name = 'AbortError'
       throw err
     }
+    const callAi = async (messages) => {
+      let lastError = null
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        checkStopped()
+        if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1200))
+        checkStopped()
+        const requestController = new AbortController()
+        let timedOut = false
+        const timer = setTimeout(() => {
+          timedOut = true
+          requestController.abort()
+        }, 120000)
+        const onParentAbort = () => requestController.abort()
+        controller.signal.addEventListener('abort', onParentAbort, { once: true })
+        try {
+          const res = await fetch('https://api.sarvam.ai/v2/chat/completions', {
+            method: 'POST',
+            signal: requestController.signal,
+            headers: {
+              'api-subscription-key': key,
+              'Content-Type': 'application/json',
+              'x-session-affinity': aiSessionRef.current,
+            },
+            body: JSON.stringify({
+              model: 'sarvam-105b',
+              messages,
+              tools: AI_TOOLS,
+              tool_choice: 'auto',
+              temperature: 0.2,
+              max_tokens: 4096,
+              reasoning_effort: 'low',
+            }),
+          })
+          checkStopped()
+          if (!res.ok) {
+            let detail = ''
+            try {
+              const j = await res.json()
+              detail = j?.error?.message || j?.detail || ''
+            } catch (e) {}
+            const error = new Error(`AI request failed (${res.status})${detail ? `: ${detail}` : ''}`)
+            error.status = res.status
+            throw error
+          }
+          return await res.json()
+        } catch (e) {
+          if (controller.signal.aborted) {
+            const abortError = new Error('Aborted')
+            abortError.name = 'AbortError'
+            throw abortError
+          }
+          if (timedOut) {
+            throw new Error('AI request timed out. Check your connection and API key, then try again.')
+          }
+          const status = Number(e?.status) || 0
+          const retryable = status === 429 || status >= 500 || (!status && e?.name !== 'AbortError')
+          if (attempt === 0 && retryable) {
+            lastError = e
+            continue
+          }
+          throw e
+        } finally {
+          clearTimeout(timer)
+          controller.signal.removeEventListener('abort', onParentAbort)
+        }
+      }
+      throw lastError || new Error('AI request failed.')
+    }
     try {
       const apiMessages = [
         { role: 'system', content: AI_SYSTEM_PROMPT },
         ...visibleHistory,
         { role: 'user', content: text },
       ]
-      for (let step = 0; step < 12; step += 1) {
+      const MAX_STEPS = 32
+      for (let step = 0; step < MAX_STEPS; step += 1) {
         checkStopped()
-        const res = await fetch('https://api.sarvam.ai/v2/chat/completions', {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'api-subscription-key': key,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            model: 'sarvam-105b',
-            messages: apiMessages,
-            tools: AI_TOOLS,
-            tool_choice: 'auto',
-          }),
-        })
+        const data = await callAi(apiMessages)
         checkStopped()
-        if (!res.ok) {
-          let detail = ''
-          try {
-            const j = await res.json()
-            detail = j?.error?.message || j?.detail || ''
-          } catch (e) {}
-          throw new Error(`AI request failed (${res.status})${detail ? `: ${detail}` : ''}`)
-        }
-        const data = await res.json()
-        checkStopped()
-        const msg = data?.choices?.[0]?.message
+        const choice = data?.choices?.[0]
+        const msg = choice?.message
         if (!msg) throw new Error('No reply from AI.')
-        const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : []
+        const calls = Array.isArray(msg.tool_calls)
+          ? msg.tool_calls.filter((c) => c?.function?.name && String(c.function.name).trim())
+          : []
         if (!calls.length) {
-          const reply = msg.content || 'Done.'
+          const reply =
+            typeof msg.content === 'string' && msg.content.trim()
+              ? msg.content
+              : choice?.finish_reason === 'length'
+                ? 'The AI ran out of output tokens before finishing. Please ask again or say "continue".'
+                : 'Done.'
           setAiMessages((m) => [...m, { role: 'assistant', content: reply }])
           return
         }
+        const normalizedCalls = calls.map((c, index) => ({
+          id: c.id || `call_${step}_${index}`,
+          name: String(c.function.name),
+          arguments: c.function.arguments,
+        }))
         apiMessages.push({
           role: 'assistant',
-          content: msg.content || '',
-          tool_calls: calls.map((c) => ({
+          content: typeof msg.content === 'string' ? msg.content : '',
+          tool_calls: normalizedCalls.map((c) => ({
             id: c.id,
             type: 'function',
-            function: { name: c.function?.name, arguments: c.function?.arguments },
+            function: {
+              name: c.name,
+              arguments:
+                typeof c.arguments === 'string' ? c.arguments : JSON.stringify(c.arguments ?? {}),
+            },
           })),
         })
-        for (const call of calls) {
+        for (const call of normalizedCalls) {
           checkStopped()
-          const toolName = call.function?.name
           let toolArgs = {}
+          let parseError = ''
           try {
-            toolArgs = JSON.parse(call.function?.arguments || '{}') || {}
-          } catch (e) {}
-          const result = await executeAiTool(toolName, toolArgs)
+            if (typeof call.arguments === 'string') {
+              toolArgs = call.arguments.trim() ? JSON.parse(call.arguments) : {}
+            } else if (call.arguments && typeof call.arguments === 'object') {
+              toolArgs = call.arguments
+            }
+            if (!toolArgs || typeof toolArgs !== 'object' || Array.isArray(toolArgs)) {
+              throw new Error('Arguments must be a JSON object.')
+            }
+          } catch (e) {
+            parseError = e?.message || 'Invalid JSON'
+            toolArgs = {}
+          }
+          const result = parseError
+            ? {
+                ok: false,
+                error: `Invalid JSON arguments for ${call.name}: ${parseError}. Retry this tool with a valid JSON object.`,
+              }
+            : await executeAiTool(call.name, toolArgs)
           checkStopped()
-          apiMessages.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(result) })
-          if (toolName === 'get_state' || toolName === 'list_assets' || toolName === 'list_scenes') continue
+          apiMessages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: JSON.stringify(result ?? { ok: false, error: 'Tool returned no result.' }),
+          })
+          const isReadTool =
+            call.name === 'get_state' || call.name === 'list_assets' || call.name === 'list_scenes'
+          if (isReadTool && result?.ok !== false) continue
           const ok = result?.ok !== false
           const note = ok ? result?.message : `Could not do it: ${result?.error || 'unknown error'}`
           if (note) setAiMessages((m) => [...m, { role: 'action', content: note, ok }])
@@ -887,7 +1058,10 @@ export default function PresetsPanel({
       }
       setAiMessages((m) => [
         ...m,
-        { role: 'assistant', content: 'I stopped after several setup steps. Tell me if you want me to continue.' },
+        {
+          role: 'assistant',
+          content: 'I stopped after many setup steps. Tell me "continue" and I will finish the rest.',
+        },
       ])
     } catch (e) {
       if (controller.signal.aborted || e?.name === 'AbortError') {

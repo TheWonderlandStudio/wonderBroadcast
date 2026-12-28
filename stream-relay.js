@@ -56,7 +56,10 @@ function checkServer(server) {
 }
 
 function attachRelay(httpServer) {
-  const wss = new WebSocketServer({ noServer: true })
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 })
+  const maxStreams = Math.max(1, Number(process.env.MAX_RELAY_STREAMS) || 2)
+  const ffmpegThreads = Math.max(1, Math.min(8, Number(process.env.RELAY_FFMPEG_THREADS) || 2))
+  let activeStreams = 0
   const onUpgrade = (req, socket, head) => {
     let pathname = ''
     try {
@@ -72,16 +75,22 @@ function attachRelay(httpServer) {
   wss.on('connection', (ws) => {
     let ffmpeg = null
     let stderrTail = ''
-    let stopping = false
+    let slotHeld = false
     const send = (obj) => {
       if (ws.readyState === 1) ws.send(JSON.stringify(obj))
+    }
+    const releaseSlot = () => {
+      if (!slotHeld) return
+      slotHeld = false
+      activeStreams = Math.max(0, activeStreams - 1)
     }
 
     const stopFfmpeg = () => {
       if (!ffmpeg) return
-      stopping = true
       const proc = ffmpeg
       ffmpeg = null
+      proc._stopping = true
+      releaseSlot()
       try {
         proc.stdin.end()
       } catch (e) {}
@@ -103,6 +112,7 @@ function attachRelay(httpServer) {
             try {
               ws.pause()
               proc.stdin.once('drain', () => {
+                if (ffmpeg !== proc) return
                 try {
                   ws.resume()
                 } catch (e) {}
@@ -139,11 +149,43 @@ function attachRelay(httpServer) {
           send({ type: 'ended', code: 1, message: 'Stream key is empty.' })
           return
         }
+        if (activeStreams >= maxStreams) {
+          send({ type: 'ended', code: 1, message: 'Relay is busy with another stream. Try again in a moment.' })
+          return
+        }
         const target = `${server}/${key}`
         stderrTail = ''
-        stopping = false
+        // H.264 WebM from a modern browser can be copied straight into RTMP:
+        // no video decode or re-encode on the small relay server. Older
+        // browsers fall back to VP8/VP9, which the relay transcodes.
+        const copyVideo = String(msg.videoCodec || '').toLowerCase() === 'h264'
+        const videoArgs = copyVideo
+          ? ['-c:v', 'copy']
+          : [
+              '-c:v',
+              'libx264',
+              '-preset',
+              'veryfast',
+              '-tune',
+              'zerolatency',
+              '-pix_fmt',
+              'yuv420p',
+              '-r',
+              '30',
+              '-g',
+              '60',
+              '-threads',
+              String(ffmpegThreads),
+              '-b:v',
+              '2500k',
+              '-maxrate',
+              '2500k',
+              '-bufsize',
+              '5000k',
+            ]
         const args = [
           '-hide_banner',
+          '-nostdin',
           '-loglevel',
           'warning',
           '-fflags',
@@ -157,49 +199,47 @@ function attachRelay(httpServer) {
           '500000',
           '-i',
           'pipe:0',
-          '-c:v',
-          'libx264',
-          '-preset',
-          'veryfast',
-          '-tune',
-          'zerolatency',
-          '-pix_fmt',
-          'yuv420p',
-          '-r',
-          '30',
-          '-g',
-          '60',
-          '-b:v',
-          '2500k',
-          '-maxrate',
-          '2500k',
-          '-bufsize',
-          '5000k',
+          ...videoArgs,
           '-c:a',
           'aac',
           '-b:a',
           '128k',
           '-ar',
           '44100',
+          '-ac',
+          '2',
+          '-aac_coder',
+          'fast',
           '-f',
           'flv',
           '-flvflags',
           'no_duration_filesize',
           target,
         ]
-        const proc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] })
+        let proc
+        try {
+          proc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] })
+        } catch (err) {
+          send({ type: 'ended', code: 1, message: `ffmpeg failed to start: ${err.message}` })
+          return
+        }
         ffmpeg = proc
+        slotHeld = true
+        activeStreams += 1
         proc.stdin.on('error', () => {})
         proc.stderr.on('data', (chunk) => {
           stderrTail = (stderrTail + chunk.toString()).slice(-4000)
         })
         proc.on('error', (err) => {
-          if (ffmpeg === proc) ffmpeg = null
+          if (ffmpeg !== proc) return
+          ffmpeg = null
+          releaseSlot()
           send({ type: 'ended', code: 1, message: `ffmpeg failed to start: ${err.message}` })
         })
         proc.on('exit', (code) => {
-          if (ffmpeg === proc) ffmpeg = null
-          if (stopping) return
+          if (proc._stopping || ffmpeg !== proc) return
+          ffmpeg = null
+          releaseSlot()
           const lines = stderrTail
             .trim()
             .split(/\r?\n/)

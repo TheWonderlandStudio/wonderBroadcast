@@ -4,6 +4,103 @@ const SAMPLE_RATE = 16000
 const STT_URL = 'wss://api.sarvam.ai/speech-to-text-realtime/ws?model=saaras:v4&language_code=auto&encoding=linear16&sample_rate=16000&stream_type=fast'
 const SPEECH_LANGUAGES = new Set(['en-IN', 'hi-IN', 'bn-IN', 'gu-IN', 'kn-IN', 'ml-IN', 'mr-IN', 'od-IN', 'pa-IN', 'ta-IN', 'te-IN'])
 
+export const GUEST_VOICE_MODELS = [
+  { id: 'bulbul:v4-flash', label: 'Bulbul v4 Flash — expressive personas' },
+  { id: 'bulbul:v3', label: 'Bulbul v3 — 37 natural voices' },
+]
+
+const V3_SPEAKERS = [
+  'shubh', 'aditya', 'ritu', 'priya', 'neha', 'rahul', 'pooja', 'rohan', 'simran',
+  'kavya', 'amit', 'dev', 'ishita', 'shreya', 'ratan', 'varun', 'manan', 'sumit',
+  'roopa', 'kabir', 'aayan', 'ashutosh', 'advait', 'anand', 'tanya', 'tarun', 'sunny',
+  'mani', 'gokul', 'vijay', 'shruti', 'suhani', 'mohit', 'kavitha', 'rehan', 'soham',
+  'rupali',
+]
+
+// Curated Bulbul v4 Flash persona voices. Each persona has a fixed primary
+// language, so the conversation reply is written and spoken in that language.
+export const GUEST_VOICES = {
+  'bulbul:v4-flash': [
+    { speaker: 'auto', label: 'Auto — match the speaker’s language', language: '' },
+    { speaker: 'shubh_enhi_companion', label: 'Shubh — Hinglish companion', language: 'hi-IN' },
+    { speaker: 'simran_enhi_companion', label: 'Simran — Hinglish companion', language: 'hi-IN' },
+    { speaker: 'ishita_enhi_companion', label: 'Ishita — Hinglish companion', language: 'hi-IN' },
+    { speaker: 'sanchita_enhi_companion', label: 'Sanchita — Hinglish companion', language: 'hi-IN' },
+    { speaker: 'shalini_enhi_companion', label: 'Shalini — Hinglish companion', language: 'hi-IN' },
+    { speaker: 'aparna_hi_customer', label: 'Aparna — Hindi customer', language: 'hi-IN' },
+    { speaker: 'ritu_hi_conversation', label: 'Ritu — Hindi conversation', language: 'hi-IN' },
+    { speaker: 'roopa_hi_conversational', label: 'Roopa — Hindi conversational', language: 'hi-IN' },
+    { speaker: 'sanchita_hi_assistant', label: 'Sanchita — Hindi assistant', language: 'hi-IN' },
+    { speaker: 'shreya_hi_conversational', label: 'Shreya — Hindi conversational', language: 'hi-IN' },
+    { speaker: 'simran_en_customer', label: 'Simran — English (India) customer', language: 'en-IN' },
+    { speaker: 'simran_en_conversation', label: 'Simran — English (India) conversation', language: 'en-IN' },
+    { speaker: 'dev_en_conversational', label: 'Dev — English conversation', language: 'en-IN' },
+    { speaker: 'aparna_en_companion', label: 'Aparna — English companion', language: 'en-IN' },
+    { speaker: 'sanchita_en_companion', label: 'Sanchita — English companion', language: 'en-IN' },
+    { speaker: 'arnab_bn_conversation', label: 'Arnab — Bengali conversation', language: 'bn-IN' },
+    { speaker: 'pooja_gu_customer', label: 'Pooja — Gujarati customer', language: 'gu-IN' },
+    { speaker: 'chaitra_kn_conversation', label: 'Chaitra — Kannada conversation', language: 'kn-IN' },
+    { speaker: 'anagha_ml_companion', label: 'Anagha — Malayalam companion', language: 'ml-IN' },
+    { speaker: 'ishita_mr_conversational', label: 'Ishita — Marathi conversational', language: 'mr-IN' },
+    { speaker: 'rashmita_or_companion', label: 'Rashmita — Odia companion', language: 'od-IN' },
+    { speaker: 'anand_pa_conversation', label: 'Anand — Punjabi conversation', language: 'pa-IN' },
+    { speaker: 'arun_ta_customer', label: 'Arun — Tamil customer', language: 'ta-IN' },
+    { speaker: 'kavitha_te_conversation', label: 'Kavitha — Telugu conversation', language: 'te-IN' },
+  ],
+  'bulbul:v3': V3_SPEAKERS.map((name) => ({
+    speaker: name,
+    label: name.charAt(0).toUpperCase() + name.slice(1),
+    language: '',
+  })),
+}
+
+const AUTO_V4_SPEAKER = {
+  'hi-IN': 'shubh_enhi_companion',
+  'en-IN': 'simran_en_customer',
+  'bn-IN': 'arnab_bn_conversation',
+  'gu-IN': 'pooja_gu_customer',
+  'kn-IN': 'chaitra_kn_conversation',
+  'ml-IN': 'anagha_ml_companion',
+  'mr-IN': 'ishita_mr_conversational',
+  'od-IN': 'rashmita_or_companion',
+  'pa-IN': 'anand_pa_conversation',
+  'ta-IN': 'arun_ta_customer',
+  'te-IN': 'kavitha_te_conversation',
+}
+
+export const DEFAULT_GUEST_VOICE = { model: 'bulbul:v4-flash', speaker: 'auto', language: '' }
+
+function normalizeLanguage(code) {
+  const value = code === 'or-IN' ? 'od-IN' : String(code || '')
+  return SPEECH_LANGUAGES.has(value) ? value : 'en-IN'
+}
+
+export function normalizeGuestVoice(selection) {
+  const model = selection?.model === 'bulbul:v3' ? 'bulbul:v3' : 'bulbul:v4-flash'
+  const voices = GUEST_VOICES[model]
+  const wanted = typeof selection?.speaker === 'string' ? selection.speaker : ''
+  const fallback = model === 'bulbul:v3' ? 'shubh' : 'auto'
+  const entry = voices.find((item) => item.speaker === wanted) || voices.find((item) => item.speaker === fallback) || voices[0]
+  return { model, speaker: entry.speaker, language: entry.language || '' }
+}
+
+export function resolveGuestVoice(selection, detectedLanguage) {
+  const config = normalizeGuestVoice(selection)
+  const language = normalizeLanguage(detectedLanguage)
+  if (config.model === 'bulbul:v3') {
+    return { model: 'bulbul:v3', speaker: config.speaker, language }
+  }
+  if (config.speaker === 'auto') {
+    const speaker = AUTO_V4_SPEAKER[language] || AUTO_V4_SPEAKER['en-IN']
+    return { model: 'bulbul:v4-flash', speaker, language }
+  }
+  return {
+    model: 'bulbul:v4-flash',
+    speaker: config.speaker,
+    language: config.language || language,
+  }
+}
+
 function createGuestOutput(context) {
   const destination = context.createMediaStreamDestination()
   const analyser = context.createAnalyser()
@@ -64,15 +161,6 @@ function createGuestOutput(context) {
   }
 }
 
-function replyVoice(detectedLanguage) {
-  const code = detectedLanguage === 'or-IN' ? 'od-IN' : detectedLanguage
-  if (code === 'hi-IN') return { language: code, speaker: 'shubh_enhi_companion' }
-  if (!SPEECH_LANGUAGES.has(code) || code === 'en-IN') {
-    return { language: 'en-IN', speaker: 'simran_en_customer' }
-  }
-  return { language: code }
-}
-
 async function generateGuestReply(apiKey, history, text, voice, signal) {
   const response = await fetch(SARVAM_CHAT_API, {
     method: 'POST',
@@ -94,7 +182,7 @@ async function generateGuestReply(apiKey, history, text, voice, signal) {
   return reply.trim().slice(0, 500)
 }
 
-export function startGuestVoice(apiKey, { onEnd } = {}) {
+export function startGuestVoice(apiKey, { onEnd, voice: initialVoice } = {}) {
   const AudioContext = window.AudioContext || window.webkitAudioContext
   if (!AudioContext || !window.AudioWorkletNode || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('AI Guest VTuber needs a secure tab with microphone and AudioWorklet support.')
@@ -110,6 +198,7 @@ export function startGuestVoice(apiKey, { onEnd } = {}) {
   let muted = false
   let connected = false
   let stopped = false
+  let voiceConfig = normalizeGuestVoice(initialVoice)
   let closeTimer
   let resolveReady
   let rejectReady
@@ -152,7 +241,7 @@ export function startGuestVoice(apiKey, { onEnd } = {}) {
     turn = current
     const signal = AbortSignal.any([current.signal, AbortSignal.timeout(20_000)])
     const text = transcript.slice(0, 1000)
-    const voice = replyVoice(detectedLanguage)
+    const voice = resolveGuestVoice(voiceConfig, detectedLanguage)
     try {
       const reply = await generateGuestReply(apiKey, history, text, voice, signal)
       const bytes = await synthesizeSpeech(apiKey, reply, voice, signal)
@@ -243,5 +332,7 @@ export function startGuestVoice(apiKey, { onEnd } = {}) {
     setMonitor: audio.setMonitor,
     isMicMuted: () => muted,
     setMicMuted(value) { muted = value },
+    getVoice: () => ({ ...voiceConfig }),
+    setVoice(next) { voiceConfig = normalizeGuestVoice(next) },
   }
 }

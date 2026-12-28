@@ -55,15 +55,19 @@ function checkServer(server) {
   })
 }
 
-function attachRelay(httpServer) {
+export function attachRelay(httpServer, options = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 })
-  const maxStreams = Math.max(1, Number(process.env.MAX_RELAY_STREAMS) || 2)
-  const ffmpegThreads = Math.max(1, Math.min(8, Number(process.env.RELAY_FFMPEG_THREADS) || 2))
+  const maxStreams = Math.max(1, Number(options.maxStreams ?? process.env.MAX_RELAY_STREAMS) || 2)
+  const ffmpegThreads = Math.max(
+    1,
+    Math.min(8, Number(options.threads ?? process.env.RELAY_FFMPEG_THREADS) || 2),
+  )
+  const ffmpegBin = options.ffmpegPath || process.env.FFMPEG_PATH || 'ffmpeg'
   // YouTube warns ("not receiving enough video") when a browser's VBR
   // MediaRecorder drops to a very low bitrate on calm scenes. Re-encoding to
   // constant 3 Mbps / 30 fps keeps ingest steady. Set RELAY_VIDEO_MODE=copy to
   // pass H.264 through untouched on a server too weak to transcode.
-  const relayVideoMode = String(process.env.RELAY_VIDEO_MODE || 'cbr').toLowerCase()
+  const relayVideoMode = String(options.videoMode ?? process.env.RELAY_VIDEO_MODE ?? 'cbr').toLowerCase()
   let activeStreams = 0
   const onUpgrade = (req, socket, head) => {
     let pathname = ''
@@ -227,7 +231,7 @@ function attachRelay(httpServer) {
         ]
         let proc
         try {
-          proc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] })
+          proc = spawn(ffmpegBin, args, { stdio: ['pipe', 'ignore', 'pipe'] })
         } catch (err) {
           send({ type: 'ended', code: 1, message: `ffmpeg failed to start: ${err.message}` })
           return
@@ -275,10 +279,21 @@ function attachRelay(httpServer) {
     ws.on('error', stopFfmpeg)
   })
 
-  httpServer.on('close', () => {
+  const close = () => {
+    for (const client of wss.clients) {
+      try {
+        client.terminate()
+      } catch (e) {}
+    }
+    try {
+      wss.close()
+    } catch (e) {}
     httpServer.off('upgrade', onUpgrade)
-    wss.close()
-  })
+  }
+
+  httpServer.on('close', close)
+
+  return { close }
 }
 
 export function rtmpRelayPlugin() {

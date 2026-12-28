@@ -7642,7 +7642,7 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
         onClick={() => {
           const current = relayUrlDraft
           const next = window.prompt(
-            'Relay WebSocket/HTTP URL (empty = this site)',
+            'Relay WebSocket/HTTP URL (empty = local desktop relay / this site)',
             current,
           )
           if (next === null) return
@@ -7660,11 +7660,15 @@ function ControlsPanel({ scene = null, canvas = null, audioStream = null, onStre
       >
         Relay URL
       </Button>
-      {relayUrlDraft && (
+      {relayUrlDraft ? (
         <Box sx={{ fontSize: 9, lineHeight: 1.3, opacity: 0.55, wordBreak: 'break-all' }}>
           Relay: {relayUrlDraft}
         </Box>
-      )}
+      ) : window.wonderDesktop?.relayUrl ? (
+        <Box sx={{ fontSize: 9, lineHeight: 1.3, opacity: 0.55 }}>
+          Local desktop relay (ffmpeg on this PC)
+        </Box>
+      ) : null}
       {streamStatus && (
         <Box sx={{ fontSize: 10, lineHeight: 1.3, opacity: 0.85 }}>
           {streamStatus}

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wonder Broadcast</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: grid;
+        place-items: center;
+        background: #0c0c0c;
+        color: #f0f0f0;
+        font-family: 'Segoe UI', Roboto, sans-serif;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        padding: 28px;
+        border-radius: 18px;
+        border: 1px solid #343434;
+        background: #171717;
+        text-align: center;
+      }
+      h1 { margin: 0 0 8px; font-size: 20px; }
+      p { margin: 0 0 18px; font-size: 13px; line-height: 1.6; color: #a8a8a8; }
+      button {
+        height: 42px;
+        padding: 0 22px;
+        border-radius: 11px;
+        border: 0;
+        background: #e0e0e0;
+        color: #141414;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover { background: #f5f5f5; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Could not reach Wonder Broadcast</h1>
+      <p>
+        The desktop app opens the same studio URL as the web app so Google sign-in works. Check
+        your internet connection and try again.
+      </p>
+      <button id="retry" type="button">Try again</button>
+    </div>
+    <script>
+      const params = new URLSearchParams(location.search)
+      const target = params.get('url') || 'https://thewonderlandstudio.github.io/wonderBroadcast/'
+      document.getElementById('retry').addEventListener('click', () => {
+        location.href = target
+      })
+    </script>
+  </body>
+</html>

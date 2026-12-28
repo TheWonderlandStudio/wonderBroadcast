@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Share your screen</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        display: flex;
+        flex-direction: column;
+        background: #141414;
+        color: #f0f0f0;
+        font-family: 'Segoe UI', Roboto, sans-serif;
+        overflow: hidden;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 16px 18px 10px;
+        flex-shrink: 0;
+      }
+      h1 { margin: 0; font-size: 16px; font-weight: 700; }
+      .note { margin: 2px 0 0; font-size: 11.5px; color: #9a9a9a; }
+      .cancel {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 9px;
+        border: 1px solid #3a3a3a;
+        background: #222222;
+        color: #ededed;
+        font: inherit;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .cancel:hover { border-color: #737373; background: #2a2a2a; }
+      .grid {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        padding: 6px 18px 18px;
+        align-content: start;
+      }
+      .source {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px;
+        border-radius: 12px;
+        border: 1px solid #343434;
+        background: #1e1e1e;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        min-width: 0;
+      }
+      .source:hover, .source:focus-visible {
+        border-color: #8a8a8a;
+        background: #262626;
+        outline: none;
+      }
+      .thumb {
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        border-radius: 8px;
+        background: #0c0c0c;
+        border: 1px solid #2c2c2c;
+        object-fit: contain;
+        display: block;
+      }
+      .name {
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.35;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .empty { grid-column: 1 / -1; padding: 40px 0; text-align: center; color: #9a9a9a; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>Choose what to share</h1>
+        <p class="note" id="note">Pick a screen or window for your broadcast.</p>
+      </div>
+      <button class="cancel" id="cancel" type="button">Cancel</button>
+    </header>
+    <div class="grid" id="grid"></div>
+    <script>
+      const grid = document.getElementById('grid')
+      const note = document.getElementById('note')
+      const cancel = document.getElementById('cancel')
+      cancel.addEventListener('click', () => window.wonderPicker.cancel())
+      window.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') window.wonderPicker.cancel()
+      })
+      window.wonderPicker.onSources((data) => {
+        const sources = Array.isArray(data?.sources) ? data.sources : []
+        if (data?.audioRequested) {
+          note.textContent = 'Pick a screen or window. System audio is included when supported.'
+        }
+        grid.innerHTML = ''
+        if (!sources.length) {
+          const empty = document.createElement('div')
+          empty.className = 'empty'
+          empty.textContent = 'No screens or windows are available to share.'
+          grid.appendChild(empty)
+          return
+        }
+        for (const source of sources) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'source'
+          const img = document.createElement('img')
+          img.className = 'thumb'
+          img.alt = ''
+          if (source.thumbnail) img.src = source.thumbnail
+          const name = document.createElement('span')
+          name.className = 'name'
+          name.textContent = source.name || 'Screen'
+          button.append(img, name)
+          button.addEventListener('click', () => window.wonderPicker.choose(source.id))
+          grid.appendChild(button)
+        }
+      })
+    </script>
+  </body>
+</html>

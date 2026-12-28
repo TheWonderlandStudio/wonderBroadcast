@@ -9,8 +9,15 @@ import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded'
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded'
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded'
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded'
+import DownloadRounded from '@mui/icons-material/DownloadRounded'
 import VideocamRounded from '@mui/icons-material/VideocamRounded'
-import { FEATURES, FEATURE_BY_ID } from './landing/data.js'
+import {
+  DOWNLOAD_CAPABILITIES,
+  DOWNLOAD_LINKS,
+  FEATURES,
+  FEATURE_BY_ID,
+  RELEASES_URL,
+} from './landing/data.js'
 import './landing/landing.css'
 
 const landingTheme = createTheme({
@@ -45,11 +52,26 @@ const HERO_STATS = [
 ]
 
 const FEATURE_IDS = new Set(FEATURES.map((feature) => feature.id))
+const ROUTES = new Set([...FEATURE_IDS, 'download'])
 const shotSrc = (id) => `${import.meta.env.BASE_URL}screenshots/${id}.png`
 
 function readRoute() {
   const match = (window.location.hash || '').match(/^#\/([a-z-]+)\/?$/)
-  return match && FEATURE_IDS.has(match[1]) ? match[1] : 'home'
+  return match && ROUTES.has(match[1]) ? match[1] : 'home'
+}
+
+function detectPlatform() {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : ''
+  if (/Windows/i.test(ua)) return 'windows'
+  if (/Mac OS X|Macintosh/i.test(ua)) return 'mac'
+  if (/Linux/i.test(ua) && !/Android/i.test(ua)) return 'linux'
+  return 'windows'
+}
+
+const DOWNLOAD_LABELS = {
+  windows: 'Download for Windows',
+  mac: 'Download for macOS',
+  linux: 'Download for Linux',
 }
 
 function BrandLockup() {
@@ -75,8 +97,16 @@ function HomePage({ onOpenStudio }) {
         <BrandLockup />
         <Box className="wb-top-actions">
           <Typography component="span" className="wb-top-note">
-            Free · Runs in your browser
+            Free · Web &amp; desktop app
           </Typography>
+          <Button
+            component="a"
+            href="#/download"
+            className="wb-top-download"
+            startIcon={<DownloadRounded />}
+          >
+            Download
+          </Button>
           <Button
             className="wb-top-cta"
             variant="contained"
@@ -118,10 +148,11 @@ function HomePage({ onOpenStudio }) {
               variant="outlined"
               size="large"
               component="a"
-              href="#/studio"
+              href="#/download"
               className="wb-btn-ghost"
+              startIcon={<DownloadRounded />}
             >
-              Explore features
+              Download app
             </Button>
           </Box>
 
@@ -293,6 +324,174 @@ function FeaturePage({ feature, prev, next }) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Download - desktop app with local processing                        */
+/* ------------------------------------------------------------------ */
+const DOWNLOAD_STEPS = [
+  {
+    num: '01',
+    title: 'Studio capture',
+    text: '720p30 canvas with the full mixed audio bus.',
+  },
+  {
+    num: '02',
+    title: 'Local ffmpeg',
+    text: 'Constant 3 Mbps H.264 at 30 fps with AAC audio.',
+  },
+  {
+    num: '03',
+    title: 'Direct RTMP',
+    text: 'Straight to YouTube, Twitch or any custom RTMP server.',
+  },
+]
+
+function DownloadPage({ onOpenStudio }) {
+  const platform = detectPlatform()
+  const primaryHref = DOWNLOAD_LINKS[platform] || DOWNLOAD_LINKS.windows
+  const primaryLabel = DOWNLOAD_LABELS[platform] || DOWNLOAD_LABELS.windows
+
+  return (
+    <Box component="main" className="wb-detail wb-download">
+      <Box className="wb-detail-top">
+        <Button
+          component="a"
+          href="#/"
+          startIcon={<ArrowBackRounded />}
+          className="wb-pill-btn"
+        >
+          Back to home
+        </Button>
+        <Typography className="wb-detail-count">Desktop app</Typography>
+      </Box>
+
+      <Box className="wb-detail-grid">
+        <Box className="wb-detail-left">
+          <Typography variant="overline" className="wb-detail-overline">
+            Desktop app
+          </Typography>
+          <Typography component="h1" className="wb-detail-title">
+            Smoother, more exact streaming.
+          </Typography>
+          <Typography className="wb-detail-short">
+            The Wonder Broadcast desktop app runs the studio and its RTMP encoder locally on your
+            computer. No relay server hop, steadier frame pacing and cleaner audio - with the same
+            Google sign-in and studio you already use.
+          </Typography>
+
+          <Box className="wb-detail-facts">
+            <Box>
+              <Typography className="wb-fact-value">3 Mbps</Typography>
+              <Typography className="wb-fact-label">constant video</Typography>
+            </Box>
+            <Box>
+              <Typography className="wb-fact-value">30 fps</Typography>
+              <Typography className="wb-fact-label">steady frames</Typography>
+            </Box>
+            <Box>
+              <Typography className="wb-fact-value">Local</Typography>
+              <Typography className="wb-fact-label">ffmpeg processing</Typography>
+            </Box>
+          </Box>
+
+          <Box className="wb-dl-actions">
+            <Button
+              variant="contained"
+              size="large"
+              component="a"
+              href={primaryHref}
+              target="_blank"
+              rel="noreferrer"
+              className="wb-btn-primary"
+              startIcon={<DownloadRounded />}
+            >
+              {primaryLabel}
+            </Button>
+            <Button
+              variant="outlined"
+              size="large"
+              component="a"
+              href={RELEASES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="wb-btn-ghost"
+            >
+              All downloads
+            </Button>
+          </Box>
+          <Typography className="wb-dl-note">
+            Free · Windows 10/11, macOS and Linux · Same account as the web studio
+          </Typography>
+        </Box>
+
+        <Box className="wb-dl-panel">
+          <Box className="wb-dl-panel-head">
+            <Box component="span" className="wb-live-dot" />
+            <Typography component="span" className="wb-window-caption">
+              Local processing pipeline
+            </Typography>
+            <Typography component="span" className="wb-window-note">
+              On your computer
+            </Typography>
+          </Box>
+          {DOWNLOAD_STEPS.map((step) => (
+            <Box key={step.num} className="wb-dl-step">
+              <Typography component="span" className="wb-dl-step-num">
+                {step.num}
+              </Typography>
+              <Box>
+                <Typography className="wb-dl-step-title">{step.title}</Typography>
+                <Typography className="wb-dl-step-text">{step.text}</Typography>
+              </Box>
+            </Box>
+          ))}
+          <Box className="wb-dl-panel-foot">
+            <Typography component="span">No relay server hop</Typography>
+            <Typography component="span">Lower latency · steadier bitrate</Typography>
+          </Box>
+        </Box>
+      </Box>
+
+      <Box className="wb-cap-grid">
+        {DOWNLOAD_CAPABILITIES.map((capability, index) => (
+          <Card key={capability.title} variant="outlined" className="wb-cap-card">
+            <Box className="wb-cap-head">
+              <Typography component="span" className="wb-cap-num">
+                {String(index + 1).padStart(2, '0')}
+              </Typography>
+              <Typography component="h2" className="wb-cap-title">
+                {capability.title}
+              </Typography>
+            </Box>
+            <Typography className="wb-cap-text">{capability.text}</Typography>
+          </Card>
+        ))}
+      </Box>
+
+      <Box className="wb-detail-pager">
+        <Button
+          component="a"
+          href="#/"
+          size="small"
+          startIcon={<ChevronLeftRounded />}
+          className="wb-pager-btn"
+        >
+          <span className="wb-full">Back to home</span>
+          <span className="wb-short">Home</span>
+        </Button>
+        <Button
+          size="small"
+          onClick={onOpenStudio}
+          endIcon={<ArrowForwardRounded />}
+          className="wb-pager-btn"
+        >
+          <span className="wb-full">Open web studio</span>
+          <span className="wb-short">Studio</span>
+        </Button>
+      </Box>
+    </Box>
+  )
+}
+
+/* ------------------------------------------------------------------ */
 /*  Root                                                               */
 /* ------------------------------------------------------------------ */
 export default function LandingPage({ onEnter }) {
@@ -306,9 +505,12 @@ export default function LandingPage({ onEnter }) {
 
   useEffect(() => {
     const feature = FEATURE_BY_ID[route]
-    document.title = feature
-      ? `${feature.nav} — Wonder Broadcast`
-      : 'Wonder Broadcast — Your whole studio, in one browser tab'
+    document.title =
+      route === 'download'
+        ? 'Download desktop app - Wonder Broadcast'
+        : feature
+          ? `${feature.nav} - Wonder Broadcast`
+          : 'Wonder Broadcast - Your whole studio, in one browser tab'
   }, [route])
 
   const handleOpenStudio = useCallback(() => {
@@ -327,7 +529,9 @@ export default function LandingPage({ onEnter }) {
     <ThemeProvider theme={landingTheme}>
       <Box className="wb-landing" data-route={route}>
         <Box className="wb-screen">
-          {feature ? (
+          {route === 'download' ? (
+            <DownloadPage onOpenStudio={handleOpenStudio} />
+          ) : feature ? (
             <FeaturePage feature={feature} prev={prev} next={next} />
           ) : (
             <HomePage onOpenStudio={handleOpenStudio} />

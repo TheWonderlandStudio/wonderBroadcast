@@ -2,12 +2,22 @@
   "name": "wonder-broadcast",
   "private": true,
   "version": "1.0.0",
-  "description": "Browser-based live streaming studio with scenes, sources, audio mixer, and RTMP streaming.",
+  "description": "Browser and desktop live streaming studio with scenes, sources, audio mixer, and RTMP streaming.",
+  "author": "The Wonderland Studio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TheWonderlandStudio/wonderBroadcast.git"
+  },
   "type": "module",
+  "main": "electron/main.js",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "desktop": "electron .",
+    "desktop:dev": "electron . --dev",
+    "desktop:pack": "npm run build && electron-builder --dir",
+    "desktop:build": "npm run build && electron-builder"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",
@@ -18,14 +28,98 @@
     "@mui/material": "^9.6.0",
     "@pixiv/three-vrm": "^3.7.0",
     "ag-psd": "^34.3.0",
+    "ffmpeg-static": "^5.3.0",
     "peerjs": "^1.5.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^6.4.0",
-    "vite": "^8.4.6",
-    "ws": "^8.23.4"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "vite": "^8.4.6"
+  },
+  "build": {
+    "appId": "com.thewonderlandstudio.wonderbroadcast",
+    "productName": "Wonder Broadcast",
+    "copyright": "Copyright © The Wonderland Studio",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "stream-relay.js",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "TheWonderlandStudio",
+        "repo": "wonderBroadcast"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Wonder-Broadcast-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Wonder Broadcast"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.video",
+      "artifactName": "Wonder-Broadcast-${arch}.${ext}",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Wonder Broadcast uses your microphone for live audio, captions and AI guests.",
+        "NSCameraUsageDescription": "Wonder Broadcast uses your camera for live video sources.",
+        "NSAudioCaptureUsageDescription": "Wonder Broadcast captures system audio when you share a screen."
+      }
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "AudioVideo",
+      "artifactName": "Wonder-Broadcast-${arch}.${ext}"
+    }
   }
 }

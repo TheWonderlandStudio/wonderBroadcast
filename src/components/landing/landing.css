@@ -120,6 +120,24 @@
   font-size: 16px !important;
 }
 
+.wb-top-download {
+  height: 36px !important;
+  padding: 0 12px !important;
+  border-radius: 9px !important;
+  color: #e6e6e6 !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  flex-shrink: 0;
+}
+
+.wb-top-download:hover {
+  background: #2a2a2a !important;
+}
+
+.wb-top-download svg {
+  font-size: 15px !important;
+}
+
 /* ---------- Home: hero ---------- */
 .wb-hero {
   flex: 1;
@@ -623,6 +641,93 @@
   display: none;
 }
 
+/* ---------- Download page ---------- */
+.wb-dl-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: clamp(14px, 2vh, 22px);
+}
+
+.wb-dl-note {
+  margin-top: 10px !important;
+  color: #8f8f8f !important;
+  font-size: clamp(10px, 0.8vw, 11px) !important;
+  line-height: 1.5 !important;
+}
+
+.wb-dl-panel {
+  min-width: 0;
+  width: 100%;
+  max-width: 700px;
+  justify-self: end;
+  padding: clamp(12px, 1.2vw, 18px);
+  border-radius: clamp(13px, 1.1vw, 17px);
+  background: #111111;
+  border: 1px solid #343434;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.1vh, 12px);
+}
+
+.wb-dl-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 2px 2px;
+}
+
+.wb-dl-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: clamp(10px, 1.3vh, 14px) clamp(12px, 1.1vw, 16px);
+  border-radius: 12px;
+  background: #1c1c1c;
+  border: 1px solid #2e2e2e;
+}
+
+.wb-dl-step-num {
+  color: #e0e0e0 !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.08em !important;
+  line-height: 1.6 !important;
+  flex-shrink: 0;
+}
+
+.wb-dl-step-title {
+  color: #f0f0f0 !important;
+  font-size: clamp(12.5px, 1vw, 14px) !important;
+  font-weight: 700 !important;
+  line-height: 1.35 !important;
+}
+
+.wb-dl-step-text {
+  margin-top: 3px !important;
+  color: #a8a8a8 !important;
+  font-size: clamp(11px, 0.88vw, 12px) !important;
+  line-height: 1.5 !important;
+}
+
+.wb-dl-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 4px 0;
+  color: #9a9a9a;
+  font-size: clamp(10px, 0.8vw, 11px);
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .wb-top-download {
+    display: none !important;
+  }
+}
+
 /* ---------- Laptop / tablet: centered hero + 3x2 screenshot tiles ---------- */
 @media (max-width: 1279px) and (min-width: 701px) {
   .wb-hero {
@@ -1077,6 +1182,52 @@
   .wb-short {
     display: inline;
   }
+
+  /* Download */
+  .wb-dl-actions {
+    justify-content: center;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
+  .wb-dl-note {
+    text-align: center;
+    margin-top: 6px !important;
+    font-size: 9px !important;
+  }
+
+  .wb-dl-panel {
+    max-width: none;
+    justify-self: auto;
+    margin-top: 3px;
+    padding: 8px;
+    border-radius: 11px;
+    gap: 6px;
+  }
+
+  .wb-dl-step {
+    padding: 7px 9px;
+    border-radius: 9px;
+    gap: 8px;
+  }
+
+  .wb-dl-step-num {
+    font-size: 8px !important;
+  }
+
+  .wb-dl-step-title {
+    font-size: 10.5px !important;
+  }
+
+  .wb-dl-step-text {
+    margin-top: 1px !important;
+    font-size: 9px !important;
+    line-height: 1.4 !important;
+  }
+
+  .wb-dl-panel-foot {
+    display: none;
+  }
 }
 
 /* ---------- Short mobile screens ---------- */
@@ -1132,6 +1283,21 @@
 
   .wb-cap-text {
     -webkit-line-clamp: 3 !important;
+  }
+
+  .wb-dl-note {
+    display: none !important;
+  }
+
+  .wb-dl-step {
+    padding: 5px 8px;
+  }
+
+  .wb-dl-step-text {
+    -webkit-line-clamp: 1;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 }
 
@@ -1441,6 +1607,48 @@
 
   .wb-short {
     display: inline !important;
+  }
+
+  /* Download */
+  .wb-dl-actions {
+    margin-top: 8px !important;
+    gap: 6px !important;
+  }
+
+  .wb-dl-note {
+    display: none !important;
+  }
+
+  .wb-dl-panel {
+    padding: 6px !important;
+    border-radius: 9px !important;
+    gap: 4px !important;
+  }
+
+  .wb-dl-panel-head {
+    display: none !important;
+  }
+
+  .wb-dl-step {
+    padding: 4px 6px !important;
+    border-radius: 7px !important;
+    gap: 6px !important;
+  }
+
+  .wb-dl-step-num {
+    font-size: 7.5px !important;
+  }
+
+  .wb-dl-step-title {
+    font-size: 9px !important;
+  }
+
+  .wb-dl-step-text {
+    display: none !important;
+  }
+
+  .wb-dl-panel-foot {
+    display: none !important;
   }
 }
 

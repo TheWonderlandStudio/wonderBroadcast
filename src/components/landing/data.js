@@ -1,5 +1,38 @@
 export const STUDIO_URL = 'https://thewonderlandstudio.github.io/wonderBroadcast/'
 export const REPO_URL = 'https://github.com/TheWonderlandStudio/wonderBroadcast'
+export const RELEASES_URL = `${REPO_URL}/releases/latest`
+export const DOWNLOAD_LINKS = {
+  windows: `${RELEASES_URL}/download/Wonder-Broadcast-Setup.exe`,
+  mac: RELEASES_URL,
+  linux: `${RELEASES_URL}/download/Wonder-Broadcast-x86_64.AppImage`,
+}
+
+export const DOWNLOAD_CAPABILITIES = [
+  {
+    title: 'Local ffmpeg encoder',
+    text: 'Bundled ffmpeg runs on your computer. Constant 3 Mbps H.264 at 30 fps keeps YouTube ingest steady.',
+  },
+  {
+    title: 'No relay hop',
+    text: 'Streams go straight from your PC to RTMP or RTMPS. Lower latency and no shared relay server.',
+  },
+  {
+    title: 'Steady 30 fps',
+    text: 'Force-CFR output fills frame gaps, so viewers see smooth motion even on calm scenes.',
+  },
+  {
+    title: 'Same Google sign-in',
+    text: 'The app opens the same studio URL and account as the web version. No separate login.',
+  },
+  {
+    title: 'Screen & system audio',
+    text: 'Pick any screen or window and include system audio in one step.',
+  },
+  {
+    title: 'Background safe',
+    text: 'Recording and streaming keep running when the window is minimized or covered.',
+  },
+]
 
 export const FEATURES = [
   {
@@ -186,7 +219,7 @@ export const FEATURES = [
       },
       {
         title: 'RTMP & WHIP',
-        text: 'RTMP uses the local ffmpeg relay. WebRTC platforms like Twitch WHIP connect directly.',
+        text: 'RTMP uses the local ffmpeg relay - built into the desktop app for direct local processing. WebRTC platforms like Twitch WHIP connect directly.',
       },
       {
         title: 'Latency control',

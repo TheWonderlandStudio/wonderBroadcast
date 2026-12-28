@@ -369,7 +369,13 @@ function relayUrl() {
   try {
     stored = localStorage.getItem('broadcast.relayUrl') || ''
   } catch (e) {}
-  return normalizeRelayUrl(stored)
+  if (stored) return normalizeRelayUrl(stored)
+  // The desktop app runs its own local relay + ffmpeg, so streaming is
+  // processed on this computer instead of going through a remote relay.
+  const desktopRelay =
+    typeof window !== 'undefined' ? window.wonderDesktop?.relayUrl || '' : ''
+  if (desktopRelay) return normalizeRelayUrl(desktopRelay)
+  return normalizeRelayUrl('')
 }
 
 export function checkServerReachable(server) {

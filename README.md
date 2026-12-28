@@ -52,7 +52,23 @@ Wonder Broadcast integrates **three Sarvam AI models** directly into a live brow
 - **Guest camera & VTuber (P2P)** — Share a PeerJS invite link for direct browser-to-browser guest video or face-tracked 3D avatars without sending raw webcam video.
 - **Resizable OBS-style layout** — Three top panels and four bottom tiles, all freely resizable with built-in one-click presets.
 - **Broadcast setup & stream key guide** — Connect any supported platform with server + stream key fields and built-in links to official platform docs.
-- **Local RTMP relay** — The dev server includes a WebSocket relay powered by `ffmpeg` to push your composed canvas and audio mix straight to any RTMP/RTMPS endpoint.
+- **Local RTMP relay** - The dev server includes a WebSocket relay powered by `ffmpeg` to push your composed canvas and audio mix straight to any RTMP/RTMPS endpoint.
+- **Desktop app (Electron)** - The same studio as a Windows, macOS or Linux app. It opens the same `https://thewonderlandstudio.github.io/wonderBroadcast/` URL for Google sign-in and runs the RTMP relay + bundled `ffmpeg` locally on your computer for smoother, more exact streaming (constant 3 Mbps H.264 at 30 fps, no relay server hop). Download it from the landing page's **Download** page (`#/download`).
+
+## Desktop app
+
+```bash
+npm install
+npm run desktop:dev     # Electron + local Vite dev server (http://127.0.0.1:5173)
+npm run desktop         # Electron loading the production studio URL
+npm run desktop:pack    # Unpacked app in release/
+npm run desktop:build   # Installer for the current OS in release/
+```
+
+- The app loads `https://thewonderlandstudio.github.io/wonderBroadcast/` by default so Google sign-in and YouTube authorization use the same origin as the web app. Set `WONDER_DESKTOP_URL` to override it.
+- Streaming uses a local relay on `127.0.0.1` with the bundled `ffmpeg-static` binary. The renderer detects it through `window.wonderDesktop.relayUrl`; a custom Relay URL saved in the studio still takes priority.
+- Screen sharing uses a native source picker with system-audio loopback where supported.
+- Pushing a `v*` tag or publishing a GitHub Release runs `.github/workflows/desktop.yml`, which builds `Wonder-Broadcast-Setup.exe`, macOS DMG/ZIP files and the Linux AppImage and attaches them to the release.
 
 ![Broadcast setup](docs/setup.png)
 

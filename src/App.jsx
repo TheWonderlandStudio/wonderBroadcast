@@ -71,6 +71,7 @@ import Hint from './components/Hint.jsx'
 import Navbar from './components/Navbar.jsx'
 import LandingPage from './components/LandingPage.jsx'
 import LoginGate from './components/LoginGate.jsx'
+import DesktopAuthBridge from './components/DesktopAuthBridge.jsx'
 import AppTour from './components/AppTour.jsx'
 import AvatarCanvas from './components/AvatarCanvas.jsx'
 import RemoteCameraJoin from './components/RemoteCameraJoin.jsx'
@@ -8037,6 +8038,9 @@ export default function App() {
   // landing page is only for the web version.
   const isDesktopApp =
     typeof window !== 'undefined' && Boolean(window.wonderDesktop?.isDesktop)
+  const isDesktopAuthBridge =
+    typeof window !== 'undefined' && (window.location.hash || '').startsWith('#/desktop-auth')
+  if (isDesktopAuthBridge) return <DesktopAuthBridge />
   const [guestPeerId, setGuestPeerId] = useState(() =>
     new URLSearchParams(window.location.hash.slice(1)).get('guest-vtuber') ||
     new URLSearchParams(window.location.hash.slice(1)).get('guest-camera') ||

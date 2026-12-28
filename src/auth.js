@@ -153,19 +153,19 @@ export async function verifySession(session) {
   return next
 }
 
-export async function mountGoogleButton(container, { onSuccess, onError }) {
-  if (!CLIENT_ID || !AUTH_API_URL) throw new Error('missing-auth-config')
+export async function mountGoogleCredentialButton(container, { onCredential, onError }) {
+  if (!CLIENT_ID) throw new Error('missing-auth-config')
   await loadGoogleScript()
   window.google.accounts.id.initialize({
     client_id: CLIENT_ID,
     auto_select: false,
     cancel_on_tap_outside: true,
-    callback: async (response) => {
+    callback: (response) => {
       try {
-        const session = await signInWithBackend(response.credential)
-        onSuccess(session)
+        if (!response?.credential) throw new Error('Google did not return a sign-in credential.')
+        onCredential(response.credential)
       } catch (err) {
-        onError(err?.message || 'Google sign in failed. Try again.')
+        onError?.(err?.message || 'Google sign in failed. Try again.')
       }
     },
   })
@@ -181,6 +181,31 @@ export async function mountGoogleButton(container, { onSuccess, onError }) {
   })
 }
 
+export async function mountGoogleButton(container, { onSuccess, onError }) {
+  if (!CLIENT_ID || !AUTH_API_URL) throw new Error('missing-auth-config')
+  await mountGoogleCredentialButton(container, {
+    onCredential: async (credential) => {
+      try {
+        const session = await signInWithBackend(credential)
+        onSuccess(session)
+      } catch (err) {
+        onError(err?.message || 'Google sign in failed. Try again.')
+      }
+    },
+    onError,
+  })
+}
+
+// Desktop app: Google sign-in runs in the user's default browser (embedded
+// browsers are blocked by Google) and returns the credential via loopback.
+export async function signInWithDesktopBrowser() {
+  const bridge = typeof window !== 'undefined' ? window.wonderDesktop : null
+  if (!bridge?.signInWithBrowser) throw new Error('Desktop sign in is not available.')
+  const result = await bridge.signInWithBrowser()
+  if (!result?.credential) throw new Error('Google sign in was cancelled.')
+  return signInWithBackend(result.credential)
+}
+
 function signedInEmail() {
   const session = loadSession()
   const email = String(session?.email || '').trim()
@@ -192,9 +217,9 @@ export function clearYouTubeAccessToken() {
   youtubeToken = null
 }
 
-export async function requestYouTubeAccessToken({ force = false, silent = false } = {}) {
+export async function requestYouTubeAccessToken({ force = false, silent = false, emailHint = '' } = {}) {
   if (!CLIENT_ID) throw new Error('Google OAuth is not configured.')
-  const email = signedInEmail()
+  const email = signedInEmail() || String(emailHint || '').trim()
   if (
     !force &&
     youtubeToken &&
@@ -205,6 +230,26 @@ export async function requestYouTubeAccessToken({ force = false, silent = false 
       accessToken: youtubeToken.accessToken,
       expiresIn: Math.max(0, Math.floor((youtubeToken.expiresAt - Date.now()) / 1000)),
     }
+  }
+  const desktop = typeof window !== 'undefined' ? window.wonderDesktop : null
+  if (desktop?.requestYouTubeToken) {
+    // Desktop: interactive YouTube consent runs in the default browser. Silent
+    // refresh cannot open a browser tab, so let the reader ask to reconnect
+    // once the token actually expires.
+    if (silent) {
+      const error = new Error('YouTube access needs to be reconnected in the desktop app.')
+      error.code = 'silent_unavailable'
+      throw error
+    }
+    const result = await desktop.requestYouTubeToken({ email })
+    if (!result?.accessToken) throw new Error('Google did not return a YouTube access token.')
+    const expiresIn = Number(result.expiresIn) || 3600
+    youtubeToken = {
+      accessToken: result.accessToken,
+      expiresAt: Date.now() + expiresIn * 1000,
+      email,
+    }
+    return { accessToken: result.accessToken, expiresIn }
   }
   await loadGoogleScript()
   const oauth2 = window.google?.accounts?.oauth2

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, desktopCapturer, ipcMain, session, shell } from 'electron'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
@@ -284,6 +285,143 @@ function createMainWindow() {
 
   mainWindow.loadURL(START_URL)
 }
+
+function authResultPage(ok, mode) {
+  const title = ok
+    ? mode === 'youtube'
+      ? 'YouTube chat access allowed'
+      : 'You are signed in'
+    : 'Sign in did not finish'
+  const message = ok
+    ? 'You can close this tab and return to Wonder Broadcast.'
+    : 'Return to Wonder Broadcast and try again.'
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Wonder Broadcast</title>
+<style>
+  html,body{height:100%;margin:0}
+  body{display:grid;place-items:center;background:#0c0c0c;color:#f0f0f0;font-family:'Segoe UI',Roboto,sans-serif;padding:24px}
+  .card{max-width:420px;padding:28px;border-radius:18px;border:1px solid #343434;background:#171717;text-align:center}
+  h1{margin:0 0 8px;font-size:20px}
+  p{margin:0;font-size:13px;line-height:1.6;color:#a8a8a8}
+</style></head>
+<body><div class="card"><h1>${title}</h1><p>${message}</p></div></body></html>`
+}
+
+// Google blocks OAuth inside embedded browsers ("This browser or app may not be
+// secure"). The desktop app opens the same studio URL in the user's default
+// browser, which finishes Google sign-in / YouTube consent and redirects back
+// to a one-time loopback listener on 127.0.0.1.
+function openAuthInBrowser({ mode = 'signin', silent = false, email = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const state = crypto.randomBytes(24).toString('hex')
+    let settled = false
+    let timer = null
+
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      setTimeout(() => {
+        try {
+          server.close()
+        } catch (e) {}
+      }, 250)
+      fn(value)
+    }
+
+    const server = http.createServer((req, res) => {
+      let url
+      try {
+        url = new URL(req.url || '/', 'http://127.0.0.1')
+      } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'text/plain' })
+        res.end('Bad request')
+        return
+      }
+      if (url.pathname !== '/auth/callback') {
+        res.writeHead(404, { 'Content-Type': 'text/plain' })
+        res.end('Not found')
+        return
+      }
+      const params = url.searchParams
+      if (params.get('state') !== state) {
+        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' })
+        res.end(authResultPage(false, mode))
+        return
+      }
+      const error = params.get('error') || ''
+      const credential = params.get('credential') || ''
+      const accessToken = params.get('access_token') || ''
+      const expiresIn = Number(params.get('expires_in')) || 3600
+      const ok = !error && (mode === 'youtube' ? Boolean(accessToken) : Boolean(credential))
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+      })
+      res.end(authResultPage(ok, mode))
+      if (error) {
+        finish(reject, new Error(error))
+      } else if (mode === 'youtube') {
+        if (!accessToken) finish(reject, new Error('Google did not return a YouTube access token.'))
+        else finish(resolve, { accessToken, expiresIn })
+      } else if (!credential) {
+        finish(reject, new Error('Google did not return a sign-in credential.'))
+      } else {
+        finish(resolve, { credential })
+      }
+    })
+
+    server.once('error', () => {
+      finish(reject, new Error('Could not start the local sign-in listener.'))
+    })
+
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      const callback = `http://127.0.0.1:${address.port}/auth/callback`
+      const bridge = new URL(START_URL)
+      const hashParams = new URLSearchParams({ state, callback, mode })
+      if (mode === 'youtube') {
+        if (silent) hashParams.set('silent', '1')
+        if (email) hashParams.set('email', email)
+      }
+      bridge.hash = `/desktop-auth?${hashParams.toString()}`
+      const target = bridge.toString()
+      const open = () => {
+        if (process.env.WONDER_DESKTOP_AUTH_TEST === '1') {
+          console.log(`WONDER_AUTH_URL ${target}`)
+          return Promise.resolve()
+        }
+        return shell.openExternal(target)
+      }
+      open().catch(() => {
+        finish(reject, new Error('Could not open your default browser.'))
+      })
+      timer = setTimeout(() => {
+        finish(reject, new Error('Sign in timed out. Try again.'))
+      }, 3 * 60 * 1000)
+    })
+  })
+}
+
+let authInProgress = false
+async function runBrowserAuth(options) {
+  if (authInProgress) throw new Error('Sign in is already in progress in your browser.')
+  authInProgress = true
+  try {
+    return await openAuthInBrowser(options)
+  } finally {
+    authInProgress = false
+  }
+}
+
+ipcMain.handle('wonder:signin-browser', () => runBrowserAuth({ mode: 'signin' }))
+ipcMain.handle('wonder:youtube-token', (event, options = {}) =>
+  runBrowserAuth({
+    mode: 'youtube',
+    silent: Boolean(options.silent),
+    email: String(options.email || ''),
+  }),
+)
 
 ipcMain.on('wonder:info', (event) => {
   event.returnValue = {

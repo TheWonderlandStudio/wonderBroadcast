@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
+import GoogleIcon from '@mui/icons-material/Google'
 import Frame from './Frame.jsx'
-import { isAuthConfigured, mountGoogleButton } from '../auth.js'
+import { isAuthConfigured, mountGoogleButton, signInWithDesktopBrowser } from '../auth.js'
 
 export default function LoginGate({ onSignIn, backendWakeStatus, onBack }) {
   const handleGuest = () => {
@@ -11,10 +12,13 @@ export default function LoginGate({ onSignIn, backendWakeStatus, onBack }) {
   }
   const buttonRef = useRef(null)
   const [error, setError] = useState('')
+  const [signingIn, setSigningIn] = useState(false)
   const configured = isAuthConfigured()
+  const desktopAuth =
+    typeof window !== 'undefined' && Boolean(window.wonderDesktop?.signInWithBrowser)
 
   useEffect(() => {
-    if (!configured || !buttonRef.current) return undefined
+    if (!configured || desktopAuth || !buttonRef.current) return undefined
     let cancelled = false
     mountGoogleButton(buttonRef.current, {
       onSuccess: (session) => {
@@ -32,7 +36,20 @@ export default function LoginGate({ onSignIn, backendWakeStatus, onBack }) {
     return () => {
       cancelled = true
     }
-  }, [configured, onSignIn])
+  }, [configured, desktopAuth, onSignIn])
+
+  const handleDesktopSignIn = async () => {
+    setError('')
+    setSigningIn(true)
+    try {
+      const session = await signInWithDesktopBrowser()
+      onSignIn(session)
+    } catch (err) {
+      setError(err?.message || 'Google sign in failed. Try again.')
+    } finally {
+      setSigningIn(false)
+    }
+  }
 
   return (
     <Frame>
@@ -132,7 +149,39 @@ export default function LoginGate({ onSignIn, backendWakeStatus, onBack }) {
             </Typography>
           </Box>
 
-          {configured ? (
+          {configured && desktopAuth ? (
+            <>
+              <Button
+                variant="contained"
+                startIcon={<GoogleIcon />}
+                disabled={signingIn}
+                onClick={() => void handleDesktopSignIn()}
+                sx={{
+                  height: 44,
+                  px: 2.5,
+                  borderRadius: '999px',
+                  bgcolor: '#ffffff',
+                  color: '#1f1f1f',
+                  fontWeight: 600,
+                  fontSize: 13.5,
+                  textTransform: 'none',
+                  boxShadow: 'none',
+                  '&:hover': { bgcolor: '#f1f1f1', boxShadow: 'none' },
+                  '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,0.5)', color: '#1f1f1f' },
+                }}
+              >
+                {signingIn ? 'Waiting for browser...' : 'Sign in with Google'}
+              </Button>
+              <Typography sx={{ mt: 1.5, fontSize: 10.5, color: 'rgba(255,255,255,0.48)', lineHeight: 1.5 }}>
+                Sign in opens in your default browser and returns to the app.
+              </Typography>
+              {error && (
+                <Typography role="alert" sx={{ mt: 1.5, fontSize: 11.5, color: '#ff8a80', lineHeight: 1.5 }}>
+                  {error}
+                </Typography>
+              )}
+            </>
+          ) : configured ? (
             <Box ref={buttonRef} sx={{ minHeight: 44, display: 'flex', justifyContent: 'center' }} />
           ) : (
             <Box

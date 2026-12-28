@@ -66,6 +66,7 @@ npm run desktop:build   # Installer for the current OS in release/
 ```
 
 - The app loads `https://thewonderlandstudio.github.io/wonderBroadcast/` by default so Google sign-in and YouTube authorization use the same origin as the web app. Set `WONDER_DESKTOP_URL` to override it.
+- Google sign-in and YouTube consent open in your **default browser** and return to the app through a one-time `127.0.0.1` loopback listener, avoiding Google's embedded-browser block. The desktop app skips the marketing landing page and opens straight to sign-in or the studio.
 - Streaming uses a local relay on `127.0.0.1` with the bundled `ffmpeg-static` binary. The renderer detects it through `window.wonderDesktop.relayUrl`; a custom Relay URL saved in the studio still takes priority.
 - Screen sharing uses a native source picker with system-audio loopback where supported.
 - Pushing a `v*` tag or publishing a GitHub Release runs `.github/workflows/desktop.yml`, which builds `Wonder-Broadcast-Setup.exe`, macOS DMG/ZIP files and the Linux AppImage and attaches them to the release.

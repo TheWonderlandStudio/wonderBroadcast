@@ -10,4 +10,6 @@ try {
 contextBridge.exposeInMainWorld('wonderDesktop', {
   ...info,
   openExternal: (url) => ipcRenderer.send('wonder:open-external', url),
+  signInWithBrowser: () => ipcRenderer.invoke('wonder:signin-browser'),
+  requestYouTubeToken: (options) => ipcRenderer.invoke('wonder:youtube-token', options || {}),
 })

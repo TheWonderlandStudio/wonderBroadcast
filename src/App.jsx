@@ -6428,7 +6428,7 @@ function Parts({
                   width: betweenPanels[i].width || 150,
                   flexShrink: 0,
                   display: { xs: 'none', md: 'flex' },
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   justifyContent: 'center',
                   my: { md: 1 },
                 }}
@@ -10223,6 +10223,7 @@ function BroadcastApp({ session, onSignOut }) {
         component="section"
         aria-label="Top section"
         sx={{
+          position: 'relative',
           mt: { xs: 1, md: 2 },
           mx: { xs: 1, md: 2 },
           mb: 0,
@@ -10243,69 +10244,47 @@ function BroadcastApp({ session, onSignOut }) {
             type="button"
             onClick={() => setStudioPanelOpen(true)}
             aria-label="Open Studio panel"
+            title="Open Studio panel"
             sx={{
-              display: { xs: 'flex', md: 'none' },
+              position: 'absolute',
+              top: '50%',
+              left: { xs: 0, md: 1 },
+              transform: 'translateY(-50%)',
+              zIndex: 10,
+              display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              height: 32,
-              flexShrink: 0,
-              bgcolor: '#141414',
-              color: '#e0e0e0',
+              bgcolor: 'transparent',
               border: 0,
-              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-              fontSize: 10,
-              fontWeight: 700,
-              letterSpacing: 1,
+              borderRadius: 0,
+              color: '#bdbdbd',
               cursor: 'pointer',
-              fontFamily: 'inherit',
+              font: 'inherit',
+              p: 0,
+              '&:hover': { color: '#ffffff' },
             }}
           >
-            STUDIO
+            <Box
+              component="span"
+              sx={{
+                writingMode: 'vertical-rl',
+                transform: 'rotate(180deg)',
+                bgcolor: '#141414',
+                px: 0.5,
+                py: 0.75,
+                borderRadius: 0.5,
+                fontSize: 10,
+                fontWeight: 700,
+                letterSpacing: 1.2,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              STUDIO
+            </Box>
           </Box>
         )}
         <Box sx={{ flex: 1, minHeight: 0, minWidth: 0, display: 'flex', alignItems: 'stretch' }}>
-          {studioMode && !panelsHidden && !studioPanelOpen && (
-            <Box
-              component="button"
-              type="button"
-              onClick={() => setStudioPanelOpen(true)}
-              aria-label="Open Studio panel"
-              title="Open Studio panel"
-              sx={{
-                width: 26,
-                flexShrink: 0,
-                my: { xs: 0, md: 1 },
-                ml: { xs: 0, md: 0.5 },
-                mr: 0.25,
-                display: { xs: 'none', md: 'flex' },
-                alignItems: 'center',
-                justifyContent: 'center',
-                bgcolor: 'transparent',
-                border: 0,
-                borderRadius: 0,
-                color: '#bdbdbd',
-                cursor: 'pointer',
-                font: 'inherit',
-                p: 0,
-                '&:hover': { color: '#ffffff' },
-              }}
-            >
-              <Box
-                component="span"
-                sx={{
-                  writingMode: 'vertical-rl',
-                  transform: 'rotate(180deg)',
-                  fontSize: 10,
-                  fontWeight: 700,
-                  letterSpacing: 1.2,
-                  lineHeight: 1,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                STUDIO
-              </Box>
-            </Box>
-          )}
           <Parts
             count={TOP_PANEL_COUNT}
             label="Top part"

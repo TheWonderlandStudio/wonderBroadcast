@@ -6169,6 +6169,7 @@ function Parts({
   legends = [],
   legendActions = {},
   betweenPanels = {},
+  leadingInset = 1,
 }) {
   const panelName = (i) => names?.[i] || `${label} ${i + 1}`
   const panels = [firstPanel, secondPanel, thirdPanel, fourthPanel].slice(0, count)
@@ -6331,7 +6332,10 @@ function Parts({
                 flex: { xs: '1 1 auto', md: `${w} 1 0` },
                 minWidth: 0,
                 my: { xs: 0, md: 1 },
-                ml: { xs: 0, md: i === firstVisible ? 1 : 0.25 },
+                ml: {
+                  xs: i === firstVisible ? leadingInset : 0,
+                  md: i === firstVisible ? leadingInset : 0.25,
+                },
                 mr: { xs: 0, md: i === lastVisible ? 1 : 0.25 },
                 bgcolor: panelBg,
                 border: { xs: 0, md: 1 },
@@ -10248,7 +10252,7 @@ function BroadcastApp({ session, onSignOut }) {
             sx={{
               position: 'absolute',
               top: '50%',
-              left: { xs: 0, md: 1 },
+              left: 0,
               transform: 'translateY(-50%)',
               zIndex: 10,
               display: 'flex',
@@ -10269,13 +10273,13 @@ function BroadcastApp({ session, onSignOut }) {
               sx={{
                 writingMode: 'vertical-rl',
                 transform: 'rotate(180deg)',
-                bgcolor: '#141414',
-                px: 0.5,
+                bgcolor: '#333333',
+                px: 0.25,
                 py: 0.75,
                 borderRadius: 0.5,
-                fontSize: 10,
+                fontSize: 9,
                 fontWeight: 700,
-                letterSpacing: 1.2,
+                letterSpacing: 1,
                 lineHeight: 1,
                 whiteSpace: 'nowrap',
               }}
@@ -10291,6 +10295,7 @@ function BroadcastApp({ session, onSignOut }) {
             names={['Studio', 'Preview', 'Program', 'Live chat']}
             weights={topWeights}
             hidden={topHidden}
+            leadingInset={studioMode && !panelsHidden && !studioPanelOpen ? 1.75 : 1}
             legends={topLegends}
             legendActions={studioMode && studioPanelOpen ? { 0: () => setStudioPanelOpen(false) } : {}}
             betweenPanels={

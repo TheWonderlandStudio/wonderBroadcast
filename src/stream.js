@@ -590,10 +590,10 @@ export function startWhipStream({ endpoint, key, stream, onEvent }) {
   }
 }
 
-// Picks the lightest encoder the browser can record. H.264 lets the small
-// relay server copy video packets straight into RTMP instead of re-encoding,
-// and browsers with hardware H.264 encode it very cheaply. VP8 is the fallback
-// for browsers without H.264 recording support (the relay then transcodes).
+// Picks the lightest encoder the browser can record. H.264 is hardware
+// accelerated in most browsers and decodes cheaply on the relay, which
+// re-encodes it to constant-bitrate H.264 for YouTube. VP8 is the fallback for
+// browsers without H.264 recording support.
 export function pickRelayFormat() {
   if (typeof MediaRecorder === 'undefined') return { mime: '', codec: 'vp8' }
   const candidates = [

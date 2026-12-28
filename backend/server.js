@@ -78,6 +78,11 @@ function attachRelay(httpServer) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 })
   const maxStreams = Math.max(1, Number(process.env.MAX_RELAY_STREAMS) || 2)
   const ffmpegThreads = Math.max(1, Math.min(8, Number(process.env.RELAY_FFMPEG_THREADS) || 2))
+  // YouTube warns ("not receiving enough video") when a browser's VBR
+  // MediaRecorder drops to a very low bitrate on calm scenes. Re-encoding to
+  // constant 3 Mbps / 30 fps keeps ingest steady. Set RELAY_VIDEO_MODE=copy to
+  // pass H.264 through untouched on a server too weak to transcode.
+  const relayVideoMode = String(process.env.RELAY_VIDEO_MODE || 'cbr').toLowerCase()
   let activeStreams = 0
   const onUpgrade = (req, socket, head) => {
     let pathname = ''
@@ -174,10 +179,10 @@ function attachRelay(httpServer) {
         }
         const target = `${server}/${key}`
         stderrTail = ''
-        // H.264 WebM from a modern browser can be copied straight into RTMP:
-        // no video decode or re-encode on the small relay server. Older
-        // browsers fall back to VP8/VP9, which the relay transcodes.
-        const copyVideo = String(msg.videoCodec || '').toLowerCase() === 'h264'
+        // Constant-bitrate H.264 at 720p30 (YouTube's recommended range is
+        // 2.5-4 Mbps). force-cfr fills any gaps so ingest always gets 30 fps.
+        const copyVideo =
+          relayVideoMode === 'copy' && String(msg.videoCodec || '').toLowerCase() === 'h264'
         const videoArgs = copyVideo
           ? ['-c:v', 'copy']
           : [
@@ -196,11 +201,15 @@ function attachRelay(httpServer) {
               '-threads',
               String(ffmpegThreads),
               '-b:v',
-              '2500k',
+              '3000k',
+              '-minrate',
+              '3000k',
               '-maxrate',
-              '2500k',
+              '3000k',
               '-bufsize',
-              '5000k',
+              '6000k',
+              '-x264-params',
+              'nal-hrd=cbr:force-cfr=1',
             ]
         const args = [
           '-hide_banner',

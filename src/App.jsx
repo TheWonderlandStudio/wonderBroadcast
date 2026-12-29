@@ -7571,12 +7571,50 @@ const latencyText = (value, seconds) => {
   return LATENCY_OPTIONS.find((o) => o.value === value)?.label || value || '-'
 }
 
+const splitRtmpUrl = (raw) => {
+  try {
+    const url = new URL(String(raw).trim())
+    if (url.protocol !== 'rtmp:' && url.protocol !== 'rtmps:') return null
+    const parts = url.pathname.split('/').filter(Boolean)
+    if (parts.length < 2) return null
+    const key = parts.pop()
+    return { server: `${url.protocol}//${url.host}/${parts.join('/')}`, key }
+  } catch (e) {
+    return null
+  }
+}
+
+const normalizeStreamConnection = (server, key) => {
+  let nextServer = String(server || '').trim()
+  let nextKey = String(key || '').trim()
+  // If the whole rtmp://.../key URL was pasted into the key field, split it.
+  if (/^rtmps?:\/\//i.test(nextKey)) {
+    const split = splitRtmpUrl(nextKey)
+    if (split) {
+      nextServer = split.server
+      nextKey = split.key
+    }
+  }
+  // If the server field also includes the key at the end, strip it.
+  if (nextServer && nextKey) {
+    const trimmedServer = nextServer.replace(/\/+$/, '')
+    if (trimmedServer.endsWith(`/${nextKey}`)) {
+      nextServer = trimmedServer.slice(0, -(nextKey.length + 1))
+    }
+  }
+  return { server: nextServer, key: nextKey }
+}
+
 const loadBroadcastConnections = () => {
   try {
     const raw = localStorage.getItem('broadcast.connections')
     if (raw) {
       const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed.filter((c) => c && c.id)
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((c) => c && c.id)
+          .map((c) => ({ ...c, ...normalizeStreamConnection(c.server, c.key) }))
+      }
     }
   } catch (e) {}
   try {
@@ -7740,8 +7778,9 @@ function ControlsPanel({
 
   const connect = async () => {
     if (!platformId || connecting) return
-    const serverValue = serverDraft.trim()
-    const keyValue = keyDraft.trim()
+    const normalized = normalizeStreamConnection(serverDraft, keyDraft)
+    const serverValue = normalized.server
+    const keyValue = normalized.key
     if (!serverValue) {
       setConnectError('Enter the server URL.')
       return
@@ -7835,7 +7874,10 @@ function ControlsPanel({
       setStreamError('Connect a streaming platform first.')
       return
     }
-    if (!conn.server || !conn.key) {
+    const normalized = normalizeStreamConnection(conn.server, conn.key)
+    const server = normalized.server
+    const key = normalized.key
+    if (!server || !key) {
       setStreamError('Server or stream key is missing. Run Setup Broadcast again.')
       return
     }
@@ -7861,18 +7903,17 @@ function ControlsPanel({
           }
         }
       }
-      const server = conn.server.trim()
       if (/^https?:\/\//i.test(server)) {
         relayRef.current = startWhipStream({
           endpoint: server,
-          key: conn.key,
+          key,
           stream: preview.stream,
           onEvent: handleStreamEvent,
         })
       } else {
         relayRef.current = startRelayStream({
           server,
-          key: conn.key,
+          key,
           stream: preview.stream,
           onEvent: handleStreamEvent,
         })

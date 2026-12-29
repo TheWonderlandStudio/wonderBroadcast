@@ -8074,7 +8074,19 @@ function ControlsPanel({
         </Box>
       )}
       {streamError && (
-        <Box role="alert" sx={{ fontSize: 10, lineHeight: 1.3, color: '#f44336' }}>
+        <Box
+          role="alert"
+          sx={{
+            fontSize: 10.5,
+            lineHeight: 1.45,
+            color: '#ffb4ab',
+            bgcolor: 'rgba(244, 67, 54, 0.16)',
+            borderRadius: 1.5,
+            px: 1,
+            py: 0.75,
+            overflowWrap: 'anywhere',
+          }}
+        >
           {streamError}
         </Box>
       )}

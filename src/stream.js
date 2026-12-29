@@ -698,16 +698,56 @@ export function pickRelayFormat() {
 const RELAY_SEND_BUFFER_LIMIT = 512 * 1024
 const RELAY_MAX_QUEUE_BYTES = 2 * 1024 * 1024
 
+function friendlyRelayError(message, key) {
+  const raw = String(message || '')
+  const lower = raw.toLowerCase()
+  const secret = String(key || '').trim()
+  const leaksKey = Boolean(secret) && raw.includes(secret)
+  const rejected =
+    leaksKey ||
+    /input\/output error|broken pipe|connection reset|connection refused|rtmp_write|error writing trailer|error closing file|end of file|server error|failed to resolve|network is unreachable|no route to host|rtmp:\/\/|rtmps:\/\//.test(
+      lower,
+    )
+  if (rejected) {
+    return 'The streaming platform rejected the connection. Check the server URL and stream key, and make sure this stream is not already live elsewhere.'
+  }
+  if (/unrecognized option|error setting option|option not found/.test(lower)) {
+    return 'The relay encoder could not start. Check the relay configuration.'
+  }
+  if (/enoent|no such file|ffmpeg is not available/.test(lower)) {
+    return 'ffmpeg is not available on the relay server.'
+  }
+  if (!raw.trim()) return 'Stream ended unexpectedly. Check your internet connection and try again.'
+  return secret ? raw.replaceAll(secret, '***') : raw
+}
+
 export function startRelayStream({ server, key, stream, onEvent }) {
-  const ws = new WebSocket(relayUrl())
-  ws.binaryType = 'arraybuffer'
   const format = pickRelayFormat()
+  let ws = null
   let recorder = null
   let closed = false
   let ended = false
+  let started = false
+  let attempts = 0
+  let retryTimer = 0
+  let connectTimer = 0
   let queue = []
   let queuedBytes = 0
   let pumpTimer = 0
+
+  const MAX_ATTEMPTS = 4
+  const CONNECT_TIMEOUT_MS = 20000
+
+  const clearConnectTimers = () => {
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = 0
+    }
+    if (connectTimer) {
+      clearTimeout(connectTimer)
+      connectTimer = 0
+    }
+  }
 
   const cleanupRecorder = () => {
     if (recorder && recorder.state !== 'inactive') {
@@ -727,9 +767,12 @@ export function startRelayStream({ server, key, stream, onEvent }) {
   const finish = (code, message) => {
     if (ended) return
     ended = true
+    clearConnectTimers()
     cleanupRecorder()
+    const socket = ws
+    ws = null
     try {
-      ws.close()
+      socket?.close()
     } catch (e) {}
     if (onEvent) onEvent({ type: 'ended', code, message })
   }
@@ -739,7 +782,7 @@ export function startRelayStream({ server, key, stream, onEvent }) {
   // relay keeps receiving the newest frames with low delay.
   const pump = () => {
     pumpTimer = 0
-    if (closed || ended || ws.readyState !== WebSocket.OPEN) return
+    if (closed || ended || !ws || ws.readyState !== WebSocket.OPEN) return
     while (queue.length && ws.bufferedAmount < RELAY_SEND_BUFFER_LIMIT) {
       const item = queue.shift()
       queuedBytes -= item.size
@@ -768,7 +811,8 @@ export function startRelayStream({ server, key, stream, onEvent }) {
   }
 
   const startRecorder = () => {
-    if (recorder || closed || ended) return
+    if (recorder || closed || ended || started) return
+    started = true
     const options = {
       videoBitsPerSecond: 3000000,
       audioBitsPerSecond: 128000,
@@ -795,53 +839,114 @@ export function startRelayStream({ server, key, stream, onEvent }) {
     onEvent && onEvent({ type: 'recording' })
   }
 
-  ws.onopen = () => {
-    ws.send(JSON.stringify({ type: 'start', server, key, videoCodec: format.codec }))
+  const scheduleRetry = () => {
+    if (closed || ended || started) return
+    if (attempts >= MAX_ATTEMPTS) {
+      finish(
+        1,
+        'Could not reach the RTMP relay. It may be starting up — wait a moment and try again, or use the desktop app for local processing.',
+      )
+      return
+    }
+    attempts += 1
+    retryTimer = setTimeout(() => {
+      retryTimer = 0
+      if (!closed && !ended && !started) connect()
+    }, Math.min(4000, 1200 * attempts))
   }
 
-  ws.onmessage = (e) => {
-    let msg
+  const connect = () => {
+    if (closed || ended || started) return
+    let socket
     try {
-      msg = JSON.parse(e.data)
-    } catch (err) {
+      socket = new WebSocket(relayUrl())
+    } catch (e) {
+      scheduleRetry()
       return
     }
-    if (msg.type === 'started') {
-      // Start encoding only once the relay's ffmpeg process is ready, so no
-      // opening slices are lost.
-      startRecorder()
-      onEvent && onEvent({ type: 'started' })
+    ws = socket
+    socket.binaryType = 'arraybuffer'
+    connectTimer = setTimeout(() => {
+      if (ws === socket && !started && !closed && !ended) {
+        ws = null
+        try {
+          socket.close()
+        } catch (e) {}
+        scheduleRetry()
+      }
+    }, CONNECT_TIMEOUT_MS)
+    socket.onopen = () => {
+      if (closed || ended || ws !== socket) return
+      try {
+        socket.send(JSON.stringify({ type: 'start', server, key, videoCodec: format.codec }))
+      } catch (e) {
+        ws = null
+        try {
+          socket.close()
+        } catch (err) {}
+        scheduleRetry()
+      }
     }
-    if (msg.type === 'ended') {
-      finish(msg.code ?? 1, msg.message)
+    socket.onmessage = (e) => {
+      if (closed || ended || ws !== socket) return
+      let msg
+      try {
+        msg = JSON.parse(e.data)
+      } catch (err) {
+        return
+      }
+      if (msg.type === 'started') {
+        // Start encoding only once the relay's ffmpeg process is ready, so no
+        // opening slices are lost.
+        if (connectTimer) {
+          clearTimeout(connectTimer)
+          connectTimer = 0
+        }
+        startRecorder()
+        onEvent && onEvent({ type: 'started' })
+      }
+      if (msg.type === 'ended') {
+        finish(msg.code ?? 1, friendlyRelayError(msg.message, key))
+      }
+    }
+    socket.onerror = () => {
+      if (closed || ended || ws !== socket) return
+      // Let onclose trigger the retry; closing here makes sure it fires.
+      try {
+        socket.close()
+      } catch (e) {}
+    }
+    socket.onclose = () => {
+      if (ws !== socket) return
+      ws = null
+      if (closed || ended) {
+        cleanupRecorder()
+        return
+      }
+      if (started) {
+        finish(1, 'Relay connection closed. Start the stream again.')
+      } else {
+        scheduleRetry()
+      }
     }
   }
 
-  ws.onerror = () => {
-    if (closed || ended) return
-    finish(
-      1,
-      'RTMP relay is not running. Use Twitch or a WHIP endpoint for direct streaming, or start the app with npm run dev.',
-    )
-  }
-
-  ws.onclose = () => {
-    if (closed || ended) {
-      cleanupRecorder()
-      return
-    }
-    finish(1, 'Relay connection closed. Start the stream again.')
-  }
+  connect()
 
   return {
     stop: () => {
       if (closed) return
       closed = true
+      clearConnectTimers()
       cleanupRecorder()
+      const socket = ws
+      ws = null
       try {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'stop' }))
-          ws.close()
+        if (socket?.readyState === WebSocket.OPEN) {
+          socket.send(JSON.stringify({ type: 'stop' }))
+          socket.close()
+        } else {
+          socket?.close()
         }
       } catch (e) {}
     },

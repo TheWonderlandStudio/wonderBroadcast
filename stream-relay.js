@@ -247,27 +247,39 @@ export function attachRelay(httpServer, options = {}) {
           if (ffmpeg !== proc) return
           ffmpeg = null
           releaseSlot()
-          send({ type: 'ended', code: 1, message: `ffmpeg failed to start: ${err.message}` })
+          send({
+            type: 'ended',
+            code: 1,
+            message:
+              err.code === 'ENOENT'
+                ? 'ffmpeg is not available on the relay server.'
+                : 'The relay encoder failed to start.',
+          })
         })
         proc.on('exit', (code) => {
           if (proc._stopping || ffmpeg !== proc) return
           ffmpeg = null
           releaseSlot()
-          const lines = stderrTail
-            .trim()
-            .split(/\r?\n/)
-            .filter(Boolean)
-          const tail = lines.slice(-2).join(' ')
-          const dropped = /Error writing trailer|Error closing file|End of file|Broken pipe|Connection reset|RTMP_Write/i.test(
-            stderrTail,
+          const lower = stderrTail.toLowerCase()
+          const rejected =
+            /input\/output error|broken pipe|connection reset|connection refused|rtmp_write|error writing trailer|error closing file|end of file|server error|failed to resolve|network is unreachable|no route to host/.test(
+              lower,
+            )
+          const optionError = /unrecognized option|error setting option|option not found/.test(lower)
+          const missingFfmpeg = /enoent|no such file or directory/.test(lower)
+          let message = 'Stream ended unexpectedly. Check your internet connection and try again.'
+          if (rejected) {
+            message =
+              'The streaming platform rejected the connection. Check the server URL and stream key, and make sure this stream is not already live elsewhere.'
+          } else if (missingFfmpeg) {
+            message = 'ffmpeg is not available on the relay server.'
+          } else if (optionError) {
+            message = 'The relay encoder could not start. Check the relay configuration.'
+          }
+          console.error(
+            `[relay] ffmpeg exited (${code ?? 'unknown'}): ${stderrTail.replaceAll(key, '***').slice(-600)}`,
           )
-          send({
-            type: 'ended',
-            code: code ?? 1,
-            message: dropped
-              ? 'The stream server closed the connection. Check your internet and start the stream again.'
-              : tail || 'Stream ended.',
-          })
+          send({ type: 'ended', code: code ?? 1, message })
         })
         send({ type: 'started' })
         return

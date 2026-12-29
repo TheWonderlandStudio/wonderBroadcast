@@ -735,8 +735,20 @@ export function startRelayStream({ server, key, stream, onEvent }) {
   let queuedBytes = 0
   let pumpTimer = 0
 
-  const MAX_ATTEMPTS = 4
+  const MAX_ATTEMPTS = 8
   const CONNECT_TIMEOUT_MS = 20000
+  let wokeRelay = false
+
+  // Wake a sleeping remote relay (free hosting) in parallel with the retries.
+  const wakeRelay = () => {
+    if (wokeRelay) return
+    wokeRelay = true
+    try {
+      const url = new URL(relayUrl())
+      const proto = url.protocol === 'wss:' ? 'https:' : 'http:'
+      fetch(`${proto}//${url.host}/health`, { mode: 'no-cors', cache: 'no-store' }).catch(() => {})
+    } catch (e) {}
+  }
 
   const clearConnectTimers = () => {
     if (retryTimer) {
@@ -848,11 +860,12 @@ export function startRelayStream({ server, key, stream, onEvent }) {
       )
       return
     }
+    wakeRelay()
     attempts += 1
     retryTimer = setTimeout(() => {
       retryTimer = 0
       if (!closed && !ended && !started) connect()
-    }, Math.min(4000, 1200 * attempts))
+    }, Math.min(5000, 1500 * attempts))
   }
 
   const connect = () => {
